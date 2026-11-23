@@ -7,6 +7,10 @@ export const jsonSafe = (value) => value?.toDate instanceof Function ? value.toD
   : Array.isArray(value) ? value.map(jsonSafe) : value && typeof value === 'object'
     ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, jsonSafe(item)])) : value;
 
+export const isPlatformAdmin = (staff, uid, env = process.env) =>
+  normalizeRole(staff?.ustyonetici) === 'ADMIN' ||
+  String(env.PLATFORM_ADMIN_UIDS || '').split(',').map((id) => id.trim()).filter(Boolean).includes(uid);
+
 export async function publicServices(db, orgId) {
   const categories = await db.collection('kurumlar').doc(orgId).collection('islemKategorileri').get();
   const services = [];
@@ -47,7 +51,9 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
       const users = await getDb().collection('kullanicilar').where('uid', '==', identity.uid).limit(2).get();
       if (users.size !== 1 || !activeAccount(users.docs[0].data())) throw new Error('forbidden');
       const user = await getAuth().getUser(identity.uid);
-      const platformAdmin = String(process.env.PLATFORM_ADMIN_UIDS || '').split(',').map((id) => id.trim()).includes(identity.uid);
+      // Platform admins are marked on their staff record (`ustyonetici: admin`, a field
+      // clients cannot set or change under the Firestore rules); the env list is optional.
+      const platformAdmin = isPlatformAdmin(users.docs[0].data(), identity.uid);
       await getAuth().setCustomUserClaims(identity.uid, { ...user.customClaims, staffDocId: users.docs[0].id, platformAdmin });
       return res.json({ ok: true, userDocId: users.docs[0].id, orgId: users.docs[0].data().kurumkodu });
     } catch (err) { return fail(res, err); }

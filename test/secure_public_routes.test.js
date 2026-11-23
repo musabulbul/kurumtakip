@@ -39,3 +39,11 @@ test('inactive personnel statuses normalize Turkish text and whitespace', () => 
   assert.equal(activeAccount({ durum: 'AYRILDI' }), false);
   assert.equal(activeAccount({ durum: 'aktif' }), true);
 });
+
+test('platform admin comes from the protected staff field or the optional env list', async () => {
+  const { isPlatformAdmin } = await import('../server/secure_routes.js');
+  assert.equal(isPlatformAdmin({ rol: 'YÖNETİCİ', ustyonetici: 'admin' }, 'u1', {}), true);
+  assert.equal(isPlatformAdmin({ rol: 'YÖNETİCİ' }, 'u1', {}), false, 'an org manager is not a platform admin');
+  assert.equal(isPlatformAdmin({ rol: 'YÖNETİCİ' }, 'u1', { PLATFORM_ADMIN_UIDS: 'u0, u1' }), true);
+  assert.equal(isPlatformAdmin({ ustyonetici: '' }, 'u1', { PLATFORM_ADMIN_UIDS: '' }), false);
+});

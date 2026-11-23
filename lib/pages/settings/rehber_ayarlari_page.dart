@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
+import '../../utils/phone_utils.dart';
 import '../../utils/text_utils.dart';
 import '../../widgets/home_icon_button.dart';
 
@@ -305,28 +306,27 @@ class _ContactImportPageState extends State<_ContactImportPage> {
     for (final contact in toImport) {
       try {
         final rawPhone = contact.phones.first.number;
-        final digits = rawPhone.replaceAll(RegExp(r'\D'), '');
-        var normalized = digits;
-        if (normalized.startsWith('90') && normalized.length == 12) {
-          normalized = normalized.substring(2);
-        } else if (normalized.startsWith('0') && normalized.length == 11) {
-          normalized = normalized.substring(1);
-        }
+        final normalized = normalizePhone(rawPhone);
 
         if (normalized.isEmpty) {
           skipped++;
           continue;
         }
 
-        final candidates = [
-          normalized,
-          '0$normalized',
-          '90$normalized',
-          '+90$normalized',
-        ];
+        // Duplicate kontrolü: +90xxx, 90xxx, 0xxx, xxx formatlarını kapsa.
+        final digits = normalized.replaceAll(RegExp(r'\D'), '');
+        final candidates = <String>{normalized};
+        if (digits.startsWith('90') && digits.length >= 12) {
+          final local = digits.substring(2);
+          candidates.addAll([digits, '0$local', local, '+$digits']);
+        } else {
+          candidates.addAll([digits, '0$digits', '90$digits', '+90$digits']);
+        }
 
-        final existing =
-            await ref.where('telefon', whereIn: candidates).limit(1).get();
+        final existing = await ref
+            .where('telefon', whereIn: candidates.take(10).toList())
+            .limit(1)
+            .get();
         if (existing.docs.isNotEmpty) {
           skipped++;
           continue;
@@ -351,7 +351,7 @@ class _ContactImportPageState extends State<_ContactImportPage> {
           'id': docRef.id,
           'adi': firstName,
           'soyadi': lastName,
-          'telefon': '+90$normalized',
+          'telefon': normalized,
           'adres': '',
           'kurumkodu': kurumKodu,
           if (ekleyenAdi.isNotEmpty) 'ekleyen': ekleyenAdi,

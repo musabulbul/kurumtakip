@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -15,12 +16,14 @@ import '../controllers/institution_controller.dart';
 import '../controllers/user_controller.dart';
 import '../widgets/home_icon_button.dart';
 import '../utils/image_utils.dart';
+import '../utils/stock_consumption_utils.dart';
 import '../utils/phone_utils.dart';
 import '../utils/permission_utils.dart';
 import '../utils/text_utils.dart';
 import '../services/notification_service.dart';
 import '../services/photo_storage_service.dart';
 import '../services/sms_service.dart';
+import '../services/admin_reservation_service.dart';
 
 enum _ProfileMenuAction { delete }
 
@@ -360,7 +363,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       itemBuilder: (context) => const [
         PopupMenuItem(
           value: _ProfileMenuAction.delete,
-          child: Text('Danışanı Sil'),
+          child: Text('Danışanı Arşivle'),
         ),
       ],
       icon: const Icon(Icons.more_vert),
@@ -401,20 +404,20 @@ class _DanisanProfilState extends State<DanisanProfil> {
               _ensurePhotoInitialized(data);
             });
           }
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              _buildPhotoHeader(data),
-              const SizedBox(height: 12),
-              _buildBalanceSection(data),
-              const SizedBox(height: 16),
-              _buildReservationsSection(data),
-              const SizedBox(height: 16),
-              _buildPackagesSection(data),
-              const SizedBox(height: 16),
-              _buildCompletedOperationsSection(),
-            ],
-          );
+          return DefaultTabController(length: 4, child: Column(children: [
+            Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _buildBalanceSection(data)),
+            const TabBar(isScrollable: true, tabs: [Tab(text: 'Genel'), Tab(text: 'Randevular'), Tab(text: 'Paketler'), Tab(text: 'İşlemler')]),
+            Expanded(child: TabBarView(children: [
+              ListView(padding: const EdgeInsets.all(16), children: [_buildPhotoHeader(data),
+                if (data['arsivlendi'] == true) FilledButton.icon(onPressed: () async {
+                  await _danisanDoc.update({'arsivlendi': false});
+                  if (mounted) setState(() => _danisanData = {...data, 'arsivlendi': false});
+                }, icon: const Icon(Icons.unarchive_outlined), label: const Text('Arşivden çıkar'))]),
+              ListView(padding: const EdgeInsets.all(16), children: [_buildReservationsSection(data)]),
+              ListView(padding: const EdgeInsets.all(16), children: [_buildPackagesSection(data)]),
+              ListView(padding: const EdgeInsets.all(16), children: [_buildCompletedOperationsSection()]),
+            ])),
+          ]));
         },
       ),
     );
@@ -1103,6 +1106,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         remainingSessions = 0;
       }
       if (opId == operationId) {
+        if (!unlimited && remainingSessions <= 0) return null;
         doneSessions += 1;
         if (!unlimited) {
           remainingSessions = remainingSessions > 0 ? remainingSessions - 1 : 0;
@@ -1764,6 +1768,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'suresiz': unlimited,
       'fiyat': price,
       'islemler': operations.map((op) => op.toStudentMap()).toList(),
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'durum': 'aktif',
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -2378,12 +2383,11 @@ class _DanisanProfilState extends State<DanisanProfil> {
     required String note,
     required Map<String, dynamic> studentData,
   }) async {
-    final operationsRef = _danisanDoc.collection('islemler').doc();
-    final packageRef = _studentPackageCollection.doc(package.id);
     final performedById = _currentUserId();
     final performedByName = _currentUserDisplayName();
 
     final payload = <String, dynamic>{
+      'locationId': location.id,
       'locationName': location.name,
       'operationId': operation.operationId,
       'operationName': operation.operationName,
@@ -2395,6 +2399,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'performedById': performedById,
       'performedByName': performedByName,
       'note': note,
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'entryType': 'direct',
       'paketId': package.id,
       'paketKodu': package.code,
@@ -2403,21 +2408,11 @@ class _DanisanProfilState extends State<DanisanProfil> {
     };
 
     try {
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final packageSnapshot = await transaction.get(packageRef);
-        if (!packageSnapshot.exists) return;
-        transaction.set(operationsRef, payload);
-        transaction.update(_danisanDoc, {
-          'sonislemtarihi': FieldValue.serverTimestamp(),
-        });
-        final usageUpdate = _buildPackageUsageUpdate(
-          packageSnapshot.data() ?? {},
-          operation.operationId,
-        );
-        if (usageUpdate != null) {
-          transaction.update(packageRef, usageUpdate);
-        }
-      });
+      final institutionId = (kurum.data['kurumkodu'] ?? '').toString();
+      await AdminReservationService().save(
+        orgId: institutionId, customerId: widget.id, reservationId: '',
+        update: false, payload: payload, directPackage: true,
+      );
       // Atanan kullanıcıya bildirim (kendisi kaydediyorsa gerek yok).
       if (assignedUserId.isNotEmpty && assignedUserId != performedById) {
         final studentName = _getStudentDisplayName();
@@ -2482,6 +2477,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'suresiz': unlimited,
       'fiyat': definition.price,
       'islemler': definition.operations.map((operation) => operation.toStudentMap()).toList(),
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'durum': 'aktif',
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -3338,7 +3334,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
           'performedById': performedById,
           'performedByName': performedByName,
           'note': note,
-          'entryType': 'sale',
+          'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
+      'entryType': 'sale',
           'quantity': quantity,
           'unit': product.unit,
           'unitPrice': unitPrice,
@@ -3870,7 +3867,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                   final packageName = (data['paketAdi'] ?? '').toString().trim();
                   final priceLabel = _canViewPrice
                       ? (packageName.isNotEmpty
-                          ? '0 TL'
+                          ? packageName
                           : (price != null ? '${_formatPrice(price)} TL' : '-'))
                       : '-';
                   final completedAt = _formatDateTime(_readTimestamp(data['completedAt']));
@@ -4179,9 +4176,12 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 final operationName = operation.operationName?.isNotEmpty == true
                     ? operation.operationName!
                     : 'İşlem';
-                final operationPrice = _canViewPrice && operation.operationPrice != null
-                    ? '${_formatPrice(operation.operationPrice!)} TL'
-                    : '-';
+                final operationPackageName = (operation.packageName ?? '').trim();
+                final operationPrice = operationPackageName.isNotEmpty
+                    ? operationPackageName
+                    : (_canViewPrice && operation.operationPrice != null
+                        ? '${_formatPrice(operation.operationPrice!)} TL'
+                        : '-');
                 final assignedUserRaw =
                     operation.assignedUserName?.isNotEmpty == true
                         ? operation.assignedUserName!
@@ -4450,6 +4450,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     var isSaving = false;
     final execMalzemeler = <Map<String, dynamic>>[...operation.malzemeler];
 
+    if (!mounted) return;
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -4785,7 +4786,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
       return false;
     }
 
-    final operationsRef = _danisanDoc.collection('islemler').doc();
+    final completionKey = base64Url.encode(utf8.encode(jsonEncode([
+      entry.id, operation.operationId, operation.packageInstanceId,
+    ])));
+    final operationsRef = _danisanDoc.collection('islemler').doc('reservation_$completionKey');
     final isPackageOperation = operation.packageInstanceId?.isNotEmpty == true;
     final packageRef = isPackageOperation
         ? _studentPackageCollection.doc(operation.packageInstanceId)
@@ -4803,6 +4807,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'performedById': performedById,
       'performedByName': performedByName,
       'note': note,
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'entryType': 'reservation',
       'completedAt': FieldValue.serverTimestamp(),
       if (isPackageOperation) 'paketId': operation.packageInstanceId,
@@ -4814,30 +4819,74 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
 
     try {
-      if (isPackageOperation && packageRef != null) {
-        await FirebaseFirestore.instance.runTransaction((transaction) async {
-          transaction.set(operationsRef, payload);
-          transaction.update(_danisanDoc, {
-            'sonislemtarihi': FieldValue.serverTimestamp(),
-          });
+      final quantities = groupMaterialQuantities(malzemeler);
+      final institutionRef = FirebaseFirestore.instance.collection('kurumlar').doc(kurumkodu);
+      // Recognize completions created before deterministic operation IDs.
+      final previous = await _danisanDoc.collection('islemler')
+          .where('reservationId', isEqualTo: entry.id).get();
+      if (previous.docs.any((doc) =>
+          doc.data()['operationId'] == operation.operationId &&
+          (doc.data()['paketId'] ?? '') == (operation.packageInstanceId ?? ''))) return true;
+      final created = await FirebaseFirestore.instance.runTransaction<bool>((transaction) async {
+        final existing = await transaction.get(operationsRef);
+        if (existing.exists) return false;
+        Map<String, dynamic>? packageUpdate;
+        if (packageRef != null) {
           final packageSnapshot = await transaction.get(packageRef);
-          if (packageSnapshot.exists) {
-            final update =
-                _buildPackageUsageUpdate(packageSnapshot.data() ?? {}, operation.operationId);
-            if (update != null) {
-              transaction.update(packageRef, update);
-            }
-          }
-        });
-      } else {
-        final batch = FirebaseFirestore.instance.batch();
-        batch.set(operationsRef, payload);
-        batch.update(_danisanDoc, {
-          'bakiye': FieldValue.increment(price),
+          if (!packageSnapshot.exists) throw StateError('Paket bulunamadı.');
+          packageUpdate = _buildPackageUsageUpdate(packageSnapshot.data() ?? {}, operation.operationId);
+          if (packageUpdate == null) throw StateError('Paketin bu işlem için kalan seansı bulunmuyor.');
+        }
+        final products = <String, Map<String, dynamic>>{};
+        final stockUpdates = <String, double>{};
+        // Complete every read before any writes, including package and all products.
+        for (final material in quantities.entries) {
+          final productRef = institutionRef.collection('tuketimUrunler').doc(material.key);
+          final snapshot = await transaction.get(productRef);
+          if (!snapshot.exists) throw StateError('Kullanılan malzeme bulunamadı.');
+          final data = snapshot.data()!;
+          final stock = (data['stok'] as num?)?.toDouble() ?? 0;
+          final content = (data['icerikMiktari'] as num?)?.toDouble() ?? 1;
+          stockUpdates[material.key] = stockAfterConsumption(
+            stock: stock, quantity: material.value, contentQuantity: content,
+          );
+          products[material.key] = data;
+        }
+        transaction.set(operationsRef, payload);
+        transaction.update(_danisanDoc, {
+          if (!isPackageOperation) 'bakiye': FieldValue.increment(price),
           'sonislemtarihi': FieldValue.serverTimestamp(),
         });
-        await batch.commit();
-      }
+        if (packageRef != null && packageUpdate != null) {
+          transaction.update(packageRef, packageUpdate);
+        }
+        for (final material in quantities.entries) {
+          final data = products[material.key]!;
+          final content = (data['icerikMiktari'] as num?)?.toDouble() ?? 1;
+          final movementId = base64Url.encode(utf8.encode(jsonEncode([operationsRef.id, material.key])));
+          transaction.update(institutionRef.collection('tuketimUrunler').doc(material.key), {
+            'stok': stockUpdates[material.key],
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+          transaction.set(institutionRef.collection('tuketimHareketleri').doc(movementId), {
+            'urunId': material.key,
+            'urunAdi': (data['ad'] ?? '').toString(),
+            'cikisUnit': (data['cikisUnit'] ?? '').toString(),
+            'icerikMiktari': content,
+            'cikisMiktar': material.value,
+            'girisDusum': material.value / content,
+            'tip': 'tuketim',
+            'operationRecordId': operationsRef.id,
+            'reservationId': entry.id,
+            'note': 'İşlem: ${operation.operationName ?? ''}',
+            'createdAt': FieldValue.serverTimestamp(),
+            'createdById': performedById,
+            'createdByName': performedByName,
+          });
+        }
+        return true;
+      });
+      if (!created) return true;
       if (mounted && _danisanData != null) {
         setState(() {
           final currentBalance = _parsePriceValue(_danisanData?['bakiye']);
@@ -4847,61 +4896,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
             'sonislemtarihi': Timestamp.now(),
           };
         });
-      }
-      // Malzeme stok düşümü
-      if (malzemeler.isNotEmpty) {
-        final createdByName2 = [
-          (user.data['adi'] ?? '').toString().trim(),
-          (user.data['soyadi'] ?? '').toString().trim(),
-        ].where((p) => p.isNotEmpty).join(' ');
-        final createdById2 =
-            (user.data['email'] ?? user.data['uid'] ?? '').toString();
-        for (final m in malzemeler) {
-          try {
-            final urunId = (m['urunId'] ?? '').toString();
-            if (urunId.isEmpty) continue;
-            final cikisMiktar = m['miktar'] is num
-                ? (m['miktar'] as num).toDouble()
-                : 0.0;
-            final icerikMiktari = m['icerikMiktari'] is num
-                ? (m['icerikMiktari'] as num).toDouble()
-                : 1.0;
-            if (cikisMiktar <= 0 || icerikMiktari <= 0) continue;
-            final girisDusum = cikisMiktar / icerikMiktari;
-            final urunRef = FirebaseFirestore.instance
-                .collection('kurumlar')
-                .doc(kurumkodu)
-                .collection('tuketimUrunler')
-                .doc(urunId);
-            await FirebaseFirestore.instance.runTransaction((tx) async {
-              final snap = await tx.get(urunRef);
-              if (!snap.exists) return;
-              tx.update(urunRef, {
-                'stok': FieldValue.increment(-girisDusum),
-                'updatedAt': FieldValue.serverTimestamp(),
-              });
-            });
-            await FirebaseFirestore.instance
-                .collection('kurumlar')
-                .doc(kurumkodu)
-                .collection('tuketimHareketleri')
-                .add({
-              'urunId': urunId,
-              'urunAdi': (m['urunAdi'] ?? '').toString(),
-              'cikisUnit': (m['cikisUnit'] ?? '').toString(),
-              'icerikMiktari': icerikMiktari,
-              'cikisMiktar': cikisMiktar,
-              'girisDusum': girisDusum,
-              'tip': 'tuketim',
-              'note': 'İşlem: ${operation.operationName ?? ''}',
-              'createdAt': FieldValue.serverTimestamp(),
-              'createdById': createdById2,
-              'createdByName': createdByName2,
-            });
-          } catch (_) {
-            // Malzeme düşümü başarısız olsa bile işlem kaydını bozmayalım
-          }
-        }
       }
       return true;
     } catch (error) {
@@ -4942,7 +4936,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final endMinutes = sorted.last + intervalMinutes;
     final slotDateTime = DateTime(day.year, day.month, day.day)
         .add(Duration(minutes: startMinutes));
-    await _reservationCollection.add({
+    await AdminReservationService().save(orgId: (kurum.data['kurumkodu'] ?? '').toString(), customerId: '__blocked__', reservationId: _reservationCollection.doc().id, update: false, action: 'block', payload: {
       'date': Timestamp.fromDate(slotDateTime),
       'startMinutes': startMinutes,
       'endMinutes': endMinutes,
@@ -5221,7 +5215,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                                                 final messenger =
                                                     ScaffoldMessenger.of(context);
                                                 setState(() => blockedSelection = null);
-                                                await _reservationCollection.doc(id).delete();
+                                                await AdminReservationService().save(orgId: (kurum.data['kurumkodu'] ?? '').toString(), customerId: '', reservationId: id, update: true, payload: {}, action: 'remove');
                                                 if (mounted) {
                                                   messenger.showSnackBar(
                                                     const SnackBar(
@@ -5516,28 +5510,17 @@ class _DanisanProfilState extends State<DanisanProfil> {
                     : () async {
                         setDlg(() => isSaving = true);
                         try {
-                          final updatedOps = entry.operations.asMap().entries.map((e) {
-                            if (e.key != opIndex) return e.value;
-                            final op = e.value;
-                            return _ReservationOperationData(
-                              operationId: op.operationId,
-                              operationName: op.operationName,
-                              operationCategoryId: op.operationCategoryId,
-                              operationCategoryName: op.operationCategoryName,
-                              operationPrice: op.operationPrice,
-                              assignedUserId: op.assignedUserId,
-                              assignedUserName: op.assignedUserName,
-                              note: op.note,
-                              packageInstanceId: op.packageInstanceId,
-                              packageCode: op.packageCode,
-                              packageName: op.packageName,
-                              malzemeKullan: op.malzemeKullan,
-                              malzemeler: List<Map<String, dynamic>>.from(malzemeler),
-                            );
-                          }).toList();
-                          await _reservationCollection.doc(entry.id).update({
-                            'operations': updatedOps.map((o) => o.toMap()).toList(),
-                          });
+                          final operation = entry.operations[opIndex];
+                          await AdminReservationService().save(
+                            orgId: kurumkodu, customerId: widget.id, reservationId: entry.id,
+                            update: true, materialsOnly: true,
+                            payload: {
+                              'opIndex': opIndex,
+                              'operationId': operation.operationId ?? '',
+                              'paketId': operation.packageInstanceId ?? '',
+                              'malzemeler': List<Map<String, dynamic>>.from(malzemeler),
+                            },
+                          );
                           if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                         } catch (e) {
                           if (mounted) {
@@ -6604,7 +6587,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
 
     try {
-      await _reservationCollection.doc(entry.id).delete();
+      await AdminReservationService().save(orgId: (kurum.data['kurumkodu'] ?? '').toString(), customerId: widget.id, reservationId: entry.id, update: true, payload: {}, action: 'remove');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Rezervasyon silindi.')),
@@ -7235,7 +7218,9 @@ class _DanisanProfilState extends State<DanisanProfil> {
     };
 
     try {
-      final docRef = await _reservationCollection.add(payload);
+      final docRef = _reservationCollection.doc();
+      await AdminReservationService().save(orgId: kurumkodu, customerId: widget.id,
+        reservationId: docRef.id, update: false, payload: payload);
       _logReservation('save success', {'docId': docRef.id});
 
       // Fire-and-forget — bildirim hataları rezervasyon kaydını etkilemez.
@@ -7357,6 +7342,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final receivedById = _currentUserId();
 
     final payload = <String, dynamic>{
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'amount': amount,
       'type': type.name,
       'note': note,
@@ -7425,6 +7411,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'performedById': performedById,
       'performedByName': performedByName,
       'note': note,
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'entryType': entryType,
       'completedAt': FieldValue.serverTimestamp(),
     };
@@ -7527,7 +7514,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     };
 
     try {
-      await _reservationCollection.doc(entry.id).set(payload, SetOptions(merge: true));
+      await AdminReservationService().save(orgId: kurumkodu, customerId: widget.id,
+        reservationId: entry.id, update: true, payload: payload);
 
       final currentUserId = _currentUserId();
       final assignmentChanged = nextAssignedUserId.isNotEmpty &&
@@ -8438,8 +8426,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Danışanı Sil'),
-        content: const Text('Bu danışanı kalıcı olarak silmek istediğinize emin misiniz?'),
+        title: const Text('Danışanı Arşivle'),
+        content: const Text('Danışan aktif listeden kaldırılacak. Hesap hareketleri ve randevu geçmişi korunacak.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -8460,21 +8448,17 @@ class _DanisanProfilState extends State<DanisanProfil> {
     try {
       setState(() => _isDeletingStudent = true);
 
-      final batch = FirebaseFirestore.instance.batch();
-      final extraDocs = await _extraInfoCollection.get();
-      for (final doc in extraDocs.docs) {
-        batch.delete(doc.reference);
-      }
-      batch.delete(_danisanDoc);
-      await batch.commit();
-      await _deletePhoto(silent: true);
+      await _danisanDoc.update({
+        'arsivlendi': true, 'arsivlenmeZamani': FieldValue.serverTimestamp(),
+        'arsivleyen': _currentUserId(),
+      });
 
       if (!mounted) {
         return;
       }
       Get.snackbar(
         'Başarılı',
-        'Danışan silindi.',
+        'Danışan arşivlendi.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Colors.green.shade600,
         colorText: Colors.white,
@@ -8487,7 +8471,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       }
       Get.snackbar(
         'Hata',
-        'Danışan silinemedi: $error',
+        'Danışan arşivlenemedi: $error',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Colors.red.shade600,
         colorText: Colors.white,

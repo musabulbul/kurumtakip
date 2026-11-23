@@ -70,7 +70,7 @@ class BookingSettings {
       slotMinutes: (source['slotMinutes'] as num?)?.toInt() ?? 15,
       allowSameDay: source['allowSameDay'] != false,
       weekendOpen: source['weekendOpen'] == true,
-      authMode: (source['authMode'] as String?) == 'otp' ? 'otp' : 'phone_birthdate',
+      authMode: 'otp',
       showServicePrices: source['showServicePrices'] == true,
       showAccountStatement: source['showAccountStatement'] == true,
       publicInfoText: source['publicInfoText'] as String?,

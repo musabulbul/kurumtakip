@@ -1,3 +1,10 @@
+import '../widgets/support_launcher.dart';
+import '../pages/support/support_page.dart';
+import '../pages/onboarding/org_setup_wizard.dart';
+import '../pages/account/hesabim_page.dart';
+import '../utils/permission_utils.dart';
+import '../services/staff_session_service.dart';
+import '../core/theme/admin_theme.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -17,6 +24,7 @@ import '../pages/kullanici_ekle.dart';
 import '../pages/kullanici_profil.dart';
 import '../pages/kullanicilar.dart';
 import '../pages/kurumlar.dart';
+import '../utils/account_status_utils.dart';
 
 void runAdminApp() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,23 +55,46 @@ class AdminApp extends StatelessWidget {
     return GetMaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Mebs Kurum Takip',
-      theme: _buildAppTheme(),
+      theme: buildAdminTheme(),
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      supportedLocales: const [
-        Locale('tr', 'TR'),
-        Locale('en', 'US'),
-      ],
+      supportedLocales: const [Locale('tr', 'TR'), Locale('en', 'US')],
+      builder: (context, child) => SupportLauncher(
+        child: child ?? const SizedBox.shrink(),
+        onOpen: () {
+          if (Get.currentRoute != '/destek')
+            Get.key.currentState?.pushNamed('/destek');
+        },
+      ),
       initialRoute: '/',
       routes: {
+        '/destek': (_) => const SupportPage(),
+        '/hesabim': (context) {
+          final user = Get.find<UserController>();
+          final org = Get.find<InstitutionController>().currentInstitutionId;
+          if (org == null ||
+              user.isImpersonating ||
+              !isManagerUser(user.data)) {
+            return const SupportPage();
+          }
+          final args = ModalRoute.of(context)?.settings.arguments;
+          return HesabimPage(
+            orgId: org,
+            paymentResult: args is Map ? args['odeme']?.toString() : null,
+          );
+        },
+        '/kurulum': (_) {
+          final user = Get.find<UserController>();
+          final org = Get.find<InstitutionController>().currentInstitutionId;
+          if (org == null || user.isImpersonating || !isManagerUser(user.data))
+            return const SupportPage();
+          return OrgSetupWizard(orgId: org);
+        },
         '/': (context) => AppBootstrapPage(bootstrapFuture: _bootstrapFuture),
-        '/login': (context) => Theme(
-              data: _buildLegacyLoginTheme(),
-              child: LoginScreen(),
-            ),
+        '/login': (context) => LoginScreen(),
         '/homepage': (context) => HomePage(),
         '/ara': (context) => Ara(),
         '/detayliara': (context) => DetayliAra(),
@@ -95,128 +126,6 @@ class AdminApp extends StatelessWidget {
       return const Kullanicilar();
     }
     return UserProfilePage(userDocId: userDocId);
-  }
-
-  ThemeData _buildAppTheme() {
-    const baseSeed = Color(0xFFD14B8F);
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: baseSeed,
-      brightness: Brightness.light,
-    );
-    final baseText = ThemeData.light().textTheme;
-
-    return ThemeData(
-      useMaterial3: false,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: const Color(0xFFF6F8FB),
-      textTheme: baseText.copyWith(
-        headlineSmall: baseText.headlineSmall?.copyWith(
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.2,
-        ),
-        titleLarge: baseText.titleLarge?.copyWith(
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.1,
-        ),
-        titleMedium:
-            baseText.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-        bodyLarge: baseText.bodyLarge?.copyWith(height: 1.35),
-        bodyMedium: baseText.bodyMedium?.copyWith(height: 1.35),
-        labelLarge: baseText.labelLarge?.copyWith(fontWeight: FontWeight.w600),
-      ),
-      appBarTheme: AppBarTheme(
-        elevation: 0,
-        centerTitle: false,
-        backgroundColor: colorScheme.surface,
-        foregroundColor: colorScheme.onSurface,
-        titleTextStyle: baseText.titleLarge?.copyWith(
-          color: colorScheme.onSurface,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      cardTheme: CardThemeData(
-        elevation: 0,
-        color: colorScheme.surface,
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: colorScheme.outlineVariant.withOpacity(0.55),
-          ),
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: colorScheme.surface,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.outlineVariant),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.outlineVariant),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(
-            color: colorScheme.primary,
-            width: 1.6,
-          ),
-        ),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          elevation: 0,
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          side: BorderSide(color: colorScheme.outline),
-        ),
-      ),
-      listTileTheme: ListTileThemeData(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        iconColor: colorScheme.primary,
-      ),
-      dialogTheme: DialogThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: colorScheme.inverseSurface,
-        contentTextStyle: TextStyle(color: colorScheme.onInverseSurface),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      dividerTheme: DividerThemeData(
-        color: colorScheme.outlineVariant.withOpacity(0.7),
-      ),
-    );
-  }
-
-  ThemeData _buildLegacyLoginTheme() {
-    return ThemeData(
-      useMaterial3: false,
-      primarySwatch: Colors.blue,
-    );
   }
 }
 
@@ -258,9 +167,7 @@ class AppBootstrapPage extends StatelessWidget {
           return const CheckLoginPage();
         }
 
-        return const Scaffold(
-          body: Center(child: CircularProgressIndicator()),
-        );
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
       },
     );
   }
@@ -282,8 +189,9 @@ class _CheckLoginPageState extends State<CheckLoginPage> {
   @override
   void initState() {
     super.initState();
-    _authSubscription =
-        FirebaseAuth.instance.authStateChanges().listen(_handleAuthState);
+    _authSubscription = FirebaseAuth.instance.authStateChanges().listen(
+      _handleAuthState,
+    );
   }
 
   @override
@@ -316,6 +224,7 @@ class _CheckLoginPageState extends State<CheckLoginPage> {
     }
 
     try {
+      await StaffSessionService.refresh();
       final query = await _findUserByEmail(email);
 
       if (query.docs.isEmpty) {
@@ -327,6 +236,12 @@ class _CheckLoginPageState extends State<CheckLoginPage> {
 
       final userDoc = query.docs.first;
       final userData = userDoc.data();
+      if (!isActiveStaffAccount(userData)) {
+        await FirebaseAuth.instance.signOut();
+        _processedUserId = null;
+        _navigateToLogin();
+        return;
+      }
       final userKurum = (userData['kurumkodu'] as String?) ?? '';
 
       _navigateToHome(userDoc.id, userKurum);
@@ -345,7 +260,9 @@ class _CheckLoginPageState extends State<CheckLoginPage> {
         .limit(1);
 
     try {
-      final cached = await usersQuery.get(const GetOptions(source: Source.cache));
+      final cached = await usersQuery.get(
+        const GetOptions(source: Source.cache),
+      );
       if (cached.docs.isNotEmpty) {
         return cached;
       }
@@ -375,20 +292,13 @@ class _CheckLoginPageState extends State<CheckLoginPage> {
       Navigator.pushReplacementNamed(
         context,
         '/homepage',
-        arguments: {
-          'userDocId': userDocId,
-          'userKurum': userKurum,
-        },
+        arguments: {'userDocId': userDocId, 'userKurum': userKurum},
       );
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(
-        child: CircularProgressIndicator(),
-      ),
-    );
+    return const Scaffold(body: Center(child: CircularProgressIndicator()));
   }
 }

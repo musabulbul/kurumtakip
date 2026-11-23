@@ -6,6 +6,7 @@ import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../widgets/home_icon_button.dart';
 import '../../utils/text_utils.dart';
+import '../../services/stock_movement_service.dart';
 import '../../utils/permission_utils.dart';
 
 class StokPage extends StatefulWidget {
@@ -21,9 +22,11 @@ class _StokPageState extends State<StokPage> {
 
   final TextEditingController _productNameController = TextEditingController();
   final TextEditingController _productPriceController = TextEditingController();
-  final TextEditingController _stockQuantityController = TextEditingController();
+  final TextEditingController _stockQuantityController =
+      TextEditingController();
   final TextEditingController _stockNoteController = TextEditingController();
-  final TextEditingController _productSearchController = TextEditingController();
+  final TextEditingController _productSearchController =
+      TextEditingController();
   final TextEditingController _stockListSearchController =
       TextEditingController();
 
@@ -41,12 +44,16 @@ class _StokPageState extends State<StokPage> {
   _StockSortType _stockSortType = _StockSortType.alphabetical;
 
   // Tüketim tab state
-  final TextEditingController _consProductNameController = TextEditingController();
+  final TextEditingController _consProductNameController =
+      TextEditingController();
   final TextEditingController _consIcerikController = TextEditingController();
   final TextEditingController _consEntryQtyController = TextEditingController();
-  final TextEditingController _consEntryNoteController = TextEditingController();
-  final TextEditingController _consProductSearchController = TextEditingController();
-  final TextEditingController _consListSearchController = TextEditingController();
+  final TextEditingController _consEntryNoteController =
+      TextEditingController();
+  final TextEditingController _consProductSearchController =
+      TextEditingController();
+  final TextEditingController _consListSearchController =
+      TextEditingController();
 
   String _consSelectedGirisUnit = 'Adet';
   String _consSelectedCikisUnit = 'Ml.';
@@ -88,21 +95,27 @@ class _StokPageState extends State<StokPage> {
         .collection('stokUrunler');
   }
 
-  CollectionReference<Map<String, dynamic>> _stockMovementRef(String kurumkodu) {
+  CollectionReference<Map<String, dynamic>> _stockMovementRef(
+    String kurumkodu,
+  ) {
     return FirebaseFirestore.instance
         .collection('kurumlar')
         .doc(kurumkodu)
         .collection('stokHareketleri');
   }
 
-  CollectionReference<Map<String, dynamic>> _tuketimUrunlerRef(String kurumkodu) {
+  CollectionReference<Map<String, dynamic>> _tuketimUrunlerRef(
+    String kurumkodu,
+  ) {
     return FirebaseFirestore.instance
         .collection('kurumlar')
         .doc(kurumkodu)
         .collection('tuketimUrunler');
   }
 
-  CollectionReference<Map<String, dynamic>> _tuketimHareketleriRef(String kurumkodu) {
+  CollectionReference<Map<String, dynamic>> _tuketimHareketleriRef(
+    String kurumkodu,
+  ) {
     return FirebaseFirestore.instance
         .collection('kurumlar')
         .doc(kurumkodu)
@@ -127,9 +140,9 @@ class _StokPageState extends State<StokPage> {
     }
     final name = _productNameController.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ürün adı girin.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Ürün adı girin.')));
       return;
     }
     final price = _parseDecimal(_productPriceController.text);
@@ -159,14 +172,14 @@ class _StokPageState extends State<StokPage> {
       setState(() {
         _selectedUnit = _units.first;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ürün kaydedildi.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Ürün kaydedildi.')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ürün kaydedilemedi: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Ürün kaydedilemedi: $e')));
     } finally {
       if (mounted) {
         setState(() {
@@ -213,43 +226,37 @@ class _StokPageState extends State<StokPage> {
       (_user.data['adi'] ?? '').toString().trim(),
       (_user.data['soyadi'] ?? '').toString().trim(),
     ].where((part) => part.isNotEmpty).join(' ');
-    final createdById =
-        (_user.data['email'] ?? _user.data['uid'] ?? '').toString();
+    final createdById = (_user.data['email'] ?? _user.data['uid'] ?? '')
+        .toString();
 
     try {
       final productRef = _productsRef(kurumkodu).doc(productId);
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final snapshot = await transaction.get(productRef);
-        if (!snapshot.exists) {
-          throw 'Ürün bulunamadı.';
-        }
-        transaction.update(productRef, {
-          'stok': FieldValue.increment(quantity),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-      });
-      await _stockMovementRef(kurumkodu).add({
-        'urunId': productId,
-        'urunAdi': productName,
-        'birim': productUnit,
-        'miktar': quantity,
-        'tip': 'giris',
-        'note': note,
-        'createdAt': FieldValue.serverTimestamp(),
-        'createdById': createdById,
-        'createdByName': createdByName,
-      });
+      await StockMovementService.save(
+        productRef: productRef,
+        movementRef: _stockMovementRef(kurumkodu).doc(),
+        payload: {
+          'urunId': productId,
+          'urunAdi': productName,
+          'birim': productUnit,
+          'miktar': quantity,
+          'tip': 'giris',
+          'note': note,
+          'createdAt': FieldValue.serverTimestamp(),
+          'createdById': createdById,
+          'createdByName': createdByName,
+        },
+      );
       if (!mounted) return;
       _stockQuantityController.clear();
       _stockNoteController.clear();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Stok girişi işlendi.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Stok girişi işlendi.')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Stok girişi yapılamadı: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Stok girişi yapılamadı: $e')));
     } finally {
       if (mounted) {
         setState(() {
@@ -270,9 +277,9 @@ class _StokPageState extends State<StokPage> {
     }
     final name = _consProductNameController.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ürün adı girin.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Ürün adı girin.')));
       return;
     }
     final icerik = _parseDecimal(_consIcerikController.text);
@@ -304,14 +311,14 @@ class _StokPageState extends State<StokPage> {
         _consSelectedGirisUnit = 'Adet';
         _consSelectedCikisUnit = 'Ml.';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ürün kaydedildi.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Ürün kaydedildi.')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ürün kaydedilemedi: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Ürün kaydedilemedi: $e')));
     } finally {
       if (mounted) {
         setState(() {
@@ -355,45 +362,39 @@ class _StokPageState extends State<StokPage> {
       (_user.data['adi'] ?? '').toString().trim(),
       (_user.data['soyadi'] ?? '').toString().trim(),
     ].where((part) => part.isNotEmpty).join(' ');
-    final createdById =
-        (_user.data['email'] ?? _user.data['uid'] ?? '').toString();
+    final createdById = (_user.data['email'] ?? _user.data['uid'] ?? '')
+        .toString();
 
     try {
       final productRef = _tuketimUrunlerRef(kurumkodu).doc(productId);
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final snapshot = await transaction.get(productRef);
-        if (!snapshot.exists) {
-          throw 'Ürün bulunamadı.';
-        }
-        transaction.update(productRef, {
-          'stok': FieldValue.increment(quantity),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-      });
-      await _tuketimHareketleriRef(kurumkodu).add({
-        'urunId': productId,
-        'urunAdi': product.name,
-        'girisUnit': product.girisUnit,
-        'cikisUnit': product.cikisUnit,
-        'icerikMiktari': product.icerikMiktari,
-        'girisMiktar': quantity,
-        'tip': 'giris',
-        'note': note,
-        'createdAt': FieldValue.serverTimestamp(),
-        'createdById': createdById,
-        'createdByName': createdByName,
-      });
+      await StockMovementService.save(
+        productRef: productRef,
+        movementRef: _tuketimHareketleriRef(kurumkodu).doc(),
+        payload: {
+          'urunId': productId,
+          'urunAdi': product.name,
+          'girisUnit': product.girisUnit,
+          'cikisUnit': product.cikisUnit,
+          'icerikMiktari': product.icerikMiktari,
+          'girisMiktar': quantity,
+          'tip': 'giris',
+          'note': note,
+          'createdAt': FieldValue.serverTimestamp(),
+          'createdById': createdById,
+          'createdByName': createdByName,
+        },
+      );
       if (!mounted) return;
       _consEntryQtyController.clear();
       _consEntryNoteController.clear();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Stok girişi işlendi.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Stok girişi işlendi.')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Stok girişi yapılamadı: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Stok girişi yapılamadı: $e')));
     } finally {
       if (mounted) {
         setState(() {
@@ -420,12 +421,7 @@ class _StokPageState extends State<StokPage> {
             ],
           ),
         ),
-        body: TabBarView(
-          children: [
-            _buildSalesTab(),
-            _buildConsumptionTab(),
-          ],
-        ),
+        body: TabBarView(children: [_buildSalesTab(), _buildConsumptionTab()]),
       ),
     );
   }
@@ -559,8 +555,7 @@ class _StokPageState extends State<StokPage> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'İçerik miktarı',
-              suffixText:
-                  '$_consSelectedCikisUnit / $_consSelectedGirisUnit',
+              suffixText: '$_consSelectedCikisUnit / $_consSelectedGirisUnit',
               border: const OutlineInputBorder(),
             ),
           ),
@@ -577,7 +572,8 @@ class _StokPageState extends State<StokPage> {
                     )
                   : const Icon(Icons.check_circle_outline),
               label: Text(
-                  _consIsSavingProduct ? 'Kaydediliyor' : 'Ürün Kaydet'),
+                _consIsSavingProduct ? 'Kaydediliyor' : 'Ürün Kaydet',
+              ),
             ),
           ),
         ],
@@ -609,8 +605,9 @@ class _StokPageState extends State<StokPage> {
               return const LinearProgressIndicator(minHeight: 2);
             }
             final docs = snapshot.data!.docs;
-            final products =
-                docs.map((doc) => _ConsumptionProduct.fromSnapshot(doc)).toList();
+            final products = docs
+                .map((doc) => _ConsumptionProduct.fromSnapshot(doc))
+                .toList();
             if (products.isEmpty) {
               return const Text('Önce ürün tanımı yapmalısınız.');
             }
@@ -629,8 +626,8 @@ class _StokPageState extends State<StokPage> {
             final filteredProducts = query.isEmpty
                 ? products
                 : products
-                    .where((p) => normalizeTr(p.name).contains(query))
-                    .toList();
+                      .where((p) => normalizeTr(p.name).contains(query))
+                      .toList();
             if (filteredProducts.isNotEmpty &&
                 !filteredProducts.any((p) => p.id == _consEntryProductId)) {
               final firstMatch = filteredProducts.first;
@@ -642,8 +639,9 @@ class _StokPageState extends State<StokPage> {
                 });
               });
             }
-            final sourceList =
-                filteredProducts.isNotEmpty ? filteredProducts : products;
+            final sourceList = filteredProducts.isNotEmpty
+                ? filteredProducts
+                : products;
             final selectedProduct = sourceList.firstWhere(
               (p) => p.id == _consEntryProductId,
               orElse: () => sourceList.first,
@@ -674,16 +672,17 @@ class _StokPageState extends State<StokPage> {
                 DropdownButtonFormField<String>(
                   value: selectedProduct.id,
                   items: sourceList
-                      .map((p) => DropdownMenuItem(
-                            value: p.id,
-                            child: Text(p.label),
-                          ))
+                      .map(
+                        (p) =>
+                            DropdownMenuItem(value: p.id, child: Text(p.label)),
+                      )
                       .toList(),
                   onChanged: _consIsSavingEntry
                       ? null
                       : (value) {
-                          final selected =
-                              sourceList.firstWhere((p) => p.id == value);
+                          final selected = sourceList.firstWhere(
+                            (p) => p.id == value,
+                          );
                           setState(() {
                             _consEntryProductId = selected.id;
                             _consEntryProduct = selected;
@@ -700,17 +699,16 @@ class _StokPageState extends State<StokPage> {
                     child: Text(
                       'Eşleşen ürün bulunamadı.',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                          ),
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _consEntryQtyController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: InputDecoration(
                     labelText: 'Miktar',
                     suffixText: selectedProduct.girisUnit,
@@ -739,9 +737,9 @@ class _StokPageState extends State<StokPage> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.add_circle_outline),
-                    label: Text(_consIsSavingEntry
-                        ? 'Kaydediliyor'
-                        : 'Stok Girişi Yap'),
+                    label: Text(
+                      _consIsSavingEntry ? 'Kaydediliyor' : 'Stok Girişi Yap',
+                    ),
                   ),
                 ),
               ],
@@ -785,15 +783,19 @@ class _StokPageState extends State<StokPage> {
                 child: Text('Henüz ürün bulunmuyor.'),
               );
             }
-            final products =
-                docs.map((doc) => _ConsumptionProduct.fromSnapshot(doc)).toList();
+            final products = docs
+                .map((doc) => _ConsumptionProduct.fromSnapshot(doc))
+                .toList();
             final searchQuery = normalizeTr(_consListSearchController.text);
             final filteredProducts = searchQuery.isEmpty
                 ? products
                 : products
-                    .where((p) => normalizeTr(p.name).contains(searchQuery))
-                    .toList();
-            final sortedProducts = _sortConsProducts(filteredProducts, _consSortType);
+                      .where((p) => normalizeTr(p.name).contains(searchQuery))
+                      .toList();
+            final sortedProducts = _sortConsProducts(
+              filteredProducts,
+              _consSortType,
+            );
 
             return ListView.separated(
               itemCount: sortedProducts.length + 1,
@@ -827,10 +829,12 @@ class _StokPageState extends State<StokPage> {
                       DropdownButtonFormField<_StockSortType>(
                         value: _consSortType,
                         items: _StockSortType.values
-                            .map((type) => DropdownMenuItem(
-                                  value: type,
-                                  child: Text(_stockSortLabel(type)),
-                                ))
+                            .map(
+                              (type) => DropdownMenuItem(
+                                value: type,
+                                child: Text(_stockSortLabel(type)),
+                              ),
+                            )
                             .toList(),
                         onChanged: (value) {
                           if (value == null) return;
@@ -849,12 +853,12 @@ class _StokPageState extends State<StokPage> {
                           alignment: Alignment.centerLeft,
                           child: Text(
                             'Eşleşen ürün bulunamadı.',
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
                           ),
                         ),
                     ],
@@ -873,7 +877,8 @@ class _StokPageState extends State<StokPage> {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text(
-                      '${product.girisUnit} → ${product.cikisUnit} (${product.icerikMiktari.toStringAsFixed(0)} ${product.cikisUnit}/${product.girisUnit})'),
+                    '${product.girisUnit} → ${product.cikisUnit} (${product.icerikMiktari.toStringAsFixed(0)} ${product.cikisUnit}/${product.girisUnit})',
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -887,12 +892,12 @@ class _StokPageState extends State<StokPage> {
                           ),
                           Text(
                             stockCikisLabel,
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
                           ),
                         ],
                       ),
@@ -914,8 +919,9 @@ class _StokPageState extends State<StokPage> {
                                 if (mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
-                                      content:
-                                          Text('Bu işlem için yetkiniz yok.'),
+                                      content: Text(
+                                        'Bu işlem için yetkiniz yok.',
+                                      ),
                                     ),
                                   );
                                 }
@@ -997,8 +1003,9 @@ class _StokPageState extends State<StokPage> {
               title: const Text('Stok düzeltme'),
               content: TextField(
                 controller: controller,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: InputDecoration(
                   labelText: 'Yeni stok miktarı',
                   suffixText: product.girisUnit,
@@ -1007,8 +1014,9 @@ class _StokPageState extends State<StokPage> {
               ),
               actions: [
                 TextButton(
-                  onPressed:
-                      isSaving ? null : () => Navigator.of(dialogContext).pop(),
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
@@ -1028,33 +1036,37 @@ class _StokPageState extends State<StokPage> {
                             isSaving = true;
                           });
                           try {
-                            final productRef =
-                                _tuketimUrunlerRef(kurumkodu).doc(product.id);
-                            await productRef.update({
-                              'stok': newValue,
-                              'updatedAt': FieldValue.serverTimestamp(),
-                            });
-                            await _tuketimHareketleriRef(kurumkodu).add({
-                              'urunId': product.id,
-                              'urunAdi': product.name,
-                              'girisUnit': product.girisUnit,
-                              'cikisUnit': product.cikisUnit,
-                              'icerikMiktari': product.icerikMiktari,
-                              'girisMiktar': newValue,
-                              'tip': 'duzeltme',
-                              'oncekiStok': product.stock ?? 0,
-                              'createdAt': FieldValue.serverTimestamp(),
-                              'createdById': (_user.data['email'] ??
-                                      _user.data['uid'] ??
-                                      '')
-                                  .toString(),
-                              'createdByName': [
-                                (_user.data['adi'] ?? '').toString().trim(),
-                                (_user.data['soyadi'] ?? '').toString().trim(),
-                              ]
-                                  .where((part) => part.isNotEmpty)
-                                  .join(' '),
-                            });
+                            final productRef = _tuketimUrunlerRef(
+                              kurumkodu,
+                            ).doc(product.id);
+                            await StockMovementService.save(
+                              productRef: productRef,
+                              movementRef: _tuketimHareketleriRef(
+                                kurumkodu,
+                              ).doc(),
+                              payload: {
+                                'urunId': product.id,
+                                'urunAdi': product.name,
+                                'girisUnit': product.girisUnit,
+                                'cikisUnit': product.cikisUnit,
+                                'icerikMiktari': product.icerikMiktari,
+                                'girisMiktar': newValue,
+                                'tip': 'duzeltme',
+                                'oncekiStok': product.stock ?? 0,
+                                'createdAt': FieldValue.serverTimestamp(),
+                                'createdById':
+                                    (_user.data['email'] ??
+                                            _user.data['uid'] ??
+                                            '')
+                                        .toString(),
+                                'createdByName': [
+                                  (_user.data['adi'] ?? '').toString().trim(),
+                                  (_user.data['soyadi'] ?? '')
+                                      .toString()
+                                      .trim(),
+                                ].where((part) => part.isNotEmpty).join(' '),
+                              },
+                            );
                             if (!mounted || !dialogContext.mounted) return;
                             Navigator.of(dialogContext).pop();
                           } catch (e) {
@@ -1128,15 +1140,15 @@ class _StokPageState extends State<StokPage> {
                   Text(
                     'Giriş birimi: ${product.girisUnit} • İçerik: ${product.icerikMiktari.toStringAsFixed(0)} ${product.cikisUnit}/${product.girisUnit}',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color:
-                              Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: qtyController,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: InputDecoration(
                       labelText: 'Miktar',
                       suffixText: product.cikisUnit,
@@ -1149,8 +1161,8 @@ class _StokPageState extends State<StokPage> {
                     Text(
                       calcLabel,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
                     ),
                   ],
                   const SizedBox(height: 12),
@@ -1167,8 +1179,9 @@ class _StokPageState extends State<StokPage> {
               ),
               actions: [
                 TextButton(
-                  onPressed:
-                      isSaving ? null : () => Navigator.of(dialogContext).pop(),
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
@@ -1187,63 +1200,53 @@ class _StokPageState extends State<StokPage> {
                           if ((product.stock ?? 0) * product.icerikMiktari <
                               qty) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Stok yetersiz.'),
-                              ),
+                              const SnackBar(content: Text('Stok yetersiz.')),
                             );
                             return;
                           }
-                          final girisDusum = qty / product.icerikMiktari;
                           setDialogState(() {
                             isSaving = true;
                           });
                           try {
-                            final productRef =
-                                _tuketimUrunlerRef(kurumkodu).doc(product.id);
-                            await FirebaseFirestore.instance
-                                .runTransaction((transaction) async {
-                              final snapshot =
-                                  await transaction.get(productRef);
-                              final currentStock =
-                                  _readDouble(snapshot.data()?['stok']) ?? 0;
-                              if (currentStock * product.icerikMiktari < qty) {
-                                throw 'Stok yetersiz.';
-                              }
-                              transaction.update(productRef, {
-                                'stok': FieldValue.increment(-girisDusum),
-                                'updatedAt': FieldValue.serverTimestamp(),
-                              });
-                            });
-                            await _tuketimHareketleriRef(kurumkodu).add({
-                              'urunId': product.id,
-                              'urunAdi': product.name,
-                              'girisUnit': product.girisUnit,
-                              'cikisUnit': product.cikisUnit,
-                              'icerikMiktari': product.icerikMiktari,
-                              'cikisMiktar': qty,
-                              'girisDusum': girisDusum,
-                              'tip': 'tuketim',
-                              'note': noteController.text.trim(),
-                              'createdAt': FieldValue.serverTimestamp(),
-                              'createdById': (_user.data['email'] ??
-                                      _user.data['uid'] ??
-                                      '')
-                                  .toString(),
-                              'createdByName': [
-                                (_user.data['adi'] ?? '').toString().trim(),
-                                (_user.data['soyadi'] ?? '').toString().trim(),
-                              ]
-                                  .where((part) => part.isNotEmpty)
-                                  .join(' '),
-                            });
+                            final productRef = _tuketimUrunlerRef(
+                              kurumkodu,
+                            ).doc(product.id);
+                            await StockMovementService.save(
+                              productRef: productRef,
+                              movementRef: _tuketimHareketleriRef(
+                                kurumkodu,
+                              ).doc(),
+                              payload: {
+                                'urunId': product.id,
+                                'urunAdi': product.name,
+                                'girisUnit': product.girisUnit,
+                                'cikisUnit': product.cikisUnit,
+                                'icerikMiktari': product.icerikMiktari,
+                                'cikisMiktar': qty,
+                                'tip': 'tuketim',
+                                'note': noteController.text.trim(),
+                                'createdAt': FieldValue.serverTimestamp(),
+                                'createdById':
+                                    (_user.data['email'] ??
+                                            _user.data['uid'] ??
+                                            '')
+                                        .toString(),
+                                'createdByName': [
+                                  (_user.data['adi'] ?? '').toString().trim(),
+                                  (_user.data['soyadi'] ?? '')
+                                      .toString()
+                                      .trim(),
+                                ].where((part) => part.isNotEmpty).join(' '),
+                              },
+                            );
                             if (!mounted || !dialogContext.mounted) return;
                             Navigator.of(dialogContext).pop();
                           } catch (e) {
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                    content:
-                                        Text('Tüketim kaydedilemedi: $e')),
+                                  content: Text('Tüketim kaydedilemedi: $e'),
+                                ),
                               );
                             }
                           } finally {
@@ -1290,9 +1293,9 @@ class _StokPageState extends State<StokPage> {
           content: SizedBox(
             width: 420,
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _tuketimHareketleriRef(kurumkodu)
-                  .where('urunId', isEqualTo: product.id)
-                  .snapshots(),
+              stream: _tuketimHareketleriRef(
+                kurumkodu,
+              ).where('urunId', isEqualTo: product.id).snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return const Text('Hareketler yüklenemedi.');
@@ -1326,26 +1329,23 @@ class _StokPageState extends State<StokPage> {
                     final dateLabel = createdAt == null
                         ? '-'
                         : '${createdAt.day.toString().padLeft(2, '0')}.'
-                            '${createdAt.month.toString().padLeft(2, '0')}.'
-                            '${createdAt.year}';
+                              '${createdAt.month.toString().padLeft(2, '0')}.'
+                              '${createdAt.year}';
 
                     String movementText;
                     if (type == 'tuketim') {
-                      final cikisMiktar =
-                          _readDouble(data['cikisMiktar']) ?? 0;
-                      final girisDusum =
-                          _readDouble(data['girisDusum']) ?? 0;
-                      final cikisUnit =
-                          (data['cikisUnit'] ?? product.cikisUnit).toString();
-                      final girisUnit =
-                          (data['girisUnit'] ?? product.girisUnit).toString();
+                      final cikisMiktar = _readDouble(data['cikisMiktar']) ?? 0;
+                      final girisDusum = _readDouble(data['girisDusum']) ?? 0;
+                      final cikisUnit = (data['cikisUnit'] ?? product.cikisUnit)
+                          .toString();
+                      final girisUnit = (data['girisUnit'] ?? product.girisUnit)
+                          .toString();
                       movementText =
                           'Tüketim • ${cikisMiktar.toStringAsFixed(2)} $cikisUnit (= ${girisDusum.toStringAsFixed(4)} $girisUnit)';
                     } else if (type == 'giris') {
-                      final girisMiktar =
-                          _readDouble(data['girisMiktar']) ?? 0;
-                      final girisUnit =
-                          (data['girisUnit'] ?? product.girisUnit).toString();
+                      final girisMiktar = _readDouble(data['girisMiktar']) ?? 0;
+                      final girisUnit = (data['girisUnit'] ?? product.girisUnit)
+                          .toString();
                       movementText =
                           'Stok girişi • ${girisMiktar.toStringAsFixed(2)} $girisUnit';
                     } else {
@@ -1357,10 +1357,9 @@ class _StokPageState extends State<StokPage> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .outlineVariant
-                              .withOpacity(0.5),
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.outlineVariant.withOpacity(0.5),
                         ),
                       ),
                       child: Column(
@@ -1368,8 +1367,7 @@ class _StokPageState extends State<StokPage> {
                         children: [
                           Text(
                             movementText,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(height: 4),
                           Text('Tarih: $dateLabel'),
@@ -1425,15 +1423,15 @@ class _StokPageState extends State<StokPage> {
     try {
       await _tuketimUrunlerRef(kurumkodu).doc(product.id).delete();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Ürün silindi.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Ürün silindi.')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Ürün silinemedi: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Ürün silinemedi: $e')));
       }
     }
   }
@@ -1462,17 +1460,15 @@ class _StokPageState extends State<StokPage> {
             children: [
               Text(
                 title,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               Text(
                 subtitle,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -1508,12 +1504,7 @@ class _StokPageState extends State<StokPage> {
           DropdownButtonFormField<String>(
             value: _selectedUnit,
             items: _units
-                .map(
-                  (unit) => DropdownMenuItem(
-                    value: unit,
-                    child: Text(unit),
-                  ),
-                )
+                .map((unit) => DropdownMenuItem(value: unit, child: Text(unit)))
                 .toList(),
             onChanged: _isSavingProduct
                 ? null
@@ -1583,9 +1574,7 @@ class _StokPageState extends State<StokPage> {
             }
             final docs = snapshot.data!.docs;
             final products = docs
-                .map(
-                  (doc) => _StockProduct.fromSnapshot(doc),
-                )
+                .map((doc) => _StockProduct.fromSnapshot(doc))
                 .toList();
             if (products.isEmpty) {
               return const Text('Önce ürün tanımı yapmalısınız.');
@@ -1606,10 +1595,10 @@ class _StokPageState extends State<StokPage> {
             final filteredProducts = query.isEmpty
                 ? products
                 : products
-                    .where(
-                      (product) => normalizeTr(product.name).contains(query),
-                    )
-                    .toList();
+                      .where(
+                        (product) => normalizeTr(product.name).contains(query),
+                      )
+                      .toList();
             if (filteredProducts.isNotEmpty &&
                 !filteredProducts.any((p) => p.id == _selectedProductId)) {
               final firstMatch = filteredProducts.first;
@@ -1622,15 +1611,14 @@ class _StokPageState extends State<StokPage> {
                 });
               });
             }
-            final selectedProduct = (filteredProducts.isNotEmpty
-                    ? filteredProducts
-                    : products)
-                .firstWhere(
-              (product) => product.id == _selectedProductId,
-              orElse: () => (filteredProducts.isNotEmpty
-                  ? filteredProducts.first
-                  : products.first),
-            );
+            final selectedProduct =
+                (filteredProducts.isNotEmpty ? filteredProducts : products)
+                    .firstWhere(
+                      (product) => product.id == _selectedProductId,
+                      orElse: () => (filteredProducts.isNotEmpty
+                          ? filteredProducts.first
+                          : products.first),
+                    );
             final selectedUnit = _selectedProductUnit ?? selectedProduct.unit;
 
             return Column(
@@ -1657,24 +1645,26 @@ class _StokPageState extends State<StokPage> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   value: selectedProduct.id,
-                  items: (filteredProducts.isNotEmpty
-                          ? filteredProducts
-                          : products)
-                      .map(
-                        (product) => DropdownMenuItem(
-                          value: product.id,
-                          child: Text(product.label),
-                        ),
-                      )
-                      .toList(),
+                  items:
+                      (filteredProducts.isNotEmpty
+                              ? filteredProducts
+                              : products)
+                          .map(
+                            (product) => DropdownMenuItem(
+                              value: product.id,
+                              child: Text(product.label),
+                            ),
+                          )
+                          .toList(),
                   onChanged: _isSavingStock
                       ? null
                       : (value) {
                           final sourceList = filteredProducts.isNotEmpty
                               ? filteredProducts
                               : products;
-                          final selected =
-                              sourceList.firstWhere((p) => p.id == value);
+                          final selected = sourceList.firstWhere(
+                            (p) => p.id == value,
+                          );
                           setState(() {
                             _selectedProductId = selected.id;
                             _selectedProductName = selected.name;
@@ -1692,16 +1682,16 @@ class _StokPageState extends State<StokPage> {
                     child: Text(
                       'Eşleşen ürün bulunamadı.',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _stockQuantityController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: InputDecoration(
                     labelText: 'Miktar',
                     suffixText: selectedUnit,
@@ -1730,8 +1720,9 @@ class _StokPageState extends State<StokPage> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.add_circle_outline),
-                    label:
-                        Text(_isSavingStock ? 'Kaydediliyor' : 'Stok Girişi Yap'),
+                    label: Text(
+                      _isSavingStock ? 'Kaydediliyor' : 'Stok Girişi Yap',
+                    ),
                   ),
                 ),
               ],
@@ -1782,10 +1773,11 @@ class _StokPageState extends State<StokPage> {
             final filteredProducts = searchQuery.isEmpty
                 ? products
                 : products
-                    .where(
-                      (product) => normalizeTr(product.name).contains(searchQuery),
-                    )
-                    .toList();
+                      .where(
+                        (product) =>
+                            normalizeTr(product.name).contains(searchQuery),
+                      )
+                      .toList();
             final sortedProducts = _sortProducts(
               filteredProducts,
               _stockSortType,
@@ -1846,10 +1838,11 @@ class _StokPageState extends State<StokPage> {
                           alignment: Alignment.centerLeft,
                           child: Text(
                             'Eşleşen ürün bulunamadı.',
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
                                 ),
                           ),
                         ),
@@ -1883,10 +1876,11 @@ class _StokPageState extends State<StokPage> {
                           ),
                           Text(
                             priceLabel,
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
                                 ),
                           ),
                         ],
@@ -1912,8 +1906,9 @@ class _StokPageState extends State<StokPage> {
                                 if (mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
-                                      content:
-                                          Text('Bu işlem için yetkiniz yok.'),
+                                      content: Text(
+                                        'Bu işlem için yetkiniz yok.',
+                                      ),
                                     ),
                                   );
                                 }
@@ -1981,7 +1976,9 @@ class _StokPageState extends State<StokPage> {
               title: const Text('Satış fiyatını güncelle'),
               content: TextField(
                 controller: controller,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: const InputDecoration(
                   labelText: 'Yeni fiyat',
                   suffixText: 'TL',
@@ -1990,8 +1987,9 @@ class _StokPageState extends State<StokPage> {
               ),
               actions: [
                 TextButton(
-                  onPressed:
-                      isSaving ? null : () => Navigator.of(dialogContext).pop(),
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
@@ -2011,9 +2009,9 @@ class _StokPageState extends State<StokPage> {
                             isSaving = true;
                           });
                           try {
-                            await _productsRef(kurumkodu)
-                                .doc(product.id)
-                                .update({
+                            await _productsRef(
+                              kurumkodu,
+                            ).doc(product.id).update({
                               'fiyat': price,
                               'updatedAt': FieldValue.serverTimestamp(),
                             });
@@ -2105,7 +2103,9 @@ class _StokPageState extends State<StokPage> {
               title: const Text('Stok düzeltme'),
               content: TextField(
                 controller: controller,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: InputDecoration(
                   labelText: 'Yeni stok miktarı',
                   suffixText: product.unit,
@@ -2114,8 +2114,9 @@ class _StokPageState extends State<StokPage> {
               ),
               actions: [
                 TextButton(
-                  onPressed:
-                      isSaving ? null : () => Navigator.of(dialogContext).pop(),
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
@@ -2135,29 +2136,33 @@ class _StokPageState extends State<StokPage> {
                             isSaving = true;
                           });
                           try {
-                            final productRef =
-                                _productsRef(kurumkodu).doc(product.id);
-                            await productRef.update({
-                              'stok': newValue,
-                              'updatedAt': FieldValue.serverTimestamp(),
-                            });
-                            await _stockMovementRef(kurumkodu).add({
-                              'urunId': product.id,
-                              'urunAdi': product.name,
-                              'birim': product.unit,
-                              'miktar': newValue,
-                              'tip': 'duzeltme',
-                              'oncekiStok': product.stock ?? 0,
-                              'createdAt': FieldValue.serverTimestamp(),
-                              'createdById': (_user.data['email'] ??
-                                      _user.data['uid'] ??
-                                      '')
-                                  .toString(),
-                              'createdByName': [
-                                (_user.data['adi'] ?? '').toString().trim(),
-                                (_user.data['soyadi'] ?? '').toString().trim(),
-                              ].where((part) => part.isNotEmpty).join(' '),
-                            });
+                            final productRef = _productsRef(
+                              kurumkodu,
+                            ).doc(product.id);
+                            await StockMovementService.save(
+                              productRef: productRef,
+                              movementRef: _stockMovementRef(kurumkodu).doc(),
+                              payload: {
+                                'urunId': product.id,
+                                'urunAdi': product.name,
+                                'birim': product.unit,
+                                'miktar': newValue,
+                                'tip': 'duzeltme',
+                                'oncekiStok': product.stock ?? 0,
+                                'createdAt': FieldValue.serverTimestamp(),
+                                'createdById':
+                                    (_user.data['email'] ??
+                                            _user.data['uid'] ??
+                                            '')
+                                        .toString(),
+                                'createdByName': [
+                                  (_user.data['adi'] ?? '').toString().trim(),
+                                  (_user.data['soyadi'] ?? '')
+                                      .toString()
+                                      .trim(),
+                                ].where((part) => part.isNotEmpty).join(' '),
+                              },
+                            );
                             if (!mounted || !dialogContext.mounted) return;
                             Navigator.of(dialogContext).pop();
                           } catch (e) {
@@ -2223,8 +2228,9 @@ class _StokPageState extends State<StokPage> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: qtyController,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: InputDecoration(
                       labelText: 'Miktar',
                       suffixText: product.unit,
@@ -2245,8 +2251,9 @@ class _StokPageState extends State<StokPage> {
               ),
               actions: [
                 TextButton(
-                  onPressed:
-                      isSaving ? null : () => Navigator.of(dialogContext).pop(),
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
@@ -2264,9 +2271,7 @@ class _StokPageState extends State<StokPage> {
                           }
                           if ((product.stock ?? 0) < qty) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Stok yetersiz.'),
-                              ),
+                              const SnackBar(content: Text('Stok yetersiz.')),
                             );
                             return;
                           }
@@ -2274,39 +2279,33 @@ class _StokPageState extends State<StokPage> {
                             isSaving = true;
                           });
                           try {
-                            final productRef =
-                                _productsRef(kurumkodu).doc(product.id);
-                            await FirebaseFirestore.instance.runTransaction(
-                              (transaction) async {
-                                final snapshot = await transaction.get(productRef);
-                                final currentStock =
-                                    _readDouble(snapshot.data()?['stok']) ?? 0;
-                                if (currentStock < qty) {
-                                  throw 'Stok yetersiz.';
-                                }
-                                transaction.update(productRef, {
-                                  'stok': FieldValue.increment(-qty),
-                                  'updatedAt': FieldValue.serverTimestamp(),
-                                });
+                            final productRef = _productsRef(
+                              kurumkodu,
+                            ).doc(product.id);
+                            await StockMovementService.save(
+                              productRef: productRef,
+                              movementRef: _stockMovementRef(kurumkodu).doc(),
+                              payload: {
+                                'urunId': product.id,
+                                'urunAdi': product.name,
+                                'birim': product.unit,
+                                'miktar': qty,
+                                'tip': 'satis',
+                                'note': noteController.text.trim(),
+                                'createdAt': FieldValue.serverTimestamp(),
+                                'createdById':
+                                    (_user.data['email'] ??
+                                            _user.data['uid'] ??
+                                            '')
+                                        .toString(),
+                                'createdByName': [
+                                  (_user.data['adi'] ?? '').toString().trim(),
+                                  (_user.data['soyadi'] ?? '')
+                                      .toString()
+                                      .trim(),
+                                ].where((part) => part.isNotEmpty).join(' '),
                               },
                             );
-                            await _stockMovementRef(kurumkodu).add({
-                              'urunId': product.id,
-                              'urunAdi': product.name,
-                              'birim': product.unit,
-                              'miktar': qty,
-                              'tip': 'satis',
-                              'note': noteController.text.trim(),
-                              'createdAt': FieldValue.serverTimestamp(),
-                              'createdById': (_user.data['email'] ??
-                                      _user.data['uid'] ??
-                                      '')
-                                  .toString(),
-                              'createdByName': [
-                                (_user.data['adi'] ?? '').toString().trim(),
-                                (_user.data['soyadi'] ?? '').toString().trim(),
-                              ].where((part) => part.isNotEmpty).join(' '),
-                            });
                             if (!mounted || !dialogContext.mounted) return;
                             Navigator.of(dialogContext).pop();
                           } catch (e) {
@@ -2359,9 +2358,9 @@ class _StokPageState extends State<StokPage> {
           content: SizedBox(
             width: 420,
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _stockMovementRef(kurumkodu)
-                  .where('urunId', isEqualTo: product.id)
-                  .snapshots(),
+              stream: _stockMovementRef(
+                kurumkodu,
+              ).where('urunId', isEqualTo: product.id).snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return const Text('Hareketler yüklenemedi.');
@@ -2397,17 +2396,16 @@ class _StokPageState extends State<StokPage> {
                     final dateLabel = createdAt == null
                         ? '-'
                         : '${createdAt.day.toString().padLeft(2, '0')}.'
-                            '${createdAt.month.toString().padLeft(2, '0')}.'
-                            '${createdAt.year}';
+                              '${createdAt.month.toString().padLeft(2, '0')}.'
+                              '${createdAt.year}';
                     return Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .outlineVariant
-                              .withOpacity(0.5),
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.outlineVariant.withOpacity(0.5),
                         ),
                       ),
                       child: Column(
@@ -2486,33 +2484,23 @@ class _StokPageState extends State<StokPage> {
     try {
       await _productsRef(kurumkodu).doc(product.id).delete();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Ürün silindi.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Ürün silindi.')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Ürün silinemedi: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Ürün silinemedi: $e')));
       }
     }
   }
 }
 
-enum _StockMenuAction {
-  updatePrice,
-  adjustStock,
-  sell,
-  movements,
-  delete,
-}
+enum _StockMenuAction { updatePrice, adjustStock, sell, movements, delete }
 
-enum _StockSortType {
-  alphabetical,
-  stockAsc,
-  stockDesc,
-}
+enum _StockSortType { alphabetical, stockAsc, stockDesc }
 
 class _StockProduct {
   const _StockProduct({
@@ -2552,12 +2540,7 @@ double? _readDouble(dynamic value) {
   return parsed;
 }
 
-enum _ConsumptionMenuAction {
-  consume,
-  adjustStock,
-  movements,
-  delete,
-}
+enum _ConsumptionMenuAction { consume, adjustStock, movements, delete }
 
 class _ConsumptionProduct {
   const _ConsumptionProduct({

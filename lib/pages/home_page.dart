@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import '../services/staff_session_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -8,9 +10,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../controllers/user_controller.dart';
 import '../controllers/institution_controller.dart';
 import '../utils/permission_utils.dart';
+import '../utils/account_status_utils.dart';
+import '../widgets/adaptive_navigation.dart';
 import 'detayli_ara.dart';
 import 'raporlar/raporlar_page.dart';
-
 
 class HomePage extends StatefulWidget {
   @override
@@ -20,9 +23,15 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final dynamic _launchArgs = Get.arguments;
   final UserController userController = Get.find<UserController>();
-  final InstitutionController institutionController = Get.find<InstitutionController>();
+  final InstitutionController institutionController =
+      Get.find<InstitutionController>();
 
   int _selectedIndex = 0;
+  late final List<Widget> _screens = [
+    Ara(),
+    const DetayliAra(),
+    const RaporlarPage(),
+  ];
 
   @override
   void initState() {
@@ -57,12 +66,33 @@ class _HomePageState extends State<HomePage> {
     );
     await _maybeShowSetupDialog(userKurum);
     await _maybeShowExpiryWarning(userKurum);
+    await _maybeOpenAccountFromLink();
+  }
+
+  static bool _accountLinkHandled = false;
+
+  /// Web only: the payment callback and the mobile "continue on web" link land
+  /// on `/?hesap=...`; open the account page once per page load.
+  Future<void> _maybeOpenAccountFromLink() async {
+    if (!kIsWeb || _accountLinkHandled || !mounted) return;
+    final params = Uri.base.queryParameters;
+    if (!params.containsKey('hesap')) return;
+    _accountLinkHandled = true;
+    if (userController.isImpersonating || !isManagerUser(userController.data)) {
+      return;
+    }
+    await Navigator.of(
+      context,
+    ).pushNamed('/hesabim', arguments: {'odeme': params['durum']});
   }
 
   Future<void> _maybeShowSetupDialog(String kurumkodu) async {
-    if (!mounted) return;
+    if (!mounted ||
+        userController.isImpersonating ||
+        !isManagerUser(userController.data))
+      return;
     final prefs = await SharedPreferences.getInstance();
-    final prefKey = 'setup_hint_dismissed_$kurumkodu';
+    final prefKey = 'setup_wizard_dismissed_v1_$kurumkodu';
     if (prefs.getBool(prefKey) == true) return;
 
     // Sadece online kayıtlı kurumlara göster
@@ -72,13 +102,15 @@ class _HomePageState extends State<HomePage> {
           .doc(kurumkodu)
           .get();
       final kayitTipi = (doc.data()?['kayitTipi'] ?? '').toString();
-      if (kayitTipi != 'online_kayit') return;
+      if (kayitTipi != 'online_kayit' ||
+          doc.data()?['onboarding']?['completed'] == true)
+        return;
     } catch (_) {
       return;
     }
 
     if (!mounted) return;
-    await showDialog(
+    final startSetup = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => _SetupHintDialog(
@@ -89,6 +121,13 @@ class _HomePageState extends State<HomePage> {
         },
       ),
     );
+    if (startSetup == true && mounted) {
+      await Navigator.of(context).pushNamed('/kurulum');
+      await institutionController.getInstitutionInfo(
+        kurumkodu,
+        setAsOriginal: true,
+      );
+    }
   }
 
   Map<String, dynamic>? _resolveLaunchArguments() {
@@ -108,6 +147,7 @@ class _HomePageState extends State<HomePage> {
       return false;
     }
     try {
+      await StaffSessionService.refresh();
       final query = await FirebaseFirestore.instance
           .collection('kullanicilar')
           .where('email', isEqualTo: currentUser.email)
@@ -118,6 +158,10 @@ class _HomePageState extends State<HomePage> {
       }
       final userDoc = query.docs.first;
       final userData = userDoc.data();
+      if (!isActiveStaffAccount(userData)) {
+        await FirebaseAuth.instance.signOut();
+        return false;
+      }
       final institutionId = (userData['kurumkodu'] ?? '').toString();
       if (institutionId.isEmpty) {
         return false;
@@ -129,6 +173,7 @@ class _HomePageState extends State<HomePage> {
       );
       await _maybeShowSetupDialog(institutionId);
       await _maybeShowExpiryWarning(institutionId);
+      await _maybeOpenAccountFromLink();
       return true;
     } catch (_) {
       return false;
@@ -180,15 +225,17 @@ class _HomePageState extends State<HomePage> {
 
     // "Bir daha gösterme" tıklandı mı? (bitisTarihi değişmediyse geçerli)
     final uyariGizlendi = (kurumData['uyariGizlendi'] as bool?) ?? false;
-    final uyariGizlendiTarih =
-        (kurumData['uyariGizlendiTarih'] ?? '').toString().trim();
+    final uyariGizlendiTarih = (kurumData['uyariGizlendiTarih'] ?? '')
+        .toString()
+        .trim();
     if (uyariGizlendi && uyariGizlendiTarih == bitisTarihiStr) return;
 
     // Bugün zaten bir yöneticiye gösterildi mi?
     final todayStr =
         '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
-    final sonGosterimGunu =
-        (kurumData['uyariSonGosterimGunu'] ?? '').toString().trim();
+    final sonGosterimGunu = (kurumData['uyariSonGosterimGunu'] ?? '')
+        .toString()
+        .trim();
     if (sonGosterimGunu == todayStr) return;
 
     // Bugün gösterildi olarak işaretle (diğer yöneticileri engelle)
@@ -211,72 +258,54 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Obx(() {
-        if (userController.isLoading.value) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final screens = _buildScreens();
-        if (screens.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        final safeIndex = _selectedIndex.clamp(0, screens.length - 1).toInt();
-        return screens[safeIndex];
-      }),
-      bottomNavigationBar: Obx(() {
-        if (userController.isLoading.value) {
-          return const SizedBox.shrink();
-        }
-        final items = _navBarsItems();
-        if (items.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        final safeIndex = _selectedIndex.clamp(0, items.length - 1).toInt();
-        return BottomNavigationBar(
-          currentIndex: safeIndex,
-          onTap: (index) {
-            setState(() {
-              _selectedIndex = index;
-            });
-          },
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: Colors.purple,
-          unselectedItemColor: Colors.grey,
-          items: items,
-        );
-      }),
-    );
-  }
-
-  List<BottomNavigationBarItem> _navBarsItems() {
-    final items = <BottomNavigationBarItem>[
-      const BottomNavigationBarItem(
-        icon: Icon(Icons.search),
-        label: 'Ara',
-      ),
-      const BottomNavigationBarItem(
-        icon: Icon(Icons.search_off),
-        label: 'Detaylı Ara',
-      ),
-      const BottomNavigationBarItem(
-        icon: Icon(Icons.bar_chart_outlined),
-        label: 'Raporlar',
-      ),
-    ];
-
-   
-
-    return items;
+    return Obx(() {
+      if (userController.isLoading.value) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      final screens = _buildScreens();
+      final safeIndex = _selectedIndex.clamp(0, screens.length - 1).toInt();
+      return AdaptiveNavigation(
+        selectedIndex: safeIndex,
+        onSelected: (index) => setState(() => _selectedIndex = index),
+        child: Column(
+          children: [
+            if (userController.isImpersonating)
+              Material(
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.manage_accounts_outlined, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            "Temsil modu • ${institutionController.data['kisaad'] ?? ''}",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: IndexedStack(index: safeIndex, children: screens),
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   List<Widget> _buildScreens() {
-    final screens = <Widget>[
-      Ara(),
-      const DetayliAra(),
-      const RaporlarPage(),
-    ];
-
-    
+    final screens = _screens;
 
     _ensureSelectedIndexValid(screens.length);
     return screens;
@@ -315,22 +344,23 @@ class _SetupHintDialogState extends State<_SetupHintDialog> {
     final cs = Theme.of(context).colorScheme;
     return AlertDialog(
       icon: Icon(Icons.settings_suggest_rounded, color: cs.primary, size: 36),
-      title: const Text(
-        'Kurumunuzu Ayarlayın',
-        textAlign: TextAlign.center,
-      ),
+      title: const Text('Kurumunuzu Ayarlayın', textAlign: TextAlign.center),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Uygulamayı kullanmadan önce sol üst köşedeki menü düğmesinden '
-            'Ayarlar kısmına girerek aşağıdaki tanımlamaları yapınız:',
+            'Kurum bilgileri, çalışma saatleri, mekan, hizmet ve ekibinizi '
+            'kurulum sihirbazıyla adım adım hazırlayabilirsiniz. Kaydettiğiniz '
+            'adımlar korunur; daha sonra Destek ikonundan devam edebilirsiniz.',
             style: TextStyle(fontSize: 13),
           ),
           const SizedBox(height: 12),
           _HintItem(icon: Icons.meeting_room_outlined, text: 'Mekan Ayarları'),
-          _HintItem(icon: Icons.category_outlined, text: 'Kategori ve İşlem Tanımları'),
+          _HintItem(
+            icon: Icons.category_outlined,
+            text: 'Kategori ve İşlem Tanımları',
+          ),
           _HintItem(icon: Icons.schedule_outlined, text: 'Saat Ayarları'),
           const SizedBox(height: 12),
           Row(
@@ -345,12 +375,19 @@ class _SetupHintDialogState extends State<_SetupHintDialog> {
         ],
       ),
       actions: [
-        FilledButton(
+        TextButton(
           onPressed: () async {
-            Navigator.of(context).pop();
+            Navigator.of(context).pop(false);
             await widget.onDismiss(_dontShowAgain);
           },
-          child: const Text('Tamam'),
+          child: const Text('Daha sonra'),
+        ),
+        FilledButton(
+          onPressed: () async {
+            Navigator.of(context).pop(true);
+            await widget.onDismiss(_dontShowAgain);
+          },
+          child: const Text('Kuruluma başla'),
         ),
       ],
     );
@@ -390,12 +427,12 @@ class _ExpiryWarningDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      icon: const Icon(Icons.warning_amber_rounded,
-          color: Colors.orange, size: 36),
-      title: const Text(
-        'Sözleşme Süresi Uyarısı',
-        textAlign: TextAlign.center,
+      icon: const Icon(
+        Icons.warning_amber_rounded,
+        color: Colors.orange,
+        size: 36,
       ),
+      title: const Text('Sözleşme Süresi Uyarısı', textAlign: TextAlign.center),
       content: Text(
         'Sözleşmeniz $bitisTarihiStr tarihinde dolmaktadır.\n\n'
         'Uzatmak için müşteri temsilcinizle iletişime geçiniz.',
@@ -409,9 +446,9 @@ class _ExpiryWarningDialog extends StatelessWidget {
                   .collection('kurumlar')
                   .doc(kurumkodu)
                   .update({
-                'uyariGizlendi': true,
-                'uyariGizlendiTarih': bitisTarihiStr,
-              });
+                    'uyariGizlendi': true,
+                    'uyariGizlendiTarih': bitisTarihiStr,
+                  });
             } catch (_) {}
             if (context.mounted) Navigator.of(context).pop();
           },

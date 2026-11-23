@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/export_utils.dart';
+import 'package:kurum_takip/utils/permission_utils.dart';
 
 class GiderlerRaporuPage extends StatefulWidget {
   const GiderlerRaporuPage({super.key});
@@ -69,7 +70,7 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
         .collection('giderTurleri')
         .snapshots();
 
-    final isAdmin = (_user.data['rol'] ?? '').toString() == 'YÖNETİCİ';
+    final isAdmin = isManagerUser(_user.data);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Giderler'),

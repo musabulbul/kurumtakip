@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:io';
 
 import 'package:firebase_storage/firebase_storage.dart';
@@ -11,7 +12,7 @@ class StorageServisi {
   Future<String> profilResmiYukle(File resimDosyasi) async {
     resimId = _uuid.v4();
     final uploadTask = _storage
-        .child("resimler/profil/profil_$resimId.jpg")
+        .child("resimler/profil/${FirebaseAuth.instance.currentUser!.uid}/profil_$resimId.jpg")
         .putFile(resimDosyasi);
     final snapshot = await uploadTask;
     return snapshot.ref.getDownloadURL();

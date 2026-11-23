@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.2.1+5
+version: 1.2.2+6
 
 environment:
   sdk: ^3.9.2
@@ -46,6 +46,7 @@ dependencies:
     sdk: flutter
   firebase_storage: ^13.0.4
   uuid: ^4.5.2
+  crypto: ^3.0.7
   image_picker: ^1.2.0
   image: ^4.2.0
   package_info_plus: ^9.0.0
@@ -67,7 +68,13 @@ dependencies:
   path_provider: ^2.1.5
   flutter_contacts: ^1.1.9+2
 
+  flutter_web_plugins:
+    sdk: flutter
+  characters: ^1.4.0
+  path: ^1.9.1
+  archive: ^3.6.1
 dev_dependencies:
+  firebase_core_platform_interface: ^6.0.2
   flutter_test:
     sdk: flutter
   flutter_launcher_icons: ^0.13.1
@@ -95,7 +102,6 @@ flutter:
     - assets/images/profile.png
     - assets/icons/whatsapp.png
     - assets/icons/icon.png
-    - .env
 
 
   # An image asset can refer to one or more resolution-specific "variants", see

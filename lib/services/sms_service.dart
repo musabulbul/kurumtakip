@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
 class SmsServiceResult {
@@ -38,6 +39,14 @@ class SmsService {
     final cleanedBase = baseUrl.replaceAll(RegExp(r'/+$'), '');
     final cleanedPath = path.replaceAll(RegExp(r'^/+'), '');
     return '$cleanedBase/$cleanedPath';
+  }
+
+  Future<Map<String, String>> _authorizedHeaders() async {
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    if (token == null || token.isEmpty) {
+      throw StateError('SMS işlemi için oturum açmanız gerekiyor.');
+    }
+    return {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'};
   }
 
   Map<String, dynamic>? _decodeMap(String body) {
@@ -95,7 +104,7 @@ class SmsService {
     try {
       final response = await http.post(
         Uri.parse(url),
-        headers: const {'Content-Type': 'application/json'},
+        headers: await _authorizedHeaders(),
         body: jsonEncode(payload),
       );
       final decoded = _decodeMap(response.body);
@@ -140,7 +149,7 @@ class SmsService {
     try {
       final response = await http.post(
         Uri.parse(url),
-        headers: const {'Content-Type': 'application/json'},
+        headers: await _authorizedHeaders(),
         body: jsonEncode(payload),
       );
       final decoded = _decodeMap(response.body);

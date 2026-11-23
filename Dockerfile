@@ -8,6 +8,7 @@ COPY package*.json ./
 RUN npm install --omit=dev
 
 COPY index.js ./
+COPY server ./server
 
 ENV NODE_ENV=production
 ENV PORT=8080

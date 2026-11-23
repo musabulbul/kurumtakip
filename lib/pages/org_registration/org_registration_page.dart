@@ -146,17 +146,26 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
     if (enteredCode.isEmpty) return;
     if (_otpToken == null) return;
 
-    if (enteredCode != _otpToken) {
-      setState(() => _errorMessage = 'Doğrulama kodu hatalı. Lütfen tekrar deneyin.');
-      return;
-    }
-
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
+      final verified = await _service.verifyRegistrationOtp(
+        phone: _telefonCtrl.text.trim(),
+        challengeId: _otpToken!,
+        code: enteredCode,
+      );
+      if (!verified) {
+        if (mounted) {
+          setState(() {
+            _errorMessage = 'Doğrulama kodu hatalı veya süresi dolmuş.';
+            _isLoading = false;
+          });
+        }
+        return;
+      }
       final result = await _service.registerOrgAndAdmin(
         kurumAdi: _kurumAdiCtrl.text.trim(),
         kisaad: _kisaadCtrl.text.trim(),

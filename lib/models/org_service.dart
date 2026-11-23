@@ -10,6 +10,10 @@ class OrgService {
   final String? description;
   final List<String> mekanIds;
   final List<String> personelIds;
+  /// Personel adları denormalize halde ({id, ad}) — booking sayfası kimlik
+  /// doğrulaması gerektiren kullanicilar koleksiyonuna erişemez, bu alan
+  /// üzerinden personel listesini okur.
+  final List<Map<String, dynamic>> personelBilgi;
 
   const OrgService({
     required this.id,
@@ -23,11 +27,13 @@ class OrgService {
     this.description,
     this.mekanIds = const [],
     this.personelIds = const [],
+    this.personelBilgi = const [],
   });
 
   factory OrgService.fromMap(String id, Map<String, dynamic> map) {
     final rawMekanIds = map['mekanIds'];
     final rawPersonelIds = map['personelIds'];
+    final rawPersonelBilgi = map['personelBilgi'];
     return OrgService(
       id: id,
       orgId: (map['orgId'] as String?) ?? '',
@@ -43,6 +49,9 @@ class OrgService {
       personelIds: rawPersonelIds is List
           ? rawPersonelIds.whereType<String>().toList()
           : const [],
+      personelBilgi: rawPersonelBilgi is List
+          ? rawPersonelBilgi.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : const [],
     );
   }
 
@@ -54,6 +63,7 @@ class OrgService {
   ) {
     final rawMekanIds = map['mekanIds'];
     final rawPersonelIds = map['personelIds'];
+    final rawPersonelBilgi = map['personelBilgi'];
     return OrgService(
       id: id,
       orgId: orgId,
@@ -70,6 +80,9 @@ class OrgService {
       personelIds: rawPersonelIds is List
           ? rawPersonelIds.whereType<String>().toList()
           : const [],
+      personelBilgi: rawPersonelBilgi is List
+          ? rawPersonelBilgi.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : const [],
     );
   }
 
@@ -84,6 +97,7 @@ class OrgService {
       'description': description,
       'mekanIds': mekanIds,
       'personelIds': personelIds,
+      'personelBilgi': personelBilgi,
     };
   }
 }

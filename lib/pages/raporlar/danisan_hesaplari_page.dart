@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/export_utils.dart';
+import 'package:kurum_takip/utils/permission_utils.dart';
 
 class DanisanHesaplariPage extends StatefulWidget {
   const DanisanHesaplariPage({super.key});
@@ -57,7 +58,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
         ? _selectedPackageFilter
         : _allFilter;
 
-    final isAdmin = (_user.data['rol'] ?? '').toString() == 'YÖNETİCİ';
+    final isAdmin = isManagerUser(_user.data);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Danışan Hesapları'),
@@ -126,7 +127,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
 
               return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: FirebaseFirestore.instance
-                    .collectionGroup('odemeler')
+                    .collectionGroup('odemeler').where('kurumId', isEqualTo: institutionId)
                     .snapshots(),
                 builder: (context, paymentSnapshot) {
                   if (paymentSnapshot.hasError) {
@@ -282,24 +283,13 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     List<QueryDocumentSnapshot<Map<String, dynamic>>> studentDocs,
   ) async {
     final summaries = <String, _PackageSummary>{};
-    for (final doc in studentDocs) {
-      final studentId = doc.id;
-      if (studentId.isEmpty) {
-        continue;
-      }
-      final snapshot = await FirebaseFirestore.instance
-          .collection('kurumlar')
-          .doc(institutionId)
-          .collection('danisanlar')
-          .doc(studentId)
-          .collection('paketler')
-          .where('durum', isEqualTo: 'aktif')
-          .get();
-      if (snapshot.docs.isEmpty) {
-        continue;
-      }
-      final summary = summaries.putIfAbsent(studentId, () => _PackageSummary());
-      _accumulatePackageSummary(summary, snapshot.docs);
+    final snapshot = await FirebaseFirestore.instance.collectionGroup('paketler')
+      .where('kurumId', isEqualTo: institutionId).where('durum', isEqualTo: 'aktif').get();
+    for (final doc in snapshot.docs) {
+      final id = doc.reference.parent.parent?.id;
+      if (id == null) continue;
+      final summary = summaries.putIfAbsent(id, () => _PackageSummary());
+      _accumulatePackageSummary(summary, [doc]);
     }
     return summaries;
   }

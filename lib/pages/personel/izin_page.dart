@@ -217,6 +217,7 @@ class IzinPage extends StatelessWidget {
       ),
     );
 
+    final note = notCtrl.text.trim();
     notCtrl.dispose();
     if (result != true) return;
 
@@ -227,7 +228,7 @@ class IzinPage extends StatelessWidget {
         'baslangic': Timestamp.fromDate(baslangic),
         'bitis': Timestamp.fromDate(bitis),
         'gun': gun,
-        'not': notCtrl.text.trim(),
+        'not': note,
         'olusturmaTarihi': FieldValue.serverTimestamp(),
       });
       if (context.mounted) {

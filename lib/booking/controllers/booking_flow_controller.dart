@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../models/booking_models.dart';
@@ -9,14 +11,7 @@ import '../../services/customer_service.dart';
 import '../../services/org_public_service.dart';
 import '../../services/phone_verification_service.dart';
 
-enum BookingStep {
-  phone,
-  customer,
-  service,
-  dateTime,
-  confirm,
-  success,
-}
+enum BookingStep { phone, customer, service, staff, dateTime, confirm, success }
 
 class BookingFlowController extends ChangeNotifier {
   BookingFlowController({
@@ -24,10 +19,10 @@ class BookingFlowController extends ChangeNotifier {
     required CustomerService customerService,
     required BookingApiService bookingApiService,
     required PhoneVerificationService phoneVerification,
-  })  : _orgService = orgService,
-        _customerService = customerService,
-        _bookingApiService = bookingApiService,
-        _phoneVerification = phoneVerification;
+  }) : _orgService = orgService,
+       _customerService = customerService,
+       _bookingApiService = bookingApiService,
+       _phoneVerification = phoneVerification;
 
   final OrgPublicService _orgService;
   final CustomerService _customerService;
@@ -51,6 +46,7 @@ class BookingFlowController extends ChangeNotifier {
   String? errorMessage;
   OrgPublicProfile? org;
   List<OrgService> services = const [];
+  List<Map<String, dynamic>> mekanlar = const [];
   BookingStep step = BookingStep.phone;
 
   String phone = '';
@@ -71,7 +67,9 @@ class BookingFlowController extends ChangeNotifier {
   int _availabilityRequestId = 0;
 
   // Personel seçimi
+  bool isLoadingStaff = false;
   List<Map<String, dynamic>> availableStaff = const [];
+
   /// null = "Farketmez" seçili
   String? selectedStaffId;
   String? selectedStaffName;
@@ -91,7 +89,9 @@ class BookingFlowController extends ChangeNotifier {
       services = await _orgService.listActiveServices(org!.id);
       if (services.isNotEmpty) {
         selectedService = services.first;
+        unawaited(_loadStaffForService(services.first));
       }
+      mekanlar = await _orgService.listMekanlar(org!.id);
       if (org!.bookingEnabled && org!.bookingSettings.enabled) {
         step = BookingStep.phone;
       }
@@ -112,6 +112,7 @@ class BookingFlowController extends ChangeNotifier {
   }
 
   Future<void> requestOtp(String inputPhone) async {
+    _bookingApiService.clearCustomerSession();
     phone = _customerService.normalizePhone(inputPhone);
     verificationToken = await _phoneVerification.requestCode(phone);
     errorMessage = null;
@@ -125,6 +126,14 @@ class BookingFlowController extends ChangeNotifier {
       smsCode: code,
     );
     if (ok) {
+      final verification = _phoneVerification;
+      if (verification is SmsOtpPhoneVerificationService &&
+          verification.sessionToken != null) {
+        _bookingApiService.setCustomerSession(
+          token: verification.sessionToken!,
+          baseUrl: verification.baseUrl,
+        );
+      }
       await _loadExistingCustomer(skipBirthDateValidation: true);
     }
     return ok;
@@ -136,9 +145,15 @@ class BookingFlowController extends ChangeNotifier {
     await _loadExistingCustomer(skipBirthDateValidation: true);
   }
 
+  String mekanName(String? mekanId) {
+    if (mekanId == null || mekanId.isEmpty) return '';
+    final found = mekanlar.where((m) => m['id'] == mekanId).firstOrNull;
+    return (found?['adi'] as String?) ?? mekanId;
+  }
+
   Future<void> continueWithoutOtpWithBirthDate({
     required String inputPhone,
-    required DateTime birthDate,
+    DateTime? birthDate,
   }) async {
     phone = _customerService.normalizePhone(inputPhone);
     inputBirthDate = birthDate;
@@ -146,9 +161,16 @@ class BookingFlowController extends ChangeNotifier {
     await _loadExistingCustomer(skipBirthDateValidation: false);
   }
 
-  Future<void> _loadExistingCustomer({required bool skipBirthDateValidation}) async {
+  Future<void> _loadExistingCustomer({
+    required bool skipBirthDateValidation,
+  }) async {
     if (org == null) return;
-    customer = await _customerService.findByPhone(orgId: org!.id, phone: phone);
+    final verification = _phoneVerification;
+    customer =
+        org!.bookingSettings.authMode == 'otp' &&
+            verification is SmsOtpPhoneVerificationService
+        ? await verification.fetchVerifiedCustomer()
+        : await _customerService.findByPhone(orgId: org!.id, phone: phone);
     if (customer == null) {
       step = BookingStep.customer;
       _notify();
@@ -156,16 +178,30 @@ class BookingFlowController extends ChangeNotifier {
     }
 
     if (!skipBirthDateValidation) {
-      final matches = _customerService.birthDateMatches(
-        expected: inputBirthDate,
-        actual: customer!.birthDate,
-      );
-      if (!matches) {
-        customer = null;
-        errorMessage = 'Telefon numarası bulundu ancak doğum tarihi eşleşmiyor.';
-        step = BookingStep.phone;
-        _notify();
-        return;
+      if (customer!.birthDate == null) {
+        // Kayıtta doğum tarihi yok — girilmişse sisteme kaydet, devam et
+        if (inputBirthDate != null) {
+          unawaited(
+            _customerService.updateBirthDate(
+              orgId: org!.id,
+              customerId: customer!.id,
+              birthDate: inputBirthDate!,
+            ),
+          );
+        }
+      } else {
+        // Kayıtta doğum tarihi var — doğrula
+        final matches = _customerService.birthDateMatches(
+          expected: inputBirthDate,
+          actual: customer!.birthDate,
+        );
+        if (!matches) {
+          customer = null;
+          errorMessage = 'Doğum tarihini hatalı girdiniz.';
+          step = BookingStep.phone;
+          _notify();
+          return;
+        }
       }
     }
 
@@ -189,10 +225,8 @@ class BookingFlowController extends ChangeNotifier {
           customerId: customer!.id,
         ),
       ]);
-      pastReservations =
-          (results[0] as List).cast<Map<String, dynamic>>();
-      customerPackages =
-          (results[1] as List).cast<CustomerPackage>();
+      pastReservations = (results[0] as List).cast<Map<String, dynamic>>();
+      customerPackages = (results[1] as List).cast<CustomerPackage>();
       _notify();
     } catch (_) {}
   }
@@ -204,15 +238,26 @@ class BookingFlowController extends ChangeNotifier {
     String? address,
   }) async {
     if (org == null) return;
-    customer = await _customerService.upsertCustomer(
-      orgId: org!.id,
-      phone: phone,
-      fullName: fullName,
-      birthDate: birthDate ?? inputBirthDate,
-      gender: gender,
-      address: address,
-      ekleyen: 'Online',
-    );
+    final verification = _phoneVerification;
+    if (org!.bookingSettings.authMode == 'otp' &&
+        verification is SmsOtpPhoneVerificationService) {
+      customer = await verification.saveVerifiedCustomer(
+        fullName: fullName,
+        birthDate: birthDate ?? inputBirthDate,
+        gender: gender,
+        address: address,
+      );
+    } else {
+      customer = await _customerService.upsertCustomer(
+        orgId: org!.id,
+        phone: phone,
+        fullName: fullName,
+        birthDate: birthDate ?? inputBirthDate,
+        gender: gender,
+        address: address,
+        ekleyen: 'Online',
+      );
+    }
     step = BookingStep.service;
     errorMessage = null;
     _notify();
@@ -252,9 +297,22 @@ class BookingFlowController extends ChangeNotifier {
     final allowStaff = org!.bookingSettings.allowStaffSelection;
     if (!allowStaff || service.personelIds.isEmpty) {
       availableStaff = const [];
+      isLoadingStaff = false;
       _notify();
       return;
     }
+
+    // personelBilgi varsa Firestore'a gitmeden kullan (kimlik doğrulaması gerekmez)
+    if (service.personelBilgi.isNotEmpty) {
+      availableStaff = service.personelBilgi;
+      isLoadingStaff = false;
+      _notify();
+      return;
+    }
+
+    isLoadingStaff = true;
+    availableStaff = const [];
+    _notify();
     try {
       final staff = await _bookingApiService.fetchStaffForService(
         orgId: org!.id,
@@ -264,6 +322,7 @@ class BookingFlowController extends ChangeNotifier {
     } catch (_) {
       availableStaff = const [];
     }
+    isLoadingStaff = false;
     _notify();
   }
 
@@ -333,6 +392,18 @@ class BookingFlowController extends ChangeNotifier {
   }
 
   void nextFromService() {
+    if (org?.bookingSettings.allowStaffSelection == true) {
+      if (selectedService != null && !isLoadingStaff) {
+        unawaited(_loadStaffForService(selectedService!));
+      }
+      step = BookingStep.staff;
+    } else {
+      step = BookingStep.dateTime;
+    }
+    _notify();
+  }
+
+  void nextFromStaff() {
     step = BookingStep.dateTime;
     _notify();
   }
@@ -350,8 +421,13 @@ class BookingFlowController extends ChangeNotifier {
       case BookingStep.service:
         step = BookingStep.customer;
         break;
-      case BookingStep.dateTime:
+      case BookingStep.staff:
         step = BookingStep.service;
+        break;
+      case BookingStep.dateTime:
+        step = org?.bookingSettings.allowStaffSelection == true
+            ? BookingStep.staff
+            : BookingStep.service;
         break;
       case BookingStep.confirm:
         step = BookingStep.dateTime;
@@ -371,6 +447,12 @@ class BookingFlowController extends ChangeNotifier {
     );
   }
 
+  Future<void> cancelReservation(String id) async {
+    if (org == null || customer == null) return;
+    await _bookingApiService.cancelBooking(org!.id, id);
+    await _loadCustomerData();
+  }
+
   /// Başarı ekranından hizmet seçim adımına döner.
   /// Müşteri bilgileri ve geçmiş rezervasyonlar korunur.
   void goToServiceStep() {
@@ -381,13 +463,17 @@ class BookingFlowController extends ChangeNotifier {
     selectedStaffId = null;
     selectedStaffName = null;
     availableStaff = const [];
+    isLoadingStaff = false;
     step = BookingStep.service;
     _loadCustomerData();
     _notify();
   }
 
   Future<void> submitBooking() async {
-    if (org == null || customer == null || selectedService == null || selectedSlot == null) {
+    if (org == null ||
+        customer == null ||
+        selectedService == null ||
+        selectedSlot == null) {
       return;
     }
 
@@ -403,7 +489,11 @@ class BookingFlowController extends ChangeNotifier {
           customerPhone: customer!.phone,
           serviceId: selectedService!.id,
           serviceName: selectedService!.name,
-          bookingDate: DateTime(selectedSlot!.start.year, selectedSlot!.start.month, selectedSlot!.start.day),
+          bookingDate: DateTime(
+            selectedSlot!.start.year,
+            selectedSlot!.start.month,
+            selectedSlot!.start.day,
+          ),
           startTime: selectedSlot!.start,
           endTime: selectedSlot!.end,
           notes: notes.trim().isEmpty ? null : notes.trim(),

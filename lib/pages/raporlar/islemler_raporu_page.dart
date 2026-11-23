@@ -46,7 +46,7 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
         title: const Text('İşlem Raporu'),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collectionGroup('islemler').snapshots(),
+        stream: FirebaseFirestore.instance.collectionGroup('islemler').where('kurumId', isEqualTo: institutionId).where('completedAt', isGreaterThanOrEqualTo: Timestamp.fromDate(_startDate)).where('completedAt', isLessThan: Timestamp.fromDate(_endDate.add(const Duration(days: 1)))).snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(child: Text('İşlemler yüklenemedi.'));

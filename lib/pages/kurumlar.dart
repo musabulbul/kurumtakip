@@ -1,3 +1,4 @@
+import '../services/platform_secret_service.dart';
   import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -531,6 +532,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
     final payload = Map<String, dynamic>.from(data)
       ..['slug'] = uniqueSlug
       ..['updatedAt'] = FieldValue.serverTimestamp();
+    final smsPassword = payload.remove('smsApiPassword');
 
     final batch = _firestore.batch();
     final kurumRef = _firestore.collection('kurumlar').doc(targetDocId);
@@ -557,6 +559,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
     }
 
     await batch.commit();
+    if (smsPassword != null && smsPassword.toString().isNotEmpty) await PlatformSecretService.save({'type': 'sms', 'orgId': targetDocId, 'password': smsPassword});
   }
 
   Future<void> _deleteInstitution(Map<String, dynamic> institution) async {

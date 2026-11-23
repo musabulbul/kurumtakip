@@ -117,7 +117,7 @@ class CustomerService {
       'telefon': '+90$normalized',
       'adi': firstName,
       'soyadi': lastName,
-      'adres': address ?? '',
+      if (address != null) 'adres': address,
       'kurumkodu': orgId,
       if (gender != null && gender.isNotEmpty) 'cinsiyet': gender,
       if (birthDate != null) 'dogumtarihi': DateFormat('yyyy-MM-dd').format(birthDate),
@@ -133,6 +133,7 @@ class CustomerService {
       docId = doc.id;
       await doc.set({
         ...updatePayload,
+        if (address == null) 'adres': '',
         'id': docId,
         if (ekleyen != null && ekleyen.isNotEmpty) 'ekleyen': ekleyen,
         'kayittarihi': DateFormat('yyyy-MM-dd').format(DateTime.now()),
@@ -159,5 +160,18 @@ class CustomerService {
     return expected.year == actual.year &&
         expected.month == actual.month &&
         expected.day == actual.day;
+  }
+
+  Future<void> updateBirthDate({
+    required String orgId,
+    required String customerId,
+    required DateTime birthDate,
+  }) async {
+    await FirebaseFirestore.instance
+        .collection('kurumlar')
+        .doc(orgId)
+        .collection('danisanlar')
+        .doc(customerId)
+        .update({'dogumtarihi': DateFormat('yyyy-MM-dd').format(birthDate)});
   }
 }

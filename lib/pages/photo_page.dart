@@ -24,6 +24,7 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 import 'package:kurum_takip/services/photo_storage_service.dart';
 
 import 'danisan_profil.dart';
+import 'package:kurum_takip/utils/permission_utils.dart';
 
 enum _PhotoMenuAction { bulkUpload, download }
 
@@ -173,7 +174,7 @@ class _AraState extends State<PhotoPage> {
   }
 
   bool get _isManager =>
-      (user.data['rol'] ?? '').toString().toUpperCase() == 'YÖNETİCİ';
+      isManagerUser(user.data);
 
   PopupMenuButton<_PhotoMenuAction> _buildOverflowMenu() {
     return PopupMenuButton<_PhotoMenuAction>(
@@ -933,6 +934,7 @@ class _AraState extends State<PhotoPage> {
       }
 
       if (notUploadedPhotos.isNotEmpty) {
+        if (!mounted) return;
         showDialog(
           context: context,
           builder: (BuildContext context) {
@@ -1033,6 +1035,7 @@ class _AraState extends State<PhotoPage> {
       return;
     }
     Future.delayed(Duration.zero, () {
+      if (!mounted) return;
       showDialog(
           context: context,
           builder: (context) => AlertDialog(
@@ -1112,6 +1115,7 @@ class _AraState extends State<PhotoPage> {
 
     final photos = await _collectStudentPhotos();
     if (photos.isEmpty) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('İndirilecek fotoğraf bulunamadı.')),
       );
@@ -1123,6 +1127,7 @@ class _AraState extends State<PhotoPage> {
       await file.writeAsBytes(photo.bytes, flush: true);
     }
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Fotoğraflar ${downloadFolder.path} klasörüne kaydedildi.')),
     );
@@ -1131,6 +1136,7 @@ class _AraState extends State<PhotoPage> {
   Future<void> _downloadAllPhotosDesktop() async {
     final photos = await _collectStudentPhotos();
     if (photos.isEmpty) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('İndirilecek fotoğraf bulunamadı.')),
       );
@@ -1148,6 +1154,7 @@ class _AraState extends State<PhotoPage> {
       await file.writeAsBytes(photo.bytes, flush: true);
     }
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Fotoğraflar ${targetDirectory.path} klasörüne kaydedildi.')),
     );
@@ -1156,6 +1163,7 @@ class _AraState extends State<PhotoPage> {
   Future<void> _downloadAllPhotosIOS() async {
     final photos = await _collectStudentPhotos();
     if (photos.isEmpty) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('İndirilecek fotoğraf bulunamadı.')),
       );
@@ -1176,6 +1184,7 @@ class _AraState extends State<PhotoPage> {
       await Share.shareXFiles([XFile(zipPath)], text: 'Danışan fotoğrafları');
     }
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Fotoğraflar paylaşım menüsüne gönderildi.')),
     );
@@ -1313,6 +1322,7 @@ class _AraState extends State<PhotoPage> {
     html.document.body!.children.remove(anchor);
     html.Url.revokeObjectUrl(url);
     print("Tüm Fotoğraflar indirildi");
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Tüm fotoğraflar indirildi!')),
     );

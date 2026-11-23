@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:kurum_takip/utils/permission_utils.dart';
@@ -112,20 +113,7 @@ class NotificationService {
         .where('kurumkodu', isEqualTo: kurumkodu)
         .get();
 
-    // Bazı eski/yeni kayıtlarda kurum alanı orgId olarak tutulabiliyor.
-    final byOrgId = await _firestore
-        .collection('kullanicilar')
-        .where('orgId', isEqualTo: kurumkodu)
-        .get();
-
-    final byId = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
-    for (final doc in byKurumKodu.docs) {
-      byId[doc.id] = doc;
-    }
-    for (final doc in byOrgId.docs) {
-      byId[doc.id] = doc;
-    }
-    return byId.values.toList(growable: false);
+    return byKurumKodu.docs;
   }
 
   /// Rezervasyon açılış bildirimi ve atama bildirimi alıcılarını
@@ -370,7 +358,11 @@ class NotificationService {
       });
       final response = await http.post(
         Uri.parse(endpoint),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          if (FirebaseAuth.instance.currentUser != null)
+            'Authorization': 'Bearer ${await FirebaseAuth.instance.currentUser!.getIdToken()}',
+        },
         body: jsonEncode({'userId': userId, 'title': baslik, 'body': mesaj}),
       );
       final responseBody = response.body.length > 500

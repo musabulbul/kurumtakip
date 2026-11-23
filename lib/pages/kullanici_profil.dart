@@ -180,8 +180,14 @@ class _UserProfilePageState extends State<UserProfilePage> {
   void showUpdateDialog(String field, dynamic initialValue) {
     final controller =
         TextEditingController(text: initialValue?.toString() ?? '');
-    String? selectedRole = initialValue?.toString();
-    selectedRole ??= 'YÖNETİCİ';
+    // Map stored role spellings onto the dropdown values; unknown or missing
+    // roles fall back to the least privileged option instead of manager.
+    final storedRole = (initialValue ?? '').toString().trim();
+    String? selectedRole = isManagerUser({'rol': storedRole})
+        ? 'YÖNETİCİ'
+        : const ['ÇALIŞAN', 'MUHASEBE'].contains(storedRole.toUpperCase())
+        ? storedRole.toUpperCase()
+        : 'ÇALIŞAN';
 
     showDialog(
       context: context,
@@ -201,7 +207,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       ],
                       onChanged: (value) {
                         setDialogState(() {
-                          selectedRole = value ?? 'YÖNETİCİ';
+                          selectedRole = value ?? 'ÇALIŞAN';
                         });
                       },
                     )
@@ -1046,6 +1052,9 @@ class _UserProfilePageState extends State<UserProfilePage> {
       return;
     }
 
+    // Capture before awaiting: this page is gone once we navigate to login.
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     try {
       final credential = EmailAuthProvider.credential(
         email: user.email!,
@@ -1060,22 +1069,20 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
       await user.delete();
 
-      Navigator.of(context)
+      navigator
         ..pop()
         ..pushNamedAndRemoveUntil('/login', (route) => false);
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(content: Text('Hesabınız silindi.')),
       );
     } on FirebaseAuthException catch (e) {
       String message = 'Hesap silme başarısız: ${e.message}';
-      if (e.code == 'wrong-password') {
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
         message = 'Şifreniz doğrulanamadı. Lütfen tekrar deneyin.';
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(content: Text('Hesap silme başarısız: $e')),
       );
     }
@@ -1420,19 +1427,21 @@ class _UserProfilePageState extends State<UserProfilePage> {
   }
 
   Future<void> deleteUser(String uid, BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     try {
       await FirebaseFirestore.instance
           .collection('kullanicilar')
           .doc(uid)
           .delete();
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(content: Text('Kullanıcı Silindi')),
       );
 
-      Navigator.pushReplacementNamed(context, '/kullanicilar');
+      navigator.pushReplacementNamed('/kullanicilar');
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(content: Text('Kullanıcı silinirken hata oluştu: $e')),
       );
     }

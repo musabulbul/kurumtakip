@@ -1,7 +1,10 @@
+import '../../utils/account_balance.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'
+    show TextInputFormatter, TextEditingValue, TextSelection;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/utils/date_time_utils.dart';
@@ -55,7 +58,8 @@ class _OrgBookingPageState extends State<OrgBookingPage> {
       builder: (context, _) {
         if (controller.isLoading) {
           return const Scaffold(
-              body: Center(child: CircularProgressIndicator()));
+            body: Center(child: CircularProgressIndicator()),
+          );
         }
 
         if (controller.org == null) {
@@ -73,16 +77,13 @@ class _OrgBookingPageState extends State<OrgBookingPage> {
           return const Scaffold(
             body: BookingCenteredMessage(
               title: 'Online randevu kapalı',
-              message:
-                  'Bu kurum şu anda online randevu kabul etmiyor.',
+              message: 'Bu kurum şu anda online randevu kabul etmiyor.',
             ),
           );
         }
 
-        final aiEnabled =
-            controller.org!.bookingSettings.aiAssistantEnabled;
-        final aiExtraContext =
-            controller.org!.bookingSettings.aiExtraContext;
+        final aiEnabled = controller.org!.bookingSettings.aiAssistantEnabled;
+        final aiExtraContext = controller.org!.bookingSettings.aiExtraContext;
 
         final isSuccess = controller.step == BookingStep.success;
 
@@ -121,6 +122,7 @@ class _OrgBookingPageState extends State<OrgBookingPage> {
           appBar: AppBar(
             title: Text(controller.org!.name),
             centerTitle: false,
+            automaticallyImplyLeading: false,
           ),
           body: Stack(
             children: [
@@ -138,6 +140,8 @@ class _OrgBookingPageState extends State<OrgBookingPage> {
                   bookingSettings: controller.org!.bookingSettings,
                   workingHours: controller.org!.workingHours,
                   aiExtraContext: aiExtraContext,
+                  mekanlar: controller.mekanlar,
+                  availableStaff: controller.availableStaff,
                 ),
             ],
           ),
@@ -154,6 +158,8 @@ class _OrgBookingPageState extends State<OrgBookingPage> {
         return _CustomerStep(controller: controller);
       case BookingStep.service:
         return _ServiceStep(controller: controller);
+      case BookingStep.staff:
+        return _StaffStep(controller: controller);
       case BookingStep.dateTime:
         return _DateTimeStep(controller: controller);
       case BookingStep.confirm:
@@ -176,6 +182,8 @@ class _FloatingChatPanel extends StatefulWidget {
     required this.bookingSettings,
     required this.workingHours,
     this.aiExtraContext,
+    this.mekanlar = const [],
+    this.availableStaff = const [],
   });
 
   final bool isOpen;
@@ -186,6 +194,8 @@ class _FloatingChatPanel extends StatefulWidget {
   final BookingSettings bookingSettings;
   final WorkingHours workingHours;
   final String? aiExtraContext;
+  final List<Map<String, dynamic>> mekanlar;
+  final List<Map<String, dynamic>> availableStaff;
 
   @override
   State<_FloatingChatPanel> createState() => _FloatingChatPanelState();
@@ -239,37 +249,40 @@ class _FloatingChatPanelState extends State<_FloatingChatPanel> {
                           // Panel başlık çubuğu
                           Container(
                             height: 48,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 14),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
                             decoration: BoxDecoration(
                               color: Theme.of(context).colorScheme.primary,
                             ),
                             child: Row(
                               children: [
-                                Icon(Icons.smart_toy_rounded,
-                                    size: 18,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onPrimary),
+                                Icon(
+                                  Icons.smart_toy_rounded,
+                                  size: 18,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onPrimary,
+                                ),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     'AI Randevu Asistanı',
                                     style: TextStyle(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onPrimary,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimary,
                                       fontWeight: FontWeight.w600,
                                       fontSize: 14,
                                     ),
                                   ),
                                 ),
                                 IconButton(
-                                  icon: Icon(Icons.close,
-                                      size: 18,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onPrimary),
+                                  icon: Icon(
+                                    Icons.close,
+                                    size: 18,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onPrimary,
+                                  ),
                                   onPressed: widget.onToggle,
                                   visualDensity: VisualDensity.compact,
                                   tooltip: 'Kapat',
@@ -286,6 +299,8 @@ class _FloatingChatPanelState extends State<_FloatingChatPanel> {
                               bookingSettings: widget.bookingSettings,
                               workingHours: widget.workingHours,
                               aiExtraContext: widget.aiExtraContext,
+                              mekanlar: widget.mekanlar,
+                              availableStaff: widget.availableStaff,
                             ),
                           ),
                         ],
@@ -327,6 +342,7 @@ class _BookingStepIndicator extends StatelessWidget {
       case BookingStep.customer:
         return 0;
       case BookingStep.service:
+      case BookingStep.staff:
         return 1;
       case BookingStep.dateTime:
         return 2;
@@ -373,27 +389,22 @@ class _BookingStepIndicator extends StatelessWidget {
                 color: done
                     ? cs.primary
                     : active
-                        ? cs.primaryContainer
-                        : cs.surfaceContainerHighest,
+                    ? cs.primaryContainer
+                    : cs.surfaceContainerHighest,
                 border: Border.all(
-                  color: (done || active)
-                      ? cs.primary
-                      : cs.outlineVariant,
+                  color: (done || active) ? cs.primary : cs.outlineVariant,
                   width: active ? 2 : 1,
                 ),
               ),
               child: Center(
                 child: done
-                    ? Icon(Icons.check_rounded,
-                        size: 14, color: cs.onPrimary)
+                    ? Icon(Icons.check_rounded, size: 14, color: cs.onPrimary)
                     : Text(
                         '${idx + 1}',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: active
-                              ? cs.primary
-                              : cs.onSurfaceVariant,
+                          color: active ? cs.primary : cs.onSurfaceVariant,
                         ),
                       ),
               ),
@@ -403,12 +414,8 @@ class _BookingStepIndicator extends StatelessWidget {
               _labels[idx],
               style: TextStyle(
                 fontSize: 10,
-                fontWeight: active || done
-                    ? FontWeight.w600
-                    : FontWeight.w400,
-                color: active || done
-                    ? cs.primary
-                    : cs.onSurfaceVariant,
+                fontWeight: active || done ? FontWeight.w600 : FontWeight.w400,
+                color: active || done ? cs.primary : cs.onSurfaceVariant,
               ),
             ),
           ],
@@ -427,7 +434,8 @@ class _OrgInfoCard extends StatelessWidget {
 
   Future<void> _launch(String url) async {
     final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (await canLaunchUrl(uri))
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   @override
@@ -498,7 +506,9 @@ class _OrgInfoCard extends StatelessWidget {
                           ].join(' / '),
                           style: TextStyle(
                             fontSize: 12,
-                            color: cs.onPrimaryContainer.withValues(alpha: 0.75),
+                            color: cs.onPrimaryContainer.withValues(
+                              alpha: 0.75,
+                            ),
                           ),
                         ),
                       ],
@@ -510,63 +520,67 @@ class _OrgInfoCard extends StatelessWidget {
           ),
 
           // ── Tanıtım görselleri ────────────────────────────────
-          Builder(builder: (context) {
-            final banners = org.bookingSettings.bannerImages
-                .where((b) => b.url.isNotEmpty)
-                .toList();
-            if (banners.isEmpty) return const SizedBox.shrink();
-            return SizedBox(
-              height: banners.any((b) => b.caption.isNotEmpty) ? 186 : 158,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                itemCount: banners.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (_, i) {
-                  final b = banners[i];
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.network(
-                          b.url,
-                          width: 180,
-                          height: 130,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
+          Builder(
+            builder: (context) {
+              final banners = org.bookingSettings.bannerImages
+                  .where((b) => b.url.isNotEmpty)
+                  .toList();
+              if (banners.isEmpty) return const SizedBox.shrink();
+              return SizedBox(
+                height: banners.any((b) => b.caption.isNotEmpty) ? 186 : 158,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  itemCount: banners.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                  itemBuilder: (_, i) {
+                    final b = banners[i];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(
+                            b.url,
                             width: 180,
                             height: 130,
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(10),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              width: 180,
+                              height: 130,
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.broken_image_rounded,
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
-                            child: Icon(Icons.broken_image_rounded,
-                                color: cs.onSurfaceVariant),
                           ),
                         ),
-                      ),
-                      if (b.caption.isNotEmpty) ...[
-                        const SizedBox(height: 5),
-                        SizedBox(
-                          width: 180,
-                          child: Text(
-                            b.caption,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: cs.onSurfaceVariant,
+                        if (b.caption.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          SizedBox(
+                            width: 180,
+                            child: Text(
+                              b.caption,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: cs.onSurfaceVariant,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
+                        ],
                       ],
-                    ],
-                  );
-                },
-              ),
-            );
-          }),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
 
           // ── İletişim & konum bilgileri ─────────────────────────
           Padding(
@@ -598,7 +612,9 @@ class _OrgInfoCard extends StatelessWidget {
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
                     ),
                   ),
                 ],
@@ -611,14 +627,17 @@ class _OrgInfoCard extends StatelessWidget {
                       color: cs.secondaryContainer.withValues(alpha: 0.5),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                          color: cs.secondary.withValues(alpha: 0.2)),
+                        color: cs.secondary.withValues(alpha: 0.2),
+                      ),
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.info_outline_rounded,
-                            size: 15,
-                            color: cs.secondary),
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 15,
+                          color: cs.secondary,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -673,8 +692,7 @@ class _OrgInfoRow extends StatelessWidget {
             style: TextStyle(
               fontSize: 13,
               color: onTap != null ? cs.primary : cs.onSurfaceVariant,
-              decoration:
-                  onTap != null ? TextDecoration.underline : null,
+              decoration: onTap != null ? TextDecoration.underline : null,
             ),
           ),
         ),
@@ -684,6 +702,46 @@ class _OrgInfoRow extends StatelessWidget {
       return GestureDetector(onTap: onTap, child: content);
     }
     return content;
+  }
+}
+
+// ─── Birth date formatter ─────────────────────────────────────────────────────
+
+class _BirthDateFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^\d]'), '');
+    final raw = digits.length > 8 ? digits.substring(0, 8) : digits;
+    final buf = StringBuffer();
+    for (int i = 0; i < raw.length; i++) {
+      if (i == 2 || i == 4) buf.write('/');
+      buf.write(raw[i]);
+    }
+    final text = buf.toString();
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}
+
+DateTime? _parseBirthDateText(String text) {
+  final parts = text.split('/');
+  if (parts.length != 3) return null;
+  final d = int.tryParse(parts[0]);
+  final m = int.tryParse(parts[1]);
+  final y = int.tryParse(parts[2]);
+  if (d == null || m == null || y == null) return null;
+  if (y < 1900 || y > DateTime.now().year) return null;
+  try {
+    final date = DateTime(y, m, d);
+    if (date.day != d || date.month != m) return null;
+    return date;
+  } catch (_) {
+    return null;
   }
 }
 
@@ -701,7 +759,7 @@ class _PhoneStep extends StatefulWidget {
 class _PhoneStepState extends State<_PhoneStep> {
   final _phoneController = TextEditingController();
   final _codeController = TextEditingController();
-  DateTime? _birthDate;
+  final _birthDateController = TextEditingController();
   bool _otpRequested = false;
   int _resendCooldown = 0;
   Timer? _resendTimer;
@@ -710,7 +768,10 @@ class _PhoneStepState extends State<_PhoneStep> {
     _resendCooldown = 30;
     _resendTimer?.cancel();
     _resendTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) { t.cancel(); return; }
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
       setState(() {
         _resendCooldown--;
         if (_resendCooldown <= 0) t.cancel();
@@ -723,6 +784,7 @@ class _PhoneStepState extends State<_PhoneStep> {
     _resendTimer?.cancel();
     _phoneController.dispose();
     _codeController.dispose();
+    _birthDateController.dispose();
     super.dispose();
   }
 
@@ -731,6 +793,7 @@ class _PhoneStepState extends State<_PhoneStep> {
     final authMode =
         widget.controller.org?.bookingSettings.authMode ?? 'phone_birthdate';
     final otpMode = authMode == 'otp';
+    final phoneOnly = authMode == 'phone_only';
     final cs = Theme.of(context).colorScheme;
 
     return Card(
@@ -741,9 +804,7 @@ class _PhoneStepState extends State<_PhoneStep> {
           children: [
             _StepHeader(
               index: 1,
-              title: otpMode
-                  ? 'Telefon doğrulama'
-                  : 'Kimlik doğrulama',
+              title: otpMode ? 'Telefon doğrulama' : 'Kimlik doğrulama',
             ),
             const SizedBox(height: 16),
             TextField(
@@ -755,23 +816,16 @@ class _PhoneStepState extends State<_PhoneStep> {
                 prefixIcon: Icon(Icons.phone_rounded),
               ),
             ),
-            if (!otpMode) ...[
+            if (!otpMode && !phoneOnly) ...[
               const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final selected = await showDatePicker(
-                    context: context,
-                    firstDate: DateTime(1940),
-                    lastDate: DateTime.now(),
-                    initialDate: DateTime(2000),
-                  );
-                  if (mounted) setState(() => _birthDate = selected);
-                },
-                icon: const Icon(Icons.cake_rounded, size: 18),
-                label: Text(
-                  _birthDate == null
-                      ? 'Doğum tarihinizi seçin'
-                      : 'Doğum tarihi: ${DateTimeUtils.formatDate(_birthDate!)}',
+              TextField(
+                controller: _birthDateController,
+                keyboardType: TextInputType.number,
+                inputFormatters: [_BirthDateFormatter()],
+                decoration: const InputDecoration(
+                  labelText: 'Doğum tarihiniz',
+                  hintText: 'GG/AA/YYYY',
+                  prefixIcon: Icon(Icons.cake_rounded),
                 ),
               ),
             ],
@@ -785,8 +839,8 @@ class _PhoneStepState extends State<_PhoneStep> {
                         if (phone.isEmpty) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                                content: Text(
-                                    'Lütfen telefon numaranızı girin.')),
+                              content: Text('Lütfen telefon numaranızı girin.'),
+                            ),
                           );
                           return;
                         }
@@ -817,8 +871,7 @@ class _PhoneStepState extends State<_PhoneStep> {
                 const SizedBox(height: 8),
                 Text(
                   'SMS kodunuz gönderildi. Lütfen kontrol edin.',
-                  style: TextStyle(
-                      fontSize: 12, color: cs.onSurfaceVariant),
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -837,14 +890,17 @@ class _PhoneStepState extends State<_PhoneStep> {
                       ? null
                       : () async {
                           final messenger = ScaffoldMessenger.of(context);
-                          final ok = await widget.controller
-                              .verifyOtp(_codeController.text);
+                          final ok = await widget.controller.verifyOtp(
+                            _codeController.text,
+                          );
                           if (!ok) {
                             if (!mounted) return;
                             messenger.showSnackBar(
                               const SnackBar(
-                                  content: Text(
-                                      'Kod hatalı. Lütfen tekrar deneyin.')),
+                                content: Text(
+                                  'Kod hatalı. Lütfen tekrar deneyin.',
+                                ),
+                              ),
                             );
                           }
                         },
@@ -867,30 +923,48 @@ class _PhoneStepState extends State<_PhoneStep> {
                   ),
                 ),
               ],
+            ] else if (phoneOnly) ...[
+              ElevatedButton(
+                onPressed: widget.controller.isSubmitting
+                    ? null
+                    : () async {
+                        await widget.controller.continueWithoutOtp(
+                          _phoneController.text,
+                        );
+                      },
+                child: const Text('Devam et'),
+              ),
             ] else ...[
               ElevatedButton(
-                onPressed: () async {
-                  if (_birthDate == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                          content:
-                              Text('Lütfen doğum tarihinizi seçin.')),
-                    );
-                    return;
-                  }
-                  await widget.controller
-                      .continueWithoutOtpWithBirthDate(
-                    inputPhone: _phoneController.text,
-                    birthDate: _birthDate!,
-                  );
-                },
+                onPressed: widget.controller.isSubmitting
+                    ? null
+                    : () async {
+                        final dateText = _birthDateController.text.trim();
+                        DateTime? parsedDate;
+                        if (dateText.isNotEmpty) {
+                          parsedDate = _parseBirthDateText(dateText);
+                          if (parsedDate == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Geçerli bir doğum tarihi girin (GG/AA/YYYY).',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+                        }
+                        await widget.controller.continueWithoutOtpWithBirthDate(
+                          inputPhone: _phoneController.text,
+                          birthDate: parsedDate,
+                        );
+                      },
                 child: const Text('Devam et'),
               ),
             ],
             if (widget.controller.errorMessage != null) ...[
               const SizedBox(height: 12),
-              _InlineError(
-                  message: widget.controller.errorMessage!, cs: cs),
+              _InlineError(message: widget.controller.errorMessage!, cs: cs),
             ],
           ],
         ),
@@ -967,8 +1041,9 @@ class _CustomerStepState extends State<_CustomerStep> {
                 DropdownMenuItem(value: 'KADIN', child: Text('Kadın')),
                 DropdownMenuItem(value: 'ERKEK', child: Text('Erkek')),
                 DropdownMenuItem(
-                    value: 'BELİRTİLMEDİ',
-                    child: Text('Belirtmek istemiyorum')),
+                  value: 'BELİRTİLMEDİ',
+                  child: Text('Belirtmek istemiyorum'),
+                ),
               ],
               onChanged: (v) {
                 if (v != null) setState(() => _gender = v);
@@ -986,9 +1061,11 @@ class _CustomerStepState extends State<_CustomerStep> {
                 if (mounted) setState(() => _birthDate = selected);
               },
               icon: const Icon(Icons.cake_rounded, size: 18),
-              label: Text(_birthDate == null
-                  ? 'Doğum tarihi seç'
-                  : 'Doğum tarihi: ${DateTimeUtils.formatDate(_birthDate!)}'),
+              label: Text(
+                _birthDate == null
+                    ? 'Doğum tarihi seç'
+                    : 'Doğum tarihi: ${DateTimeUtils.formatDate(_birthDate!)}',
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -1004,15 +1081,13 @@ class _CustomerStepState extends State<_CustomerStep> {
               onPressed: () async {
                 if (_nameController.text.trim().isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Ad soyad zorunludur.')),
+                    const SnackBar(content: Text('Ad soyad zorunludur.')),
                   );
                   return;
                 }
                 if (_birthDate == null) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Doğum tarihi zorunludur.')),
+                    const SnackBar(content: Text('Doğum tarihi zorunludur.')),
                   );
                   return;
                 }
@@ -1041,11 +1116,7 @@ class _ServiceStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final allowStaff =
-        controller.org?.bookingSettings.allowStaffSelection == true;
     final serviceSelected = controller.selectedService != null;
-    final showStaffSection = allowStaff && serviceSelected;
-    final showNextButton = showStaffSection;
 
     return Card(
       child: Padding(
@@ -1056,12 +1127,10 @@ class _ServiceStep extends StatelessWidget {
             const _StepHeader(index: 2, title: 'Hizmet seçin'),
             const SizedBox(height: 16),
             _PastReservationsSection(controller: controller),
-            // Paketler
             if (controller.customerPackages.isNotEmpty) ...[
               _CustomerPackagesSection(controller: controller),
               const SizedBox(height: 4),
             ],
-            // Bireysel / paket dışı hizmetler
             if (controller.services.isNotEmpty)
               _NonPackageServicesSection(controller: controller)
             else if (controller.customerPackages.isEmpty)
@@ -1069,14 +1138,12 @@ class _ServiceStep extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
                   'Bu kurum için aktif hizmet bulunamadı.',
-                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-            // Personel seçimi (servis seçilince görünür)
-            if (showStaffSection)
-              _StaffSelectionSection(controller: controller),
-            // Personel seçimi aktifse devam butonu burada
-            if (showNextButton) ...[
+            if (serviceSelected) ...[
               const SizedBox(height: 8),
               ElevatedButton(
                 onPressed: controller.nextFromService,
@@ -1132,7 +1199,9 @@ class _CustomerPackagesSectionState extends State<_CustomerPackagesSection> {
                   ),
                 ),
                 Icon(
-                  _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                  _expanded
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
                   size: 20,
                   color: cs.primary,
                 ),
@@ -1141,7 +1210,9 @@ class _CustomerPackagesSectionState extends State<_CustomerPackagesSection> {
           ),
         ),
         if (_expanded) ...[
-          ...packages.map((pkg) => _PackageCard(pkg: pkg, controller: widget.controller)),
+          ...packages.map(
+            (pkg) => _PackageCard(pkg: pkg, controller: widget.controller),
+          ),
           const SizedBox(height: 8),
           const Divider(height: 1),
           const SizedBox(height: 12),
@@ -1166,12 +1237,17 @@ class _PackageCard extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) {
         final cs = Theme.of(ctx).colorScheme;
         return Padding(
           padding: EdgeInsets.fromLTRB(
-              20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            20,
+            20,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1184,12 +1260,20 @@ class _PackageCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(pkg.paketAdi,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 15)),
-                        Text('Randevu almak istediğiniz işlemi seçin',
-                            style: TextStyle(
-                                fontSize: 12, color: cs.onSurfaceVariant)),
+                        Text(
+                          pkg.paketAdi,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                        Text(
+                          'Randevu almak istediğiniz işlemi seçin',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1206,21 +1290,35 @@ class _PackageCard extends StatelessWidget {
                   children: [
                     ListTile(
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                      leading: Icon(Icons.spa_rounded,
-                          color: cs.primary, size: 20),
-                      title: Text(op.operationName,
-                          style: const TextStyle(fontWeight: FontWeight.w500)),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      leading: Icon(
+                        Icons.spa_rounded,
+                        color: cs.primary,
+                        size: 20,
+                      ),
+                      title: Text(
+                        op.operationName,
+                        style: const TextStyle(fontWeight: FontWeight.w500),
+                      ),
                       subtitle: Text(
                         op.sinirsiz
                             ? 'Sınırsız seans  •  ${op.yapilanSeans} yapıldı'
                             : '${op.kalanSeans} seans kaldı',
-                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
-                      trailing: Icon(Icons.arrow_forward_ios_rounded,
-                          size: 14, color: cs.outline),
+                      trailing: Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 14,
+                        color: cs.outline,
+                      ),
                       onTap: () {
-                        final service = controller.resolveServiceForPackageOp(op);
+                        final service = controller.resolveServiceForPackageOp(
+                          op,
+                        );
                         controller.selectServiceFromPackage(
                           service: service,
                           packageId: pkg.id,
@@ -1228,11 +1326,6 @@ class _PackageCard extends StatelessWidget {
                           operationId: op.operationId,
                         );
                         Navigator.pop(ctx);
-                        final allowStaffSelection =
-                            controller.org?.bookingSettings.allowStaffSelection == true;
-                        if (!allowStaffSelection) {
-                          controller.nextFromService();
-                        }
                       },
                     ),
                     if (!op.sinirsiz && op.seansSayisi > 0)
@@ -1243,10 +1336,12 @@ class _PackageCard extends StatelessWidget {
                           child: LinearProgressIndicator(
                             value: progress,
                             minHeight: 4,
-                            backgroundColor:
-                                cs.outlineVariant.withValues(alpha: 0.3),
+                            backgroundColor: cs.outlineVariant.withValues(
+                              alpha: 0.3,
+                            ),
                             valueColor: AlwaysStoppedAnimation(
-                                Colors.green.shade600),
+                              Colors.green.shade600,
+                            ),
                           ),
                         ),
                       ),
@@ -1264,12 +1359,18 @@ class _PackageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final totalSessions =
-        pkg.islemler.fold<int>(0, (s, o) => s + (o.sinirsiz ? 0 : o.seansSayisi));
-    final doneSessions =
-        pkg.islemler.fold<int>(0, (s, o) => s + o.yapilanSeans);
-    final remainingSessions =
-        pkg.islemler.fold<int>(0, (s, o) => s + (o.sinirsiz ? 0 : o.kalanSeans));
+    final totalSessions = pkg.islemler.fold<int>(
+      0,
+      (s, o) => s + (o.sinirsiz ? 0 : o.seansSayisi),
+    );
+    final doneSessions = pkg.islemler.fold<int>(
+      0,
+      (s, o) => s + o.yapilanSeans,
+    );
+    final remainingSessions = pkg.islemler.fold<int>(
+      0,
+      (s, o) => s + (o.sinirsiz ? 0 : o.kalanSeans),
+    );
     final hasSinirsiz = pkg.islemler.any((o) => o.sinirsiz);
     final hasUsable = pkg.hasUsableOps;
 
@@ -1295,8 +1396,9 @@ class _PackageCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
             decoration: BoxDecoration(
               color: cs.primaryContainer.withValues(alpha: 0.45),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(13)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(13),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1318,7 +1420,9 @@ class _PackageCard extends StatelessWidget {
                     if (pkg.suresiz)
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: cs.primary.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(20),
@@ -1326,16 +1430,19 @@ class _PackageCard extends StatelessWidget {
                         child: Text(
                           'Süresiz',
                           style: TextStyle(
-                              fontSize: 11,
-                              color: cs.primary,
-                              fontWeight: FontWeight.w600),
+                            fontSize: 11,
+                            color: cs.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       )
                     else if (pkg.bitisTarihi != null)
                       Text(
                         'Son: ${_fmtDate(pkg.bitisTarihi!)}',
                         style: TextStyle(
-                            fontSize: 11, color: cs.onPrimaryContainer.withValues(alpha: 0.7)),
+                          fontSize: 11,
+                          color: cs.onPrimaryContainer.withValues(alpha: 0.7),
+                        ),
                       ),
                   ],
                 ),
@@ -1344,15 +1451,17 @@ class _PackageCard extends StatelessWidget {
                 Row(
                   children: [
                     _StatBadge(
-                        label: 'Toplam',
-                        value: hasSinirsiz ? '∞' : '$totalSessions'),
+                      label: 'Toplam',
+                      value: hasSinirsiz ? '∞' : '$totalSessions',
+                    ),
                     const SizedBox(width: 6),
                     _StatBadge(label: 'Yapılan', value: '$doneSessions'),
                     const SizedBox(width: 6),
                     _StatBadge(
-                        label: 'Kalan',
-                        value: hasSinirsiz ? '∞' : '$remainingSessions',
-                        highlight: hasUsable),
+                      label: 'Kalan',
+                      value: hasSinirsiz ? '∞' : '$remainingSessions',
+                      highlight: hasUsable,
+                    ),
                   ],
                 ),
               ],
@@ -1397,9 +1506,11 @@ class _PackageCard extends StatelessWidget {
                             ? '${op.yapilanSeans} yapıldı'
                             : '${op.yapilanSeans}/${op.seansSayisi}',
                         style: TextStyle(
-                            fontSize: 11,
-                            color: cs.onSurfaceVariant.withValues(
-                                alpha: disabled ? 0.4 : 0.8)),
+                          fontSize: 11,
+                          color: cs.onSurfaceVariant.withValues(
+                            alpha: disabled ? 0.4 : 0.8,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -1410,12 +1521,11 @@ class _PackageCard extends StatelessWidget {
                       child: LinearProgressIndicator(
                         value: progress,
                         minHeight: 4,
-                        backgroundColor:
-                            cs.outlineVariant.withValues(alpha: 0.25),
+                        backgroundColor: cs.outlineVariant.withValues(
+                          alpha: 0.25,
+                        ),
                         valueColor: AlwaysStoppedAnimation(
-                          disabled
-                              ? cs.outlineVariant
-                              : Colors.green.shade600,
+                          disabled ? cs.outlineVariant : Colors.green.shade600,
                         ),
                       ),
                     ),
@@ -1429,8 +1539,7 @@ class _PackageCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
             child: FilledButton.icon(
-              onPressed:
-                  hasUsable ? () => _showOperationSheet(context) : null,
+              onPressed: hasUsable ? () => _showOperationSheet(context) : null,
               icon: const Icon(Icons.calendar_month_rounded, size: 18),
               label: const Text('Randevu Al'),
             ),
@@ -1535,8 +1644,11 @@ class _NonPackageServicesSectionState
           padding: const EdgeInsets.only(bottom: 10),
           child: Row(
             children: [
-              Icon(Icons.grid_view_rounded,
-                  size: 15, color: cs.onSurfaceVariant),
+              Icon(
+                Icons.grid_view_rounded,
+                size: 15,
+                color: cs.onSurfaceVariant,
+              ),
               const SizedBox(width: 6),
               Text(
                 hasPackages ? 'Paket Dışı İşlemler' : 'Hizmetler',
@@ -1551,7 +1663,8 @@ class _NonPackageServicesSectionState
         ),
         ...categoryOrder.map((catKey) {
           final catServices = byCategory[catKey]!;
-          final catName = catServices.first.categoryName ??
+          final catName =
+              catServices.first.categoryName ??
               catServices.first.category ??
               'Genel';
           final expanded = _expandedCategories[catKey] ?? false;
@@ -1560,12 +1673,14 @@ class _NonPackageServicesSectionState
             // Sadece tek kategori varsa direkt listele
             return Column(
               children: catServices
-                  .map((s) => _buildServiceTile(
-                        s,
-                        showPrice,
-                        cs,
-                        allowStaffSelection,
-                      ))
+                  .map(
+                    (s) => _buildServiceTile(
+                      s,
+                      showPrice,
+                      cs,
+                      allowStaffSelection,
+                    ),
+                  )
                   .toList(),
             );
           }
@@ -1577,35 +1692,44 @@ class _NonPackageServicesSectionState
                 color: Colors.transparent,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(10),
-                  onTap: () => setState(
-                      () => _expandedCategories[catKey] = !expanded),
+                  onTap: () =>
+                      setState(() => _expandedCategories[catKey] = !expanded),
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 4),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
-                      color:
-                          cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                      color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                          color: cs.outlineVariant.withValues(alpha: 0.5)),
+                        color: cs.outlineVariant.withValues(alpha: 0.5),
+                      ),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.folder_rounded,
-                            size: 16, color: cs.onSurfaceVariant),
+                        Icon(
+                          Icons.folder_rounded,
+                          size: 16,
+                          color: cs.onSurfaceVariant,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             catName,
                             style: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 13),
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                         Text(
                           '${catServices.length}',
                           style: TextStyle(
-                              fontSize: 12, color: cs.onSurfaceVariant),
+                            fontSize: 12,
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
                         const SizedBox(width: 4),
                         Icon(
@@ -1621,13 +1745,10 @@ class _NonPackageServicesSectionState
                 ),
               ),
               if (expanded) ...[
-                ...catServices
-                    .map((s) => _buildServiceTile(
-                          s,
-                          showPrice,
-                          cs,
-                          allowStaffSelection,
-                        )),
+                ...catServices.map(
+                  (s) =>
+                      _buildServiceTile(s, showPrice, cs, allowStaffSelection),
+                ),
                 const SizedBox(height: 4),
               ],
             ],
@@ -1644,17 +1765,23 @@ class _NonPackageServicesSectionState
     bool allowStaffSelection,
   ) {
     final controller = widget.controller;
+    final isSelected =
+        allowStaffSelection && controller.selectedService?.id == service.id;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
+        color: isSelected
+            ? cs.primaryContainer.withValues(alpha: 0.5)
+            : cs.surfaceContainerHighest.withValues(alpha: 0.3),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outlineVariant),
+        border: Border.all(
+          color: isSelected ? cs.primary : cs.outlineVariant,
+          width: isSelected ? 1.5 : 1,
+        ),
       ),
       child: ListTile(
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Text(service.name),
         subtitle: Text(
           showPrice && service.price != null
@@ -1662,20 +1789,82 @@ class _NonPackageServicesSectionState
               : '${service.durationMinutes} dk',
           style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
         ),
-        trailing:
-            Icon(Icons.arrow_forward_ios_rounded, size: 14, color: cs.outline),
-        onTap: () {
-          controller.selectService(service);
-          if (!allowStaffSelection) {
-            controller.nextFromService();
-          }
-        },
+        trailing: isSelected
+            ? Icon(Icons.check_circle_rounded, size: 18, color: cs.primary)
+            : Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 14,
+                color: cs.outline,
+              ),
+        onTap: () => controller.selectService(service),
       ),
     );
   }
 }
 
-// ─── Step 3.5: Staff Selection ────────────────────────────────────────────────
+// ─── Step 3.5: Staff Step ────────────────────────────────────────────────────
+
+class _StaffStep extends StatelessWidget {
+  const _StaffStep({required this.controller});
+
+  final BookingFlowController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: controller.back,
+                  tooltip: 'Geri',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: _StepHeader(
+                    index: 3,
+                    title: controller.selectedService != null
+                        ? '${controller.selectedService!.name} — Personel'
+                        : 'Personel seçin',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (controller.isLoadingStaff)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Center(
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: cs.primary,
+                  ),
+                ),
+              )
+            else
+              _StaffSelectionSection(controller: controller),
+            const SizedBox(height: 8),
+            ElevatedButton(
+              onPressed: controller.nextFromStaff,
+              child: const Text('Devam et'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Staff Selection Section ─────────────────────────────────────────────────
 
 class _StaffSelectionSection extends StatelessWidget {
   const _StaffSelectionSection({required this.controller});
@@ -1723,9 +1912,13 @@ class _StaffSelectionSection extends StatelessWidget {
         ),
         ...staff.map((s) {
           final id = s['id'] as String;
-          final adi = (s['adi'] as String?) ?? '';
-          final soyadi = (s['soyadi'] as String?) ?? '';
-          final ad = [adi, soyadi].where((v) => v.isNotEmpty).join(' ');
+          // personelBilgi formatı: {id, ad}  — eski Firestore formatı: {id, adi, soyadi}
+          final ad = (s['ad'] as String?)?.isNotEmpty == true
+              ? s['ad'] as String
+              : [
+                  s['adi'] ?? '',
+                  s['soyadi'] ?? '',
+                ].where((v) => (v as String).isNotEmpty).join(' ');
           return _buildStaffTile(
             context: context,
             cs: cs,
@@ -1767,13 +1960,13 @@ class _StaffSelectionSection extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         leading: CircleAvatar(
           radius: 16,
-          backgroundColor: isSelected
-              ? cs.primary
-              : cs.surfaceContainerHighest,
+          backgroundColor: isSelected ? cs.primary : cs.surfaceContainerHighest,
           child: id == null
-              ? Icon(Icons.shuffle_rounded,
+              ? Icon(
+                  Icons.shuffle_rounded,
                   size: 14,
-                  color: isSelected ? cs.onPrimary : cs.onSurfaceVariant)
+                  color: isSelected ? cs.onPrimary : cs.onSurfaceVariant,
+                )
               : Text(
                   name.isNotEmpty ? name[0].toUpperCase() : '?',
                   style: TextStyle(
@@ -1791,13 +1984,13 @@ class _StaffSelectionSection extends StatelessWidget {
           ),
         ),
         subtitle: subtitle != null
-            ? Text(subtitle,
-                style:
-                    TextStyle(fontSize: 11, color: cs.onSurfaceVariant))
+            ? Text(
+                subtitle,
+                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+              )
             : null,
         trailing: isSelected
-            ? Icon(Icons.check_circle_rounded,
-                size: 18, color: cs.primary)
+            ? Icon(Icons.check_circle_rounded, size: 18, color: cs.primary)
             : null,
         onTap: onTap,
       ),
@@ -1818,11 +2011,29 @@ class _DateTimeStep extends StatefulWidget {
 
 class _DateTimeStepState extends State<_DateTimeStep> {
   static const _shortDays = [
-    '', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'
+    '',
+    'Pzt',
+    'Sal',
+    'Çar',
+    'Per',
+    'Cum',
+    'Cmt',
+    'Paz',
   ];
   static const _shortMonths = [
-    '', 'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
-    'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'
+    '',
+    'Oca',
+    'Şub',
+    'Mar',
+    'Nis',
+    'May',
+    'Haz',
+    'Tem',
+    'Ağu',
+    'Eyl',
+    'Eki',
+    'Kas',
+    'Ara',
   ];
 
   @override
@@ -1836,17 +2047,15 @@ class _DateTimeStepState extends State<_DateTimeStep> {
 
   List<DateTime> _quickDates() {
     final now = DateTime.now();
-    final maxDays =
-        widget.controller.org?.bookingSettings.maxDaysAhead ?? 30;
+    final maxDays = widget.controller.org?.bookingSettings.maxDaysAhead ?? 30;
     final count = maxDays < 14 ? maxDays : 14;
     return List.generate(count, (i) => now.add(Duration(days: i)));
   }
 
   String _formatQuickDate(DateTime d) {
     final today = DateTime.now();
-    final isToday = d.year == today.year &&
-        d.month == today.month &&
-        d.day == today.day;
+    final isToday =
+        d.year == today.year && d.month == today.month && d.day == today.day;
     if (isToday) return 'Bugün';
     return '${_shortDays[d.weekday]}\n${d.day} ${_shortMonths[d.month]}';
   }
@@ -1855,8 +2064,7 @@ class _DateTimeStepState extends State<_DateTimeStep> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final now = DateTime.now();
-    final maxDays =
-        widget.controller.org?.bookingSettings.maxDaysAhead ?? 30;
+    final maxDays = widget.controller.org?.bookingSettings.maxDaysAhead ?? 30;
 
     return Card(
       child: Padding(
@@ -1873,25 +2081,21 @@ class _DateTimeStepState extends State<_DateTimeStep> {
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: _quickDates().map((d) {
-                  final sel = widget.controller.selectedDate.year ==
-                          d.year &&
+                  final sel =
+                      widget.controller.selectedDate.year == d.year &&
                       widget.controller.selectedDate.month == d.month &&
                       widget.controller.selectedDate.day == d.day;
                   return GestureDetector(
-                    onTap: () =>
-                        widget.controller.loadAvailability(d),
+                    onTap: () => widget.controller.loadAvailability(d),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
                       width: 56,
                       margin: const EdgeInsets.only(right: 8),
                       decoration: BoxDecoration(
-                        color: sel
-                            ? cs.primary
-                            : cs.surfaceContainerHighest,
+                        color: sel ? cs.primary : cs.surfaceContainerHighest,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color:
-                              sel ? cs.primary : cs.outlineVariant,
+                          color: sel ? cs.primary : cs.outlineVariant,
                         ),
                       ),
                       child: Center(
@@ -1900,12 +2104,8 @@ class _DateTimeStepState extends State<_DateTimeStep> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: sel
-                                ? FontWeight.w700
-                                : FontWeight.w400,
-                            color: sel
-                                ? cs.onPrimary
-                                : cs.onSurfaceVariant,
+                            fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
+                            color: sel ? cs.onPrimary : cs.onSurfaceVariant,
                             height: 1.3,
                           ),
                         ),
@@ -1927,16 +2127,14 @@ class _DateTimeStepState extends State<_DateTimeStep> {
                   initialDate: widget.controller.selectedDate,
                 );
                 if (selected != null) {
-                  await widget.controller
-                      .loadAvailability(selected);
+                  await widget.controller.loadAvailability(selected);
                 }
               },
-              icon: const Icon(Icons.calendar_month_rounded,
-                  size: 16),
+              icon: const Icon(Icons.calendar_month_rounded, size: 16),
               label: Text(
-                  'Takvimden seç: ${DateTimeUtils.formatDate(widget.controller.selectedDate)}'),
-              style: TextButton.styleFrom(
-                  alignment: Alignment.centerLeft),
+                'Takvimden seç: ${DateTimeUtils.formatDate(widget.controller.selectedDate)}',
+              ),
+              style: TextButton.styleFrom(alignment: Alignment.centerLeft),
             ),
             const Divider(height: 20),
 
@@ -1958,16 +2156,13 @@ class _DateTimeStepState extends State<_DateTimeStep> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children:
-                    widget.controller.availableSlots.map((slot) {
-                  final sel = widget.controller.selectedSlot
-                          ?.start ==
-                      slot.start;
+                children: widget.controller.availableSlots.map((slot) {
+                  final sel =
+                      widget.controller.selectedSlot?.start == slot.start;
                   return ChoiceChip(
                     label: Text(slot.label),
                     selected: sel,
-                    onSelected: (_) =>
-                        widget.controller.selectSlot(slot),
+                    onSelected: (_) => widget.controller.selectSlot(slot),
                   );
                 }).toList(),
               ),
@@ -2042,31 +2237,51 @@ class _ConfirmStepState extends State<_ConfirmStep> {
               child: Column(
                 children: [
                   _ConfirmLine(
-                      icon: Icons.business_rounded,
-                      label: 'Kurum',
-                      value: widget.controller.org!.name),
+                    icon: Icons.business_rounded,
+                    label: 'Kurum',
+                    value: widget.controller.org!.name,
+                  ),
                   _ConfirmLine(
-                      icon: Icons.medical_services_rounded,
-                      label: 'Hizmet',
-                      value: service.name),
+                    icon: Icons.medical_services_rounded,
+                    label: 'Hizmet',
+                    value: service.name,
+                  ),
                   _ConfirmLine(
-                      icon: Icons.calendar_today_rounded,
-                      label: 'Tarih',
-                      value: DateTimeUtils.formatDate(slot.start)),
+                    icon: Icons.calendar_today_rounded,
+                    label: 'Tarih',
+                    value: DateTimeUtils.formatDate(slot.start),
+                  ),
                   _ConfirmLine(
-                      icon: Icons.access_time_rounded,
-                      label: 'Saat',
-                      value:
-                          '${DateTimeUtils.formatTime(slot.start)} – ${DateTimeUtils.formatTime(slot.end)}'),
+                    icon: Icons.access_time_rounded,
+                    label: 'Saat',
+                    value:
+                        '${DateTimeUtils.formatTime(slot.start)} – ${DateTimeUtils.formatTime(slot.end)}',
+                  ),
+                  if (slot.mekanId != null && slot.mekanId!.isNotEmpty) ...[
+                    _ConfirmLine(
+                      icon: Icons.room_rounded,
+                      label: 'Mekan',
+                      value: widget.controller.mekanName(slot.mekanId),
+                    ),
+                  ],
+                  if (widget.controller.selectedStaffName != null) ...[
+                    _ConfirmLine(
+                      icon: Icons.badge_rounded,
+                      label: 'Personel',
+                      value: widget.controller.selectedStaffName!,
+                    ),
+                  ],
                   _ConfirmLine(
-                      icon: Icons.person_rounded,
-                      label: 'İsim',
-                      value: customer.fullName),
+                    icon: Icons.person_rounded,
+                    label: 'İsim',
+                    value: customer.fullName,
+                  ),
                   _ConfirmLine(
-                      icon: Icons.phone_rounded,
-                      label: 'Telefon',
-                      value: customer.phone,
-                      isLast: true),
+                    icon: Icons.phone_rounded,
+                    label: 'Telefon',
+                    value: customer.phone,
+                    isLast: true,
+                  ),
                 ],
               ),
             ),
@@ -2088,8 +2303,7 @@ class _ConfirmStepState extends State<_ConfirmStep> {
               onPressed: widget.controller.isSubmitting
                   ? null
                   : () {
-                      widget.controller.notes =
-                          _notesController.text;
+                      widget.controller.notes = _notesController.text;
                       widget.controller.submitBooking();
                     },
               style: ElevatedButton.styleFrom(
@@ -2102,10 +2316,14 @@ class _ConfirmStepState extends State<_ConfirmStep> {
                       height: 20,
                       width: 20,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
-                  : const Text('Rezervasyonu oluştur',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  : const Text(
+                      'Rezervasyonu oluştur',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
             ),
             const SizedBox(height: 8),
             TextButton.icon(
@@ -2141,24 +2359,27 @@ class _SuccessStep extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Colors.green.shade50,
                 shape: BoxShape.circle,
-                border: Border.all(
-                    color: Colors.green.shade200, width: 2),
+                border: Border.all(color: Colors.green.shade200, width: 2),
               ),
-              child: Icon(Icons.check_rounded,
-                  size: 48, color: Colors.green.shade600),
+              child: Icon(
+                Icons.check_rounded,
+                size: 48,
+                color: Colors.green.shade600,
+              ),
             ),
             const SizedBox(height: 20),
             const Text(
               'Randevunuz Oluşturuldu!',
-              style: TextStyle(
-                  fontSize: 20, fontWeight: FontWeight.w700),
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
               textAlign: TextAlign.center,
             ),
             if ((controller.createdBookingId ?? '').isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.symmetric(
-                    horizontal: 16, vertical: 6),
+                  horizontal: 16,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: cs.primaryContainer,
                   borderRadius: BorderRadius.circular(20),
@@ -2166,16 +2387,16 @@ class _SuccessStep extends StatelessWidget {
                 child: Text(
                   'Randevu No: ${controller.createdBookingId}',
                   style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: cs.onPrimaryContainer,
-                      fontSize: 13),
+                    fontWeight: FontWeight.w600,
+                    color: cs.onPrimaryContainer,
+                    fontSize: 13,
+                  ),
                 ),
               ),
             ],
             const SizedBox(height: 14),
             Text(
-              controller.org?.bookingSettings.successText?.isNotEmpty ==
-                      true
+              controller.org?.bookingSettings.successText?.isNotEmpty == true
                   ? controller.org!.bookingSettings.successText!
                   : 'Teşekkür ederiz. Randevunuzu hatırlatmak için sizi arayabiliriz.',
               textAlign: TextAlign.center,
@@ -2235,8 +2456,9 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
         '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
-  String _fmtPrice(double v) =>
-      v.toStringAsFixed(2).replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+\.)'), (m) => '${m[1]}.');
+  String _fmtPrice(double v) => v
+      .toStringAsFixed(2)
+      .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+\.)'), (m) => '${m[1]}.');
 
   @override
   Widget build(BuildContext context) {
@@ -2262,9 +2484,10 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
                         ? customer.fullName[0].toUpperCase()
                         : '?',
                     style: TextStyle(
-                        color: cs.onPrimary,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16),
+                      color: cs.onPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -2275,15 +2498,17 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
                       Text(
                         'Hoş geldiniz, ${customer.fullName}',
                         style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                            color: cs.onPrimaryContainer),
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          color: cs.onPrimaryContainer,
+                        ),
                       ),
                       Text(
                         customer.phone,
                         style: TextStyle(
-                            fontSize: 12,
-                            color: cs.onPrimaryContainer.withValues(alpha: 0.7)),
+                          fontSize: 12,
+                          color: cs.onPrimaryContainer.withValues(alpha: 0.7),
+                        ),
                       ),
                     ],
                   ),
@@ -2300,35 +2525,42 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
                   onTap: _toggleStatement,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
                     child: Row(
                       children: [
-                        Icon(Icons.account_balance_wallet_rounded,
-                            size: 18,
-                            color: cs.onSurfaceVariant),
+                        Icon(
+                          Icons.account_balance_wallet_rounded,
+                          size: 18,
+                          color: cs.onSurfaceVariant,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           'Hesap Ekstresi',
                           style: TextStyle(
-                              fontSize: 13,
-                              color: cs.onSurface.withValues(alpha: 0.75)),
+                            fontSize: 13,
+                            color: cs.onSurface.withValues(alpha: 0.75),
+                          ),
                         ),
                         const Spacer(),
                         Text(
-                          '${customer.bakiye < 0 ? '-' : ''}${customer.bakiye.abs().toStringAsFixed(2)} TL',
+                          '${customer.bakiye.abs().toStringAsFixed(2)} TL',
                           style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: customer.bakiye < 0
-                                  ? cs.error
-                                  : Colors.green.shade700),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: customer.bakiye > 0
+                                ? cs.error
+                                : Colors.green.shade700,
+                          ),
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          customer.bakiye < 0 ? 'borç' : 'bakiye',
+                          AccountBalance(customer.bakiye).label,
                           style: TextStyle(
-                              fontSize: 11,
-                              color: cs.onSurfaceVariant),
+                            fontSize: 11,
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
                         const SizedBox(width: 8),
                         Icon(
@@ -2364,9 +2596,13 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
                       if (entries.isEmpty) {
                         return Padding(
                           padding: const EdgeInsets.all(16),
-                          child: Text('Henüz hareket bulunmuyor.',
-                              style: TextStyle(
-                                  color: cs.onSurfaceVariant, fontSize: 13)),
+                          child: Text(
+                            'Henüz hareket bulunmuyor.',
+                            style: TextStyle(
+                              color: cs.onSurfaceVariant,
+                              fontSize: 13,
+                            ),
+                          ),
                         );
                       }
                       return SingleChildScrollView(
@@ -2377,9 +2613,10 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
                           dataRowMaxHeight: 48,
                           columnSpacing: 12,
                           headingTextStyle: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: cs.onSurface),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: cs.onSurface,
+                          ),
                           dataTextStyle: const TextStyle(fontSize: 11),
                           columns: const [
                             DataColumn(label: Text('Tarih')),
@@ -2390,39 +2627,64 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
                           ],
                           rows: entries.map((e) {
                             final bal = e.balance;
-                            return DataRow(cells: [
-                              DataCell(Text(_fmtDate(e.date),
-                                  style: const TextStyle(fontSize: 11))),
-                              DataCell(ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 200),
-                                child: Text(e.label,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11)),
-                              )),
-                              DataCell(Text(
-                                e.debit > 0 ? '${_fmtPrice(e.debit)} TL' : '',
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: e.debit > 0 ? cs.error : null),
-                              )),
-                              DataCell(Text(
-                                e.credit > 0 ? '${_fmtPrice(e.credit)} TL' : '',
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: e.credit > 0
-                                        ? Colors.green.shade700
-                                        : null),
-                              )),
-                              DataCell(Text(
-                                '${bal < 0 ? '-' : ''}${_fmtPrice(bal.abs())} TL',
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: bal < 0
-                                        ? cs.error
-                                        : Colors.green.shade700),
-                              )),
-                            ]);
+                            return DataRow(
+                              cells: [
+                                DataCell(
+                                  Text(
+                                    _fmtDate(e.date),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                                DataCell(
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 200,
+                                    ),
+                                    child: Text(
+                                      e.label,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    e.debit > 0
+                                        ? '${_fmtPrice(e.debit)} TL'
+                                        : '',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: e.debit > 0 ? cs.error : null,
+                                    ),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    e.credit > 0
+                                        ? '${_fmtPrice(e.credit)} TL'
+                                        : '',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: e.credit > 0
+                                          ? Colors.green.shade700
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    '${bal < 0 ? '-' : ''}${_fmtPrice(bal.abs())} TL',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: bal < 0
+                                          ? cs.error
+                                          : Colors.green.shade700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
                           }).toList(),
                         ),
                       );
@@ -2490,11 +2752,12 @@ class _PastReservationsSectionState extends State<_PastReservationsSection> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Geçmiş Randevularınız (${reservations.length})',
+                    'Randevularınız (${reservations.length})',
                     style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                        color: cs.primary),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: cs.primary,
+                    ),
                   ),
                 ),
                 Icon(
@@ -2515,8 +2778,7 @@ class _PastReservationsSectionState extends State<_PastReservationsSection> {
             final status = (r['status'] as String? ?? '').trim();
             final dateStr = _formatResDate(r['date']);
             final timeStr = _formatResTime(r);
-            final isCancelled =
-                status == 'iptal' || status == 'cancelled';
+            final isCancelled = status == 'iptal' || status == 'cancelled';
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
@@ -2547,12 +2809,19 @@ class _PastReservationsSectionState extends State<_PastReservationsSection> {
                     ),
                   ),
                   Text(
-                    timeStr.isNotEmpty
-                        ? '$dateStr  $timeStr'
-                        : dateStr,
-                    style: TextStyle(
-                        fontSize: 12, color: cs.onSurfaceVariant),
+                    timeStr.isNotEmpty ? '$dateStr  $timeStr' : dateStr,
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                   ),
+                  if (!isCancelled && r['id'] != null && r['date'] is Timestamp && (r['date'] as Timestamp).toDate().isAfter(DateTime.now()))
+                    IconButton(tooltip: 'Randevuyu iptal et', icon: const Icon(Icons.event_busy_outlined), onPressed: () async {
+                      final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+                        title: const Text('Randevu iptal edilsin mi?'), content: Text('$opName • $dateStr $timeStr'),
+                        actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+                          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('İptal et'))]));
+                      if (confirmed != true) return;
+                      try { await widget.controller.cancelReservation(r['id'] as String); }
+                      catch (error) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString()))); }
+                    }),
                 ],
               ),
             );
@@ -2581,27 +2850,24 @@ class _StepHeader extends StatelessWidget {
         Container(
           width: 28,
           height: 28,
-          decoration: BoxDecoration(
-            color: cs.primary,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
           child: Center(
             child: Text(
               '$index',
               style: TextStyle(
-                  color: cs.onPrimary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13),
+                color: cs.onPrimary,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
             ),
           ),
         ),
         const SizedBox(width: 10),
         Text(
           title,
-          style:
-              Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
       ],
     );
@@ -2631,15 +2897,16 @@ class _ConfirmLine extends StatelessWidget {
           Icon(icon, size: 16, color: cs.primary),
           const SizedBox(width: 10),
           SizedBox(
-              width: 72,
-              child: Text('$label:',
-                  style: TextStyle(
-                      color: cs.onSurfaceVariant, fontSize: 13))),
+            width: 72,
+            child: Text(
+              '$label:',
+              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+            ),
+          ),
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 13),
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
             ),
           ),
         ],
@@ -2664,13 +2931,17 @@ class _InlineError extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline_rounded,
-              size: 16, color: cs.onErrorContainer),
+          Icon(
+            Icons.error_outline_rounded,
+            size: 16,
+            color: cs.onErrorContainer,
+          ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(message,
-                style: TextStyle(
-                    color: cs.onErrorContainer, fontSize: 13)),
+            child: Text(
+              message,
+              style: TextStyle(color: cs.onErrorContainer, fontSize: 13),
+            ),
           ),
         ],
       ),
@@ -2694,8 +2965,7 @@ class _ErrorBox extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: cs.error.withValues(alpha: 0.3)),
       ),
-      child: Text(message,
-          style: TextStyle(color: cs.onErrorContainer)),
+      child: Text(message, style: TextStyle(color: cs.onErrorContainer)),
     );
   }
 }

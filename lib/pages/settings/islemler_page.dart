@@ -602,6 +602,10 @@ class _IslemlerPageState extends State<IslemlerPage> {
                 }
                 final durationMinutes =
                     int.tryParse(durationController.text.trim()) ?? 0;
+                final personelBilgi = _personeller
+                    .where((p) => selectedPersonelIds.contains(p.id))
+                    .map((p) => {'id': p.id, 'ad': p.name})
+                    .toList();
                 Navigator.of(context).pop(_OperationFormResult(
                   name: name,
                   price: parsedPrice,
@@ -610,6 +614,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
                   onlineActive: onlineActive,
                   mekanIds: selectedMekanIds.toList(),
                   personelIds: selectedPersonelIds.toList(),
+                  personelBilgi: personelBilgi,
                   malzemeKullan: malzemeKullan,
                   malzemeler: List<Map<String, dynamic>>.from(malzemeler),
                 ));
@@ -637,6 +642,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
         'onlineAktif': result.onlineActive,
         'mekanIds': result.mekanIds,
         'personelIds': result.personelIds,
+        'personelBilgi': result.personelBilgi,
         'malzemeKullan': result.malzemeKullan,
         'malzemeler': result.malzemeler,
         'createdAt': FieldValue.serverTimestamp(),
@@ -669,6 +675,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
               'onlineAktif': result.onlineActive,
               'mekanIds': result.mekanIds,
               'personelIds': result.personelIds,
+              'personelBilgi': result.personelBilgi,
               'malzemeKullan': result.malzemeKullan,
               'malzemeler': result.malzemeler,
               'updatedAt': FieldValue.serverTimestamp(),
@@ -1157,6 +1164,7 @@ class _OperationFormResult {
     required this.onlineActive,
     required this.mekanIds,
     this.personelIds = const [],
+    this.personelBilgi = const [],
     this.malzemeKullan = false,
     this.malzemeler = const [],
   });
@@ -1168,6 +1176,7 @@ class _OperationFormResult {
   final bool onlineActive;
   final List<String> mekanIds;
   final List<String> personelIds;
+  final List<Map<String, dynamic>> personelBilgi;
   final bool malzemeKullan;
   final List<Map<String, dynamic>> malzemeler;
 }

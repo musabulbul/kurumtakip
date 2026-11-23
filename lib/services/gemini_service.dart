@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:http/http.dart' as http;
 
+import 'ai_proxy_service.dart';
+import '../models/customer_profile.dart';
 import '../models/booking_models.dart';
 import '../models/booking_settings.dart';
 import '../models/org_public_profile.dart';
@@ -41,6 +41,8 @@ class GeminiService {
     required this.bookingSettings,
     required this.workingHours,
     this.aiExtraContext,
+    this.mekanlar = const [],
+    this.availableStaff = const [],
     FirebaseFirestore? firestore,
   }) : _firestore = firestore ?? FirebaseFirestore.instance;
 
@@ -51,17 +53,18 @@ class GeminiService {
   final WorkingHours workingHours;
   /// Yönetici tarafından girilen kuruma özel talimatlar ve ek bilgiler.
   final String? aiExtraContext;
+  /// Kurumun mekân listesi.
+  final List<Map<String, dynamic>> mekanlar;
+  /// Seçili işlem için tanımlı personel listesi (allowStaffSelection aktifse).
+  final List<Map<String, dynamic>> availableStaff;
   final FirebaseFirestore _firestore;
-
-  // Gemini REST API uç noktası
-  static const _apiUrl =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-preview:generateContent';
 
   // Dahili konuşma geçmişi (Gemini API formatında)
   final List<Map<String, dynamic>> _history = [];
 
   // Önbelleğe alınmış API anahtarı ve sistem promptu
-  String? _apiKey;
+  late final SmsOtpPhoneVerificationService _phoneService = SmsOtpPhoneVerificationService(orgId: orgProfile.id, orgName: orgProfile.name);
+  CustomerProfile? _aiCustomer;
   String? _systemPrompt;
   // Platform genelinde geçerli global prompt (sistem/ai_ayarlari)
   String? _globalPrompt;
@@ -79,28 +82,6 @@ class GeminiService {
   /// Öncelik sırası:
   ///   1. --dart-define=GEMINI_API_KEY=... (web build / CI)
   ///   2. .env dosyası (native geliştirme ortamı)
-  Future<String> _getApiKey() async {
-    if (_apiKey != null) return _apiKey!;
-
-    // Web build'e --dart-define ile gömülmüş anahtar
-    const compiledKey = String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
-    if (compiledKey.isNotEmpty) {
-      _apiKey = compiledKey;
-      return _apiKey!;
-    }
-
-    // Native geliştirme: .env dosyasından yükle
-    try {
-      if (!dotenv.isInitialized) {
-        await dotenv.load(fileName: '.env');
-      }
-      _apiKey = dotenv.env['GEMINI_API_KEY'] ?? '';
-    } catch (_) {
-      _apiKey = '';
-    }
-    return _apiKey!;
-  }
-
   // ── Sistem Promptu ──────────────────────────────────────────────────────────
 
   /// Firestore'dan global talimatları çeker (sistem/ai_ayarlari).
@@ -156,11 +137,14 @@ class GeminiService {
       // Kampanya verisi alınamazsa sessizce devam et
     }
 
-    // Hizmet listesi metni
+    // Hizmet listesi metni (fiyat ve süre yalnızca showServicePrices açıksa gösterilir)
     final hizmetler = services.map((s) {
-      final fiyat =
-          s.price != null ? ' (${s.price!.toStringAsFixed(0)} TL)' : '';
-      final sure = ' – ${s.durationMinutes} dk';
+      final fiyat = (bookingSettings.showServicePrices && s.price != null)
+          ? ' (${s.price!.toStringAsFixed(0)} TL)'
+          : '';
+      final sure = bookingSettings.showServicePrices
+          ? ' – ${s.durationMinutes} dk'
+          : '';
       final aciklama = (s.description ?? '').isNotEmpty
           ? '\n    Açıklama: ${s.description}'
           : '';
@@ -192,7 +176,30 @@ class GeminiService {
         ? '\nPlatform Kuralları (her durumda uy):\n$globalPrompt\n'
         : '';
 
-    final authModeStr = bookingSettings.authMode == 'otp' ? 'otp' : 'phone_birthdate';
+    // Mekan listesi
+    String mekanBloku = '';
+    if (mekanlar.isNotEmpty) {
+      final satirlar = mekanlar.map((m) => '  • ${m['adi'] ?? m['id']}').join('\n');
+      mekanBloku = '\nMekanlar:\n$satirlar\n';
+    }
+
+    // Personel listesi (yalnızca personel seçimi aktifse)
+    String personelBloku = '';
+    if (bookingSettings.allowStaffSelection && availableStaff.isNotEmpty) {
+      final satirlar = availableStaff.map((p) {
+        final ad = (p['ad'] ?? p['adi'] ?? '').toString().trim();
+        final soyad = (p['soyad'] ?? p['soyadi'] ?? '').toString().trim();
+        final tam = '$ad $soyad'.trim();
+        return '  • $tam (id: ${p['id']})';
+      }).join('\n');
+      personelBloku = '\nPersonel Listesi:\n$satirlar\n';
+    }
+
+    final authMode = bookingSettings.authMode;
+
+    final fiyatNotu = bookingSettings.showServicePrices
+        ? ''
+        : '- Fiyat bilgisi verme; fiyat sorarlarsa randevu sonrası iletişime geçmelerini söyle.\n';
 
     _systemPrompt = '''
 Sen ${orgProfile.name} işletmesinin samimi ve yardımsever rezervasyon asistanısın.
@@ -206,24 +213,30 @@ ${saatlerBloku.toString().trim()}
 
 Sunduğumuz Hizmetler:
 $hizmetler
-$kampanyaBloku$extraBlok
+$mekanBloku$personelBloku$kampanyaBloku$extraBlok
 Görevin:
-- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi ver, soruları cevapla.
+${fiyatNotu}- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi ver, soruları cevapla.
 - Hizmet açıklaması yoksa adından yola çıkarak kendi bilginle açıkla.
 - Kuruma özel talimatlar varsa onlara uy; cihaz/makine bilgisi varsa kullan.
 - Aktif kampanyaları uygun yerde belirt.
+- Müşteri doğrulandıktan sonra: dogrulama_kontrol veya dogrulama_gonder sonucunda dönen
+  son_rezervasyonlar ve aktif_paketler bilgilerini proaktif olarak kullan.
+  Örneğin aktif paketi varsa "X paketinizde Y seans hakkınız var, bu sefer de paketten yapalım mı?" de.
+  Son rezervasyonda personel varsa "En son X ile randevunuz vardı, yine aynı kişiyle mi?" diye sor.
+- ${bookingSettings.allowStaffSelection ? 'Personel seçimi aktif. Müşteri personel sormadan önce de öneride bulunabilirsin.' : 'Personel seçimi bu kurumda aktif değil.'}
 - Müşteri rezervasyon yapmak isteyince şu sırayı takip et:
   1. Telefon numarasını sor (10 hane, başında 0 olmadan).
   2. dogrulama_gonder ile telefonu gönder.
-  ${authModeStr == 'otp' ? '''3. (OTP modu) Kullanıcıdan SMS kodunu iste, dogrulama_kontrol ile deger=kod olarak doğrula.
-  4. Doğrulama başarılıysa: müşteri kayıtlıysa adını zaten bilirsin, kayıtlı değilse adını sor.''' : '''3. (Doğum tarihi modu) Yanıtta dogrulama_gerekli=true ise GG.AA.YYYY formatında doğum tarihini iste,
+  ${authMode == 'otp' ? '''3. (OTP modu) Kullanıcıdan SMS kodunu iste, dogrulama_kontrol ile deger=kod olarak doğrula.
+  4. Doğrulama başarılıysa: müşteri kayıtlıysa adını zaten bilirsin, kayıtlı değilse adını sor.''' : authMode == 'phone_only' ? '''3. (Sadece telefon modu) dogrulama_gonder yeterli, dogrulama_kontrol çağırmaya gerek yok.
+     Yanıtta musteri_kayitli=true ise adını zaten bilirsin, false ise adını sor.''' : '''3. (Doğum tarihi modu) Yanıtta dogrulama_gerekli=true ise GG.AA.YYYY formatında doğum tarihini iste,
      dogrulama_kontrol ile deger=doğum_tarihi olarak doğrula.
      dogrulama_gerekli=false ise bu adımı atla (müşteri zaten tanındı).
   4. Doğrulama başarılıysa: müşteri kayıtlıysa adını zaten bilirsin, kayıtlı değilse adını sor.'''}
-  5. Tarih sor → musait_saatleri_getir çağır → saati seç.
+  5. Tarih sor${bookingSettings.allowStaffSelection ? ' → isterler ise personel sor' : ''} → musait_saatleri_getir çağır → saati seç.
   6. Özet göster ve onayla → rezervasyon_olustur ile kaydet.
   7. SMS'in otomatik gideceğini belirt.
-- Müşteri doğrulandıktan sonra paket sorarsa veya hangi hizmetlerin pakette olduğunu anlamak istersen danisan_paketleri_getir çağır.
+- Müşteri doğrulandıktan sonra paket sorarsa danisan_paketleri_getir çağır.
 - Rezervasyon sorgusu veya iptali için ilgili araçları kullan.
 ''';
 
@@ -235,13 +248,6 @@ Görevin:
   /// Kullanıcı mesajını konuşma geçmişine ekler ve Gemini'den yanıt alır.
   /// Fonksiyon çağrılarını otomatik olarak yönetir (maksimum 6 tur).
   Future<String> sendMessage(String userText) async {
-    final apiKey = await _getApiKey();
-    if (apiKey.isEmpty || apiKey == 'BURAYA_GEMINI_API_ANAHTARINIZI_GIRIN') {
-      throw Exception(
-          'Gemini API anahtarı bulunamadı.\n'
-          'Lütfen .env dosyasındaki GEMINI_API_KEY değerini doldurun.');
-    }
-
     final systemPrompt = await _getSystemPrompt();
 
     // Kullanıcı mesajını geçmişe ekle
@@ -265,6 +271,10 @@ Görevin:
               'tarih': {
                 'type': 'string',
                 'description': 'Tarih (YYYY-MM-DD formatı, örn: 2024-03-15)',
+              },
+              'personel_id': {
+                'type': 'string',
+                'description': 'Seçilen personelin ID\'si (opsiyonel, personel listesinden alınır)',
               },
               'hizmet_adi': {
                 'type': 'string',
@@ -298,6 +308,14 @@ Görevin:
               'hizmet_adi': {
                 'type': 'string',
                 'description': 'Seçilen hizmetin adı',
+              },
+              'personel_id': {
+                'type': 'string',
+                'description': 'Atanacak personelin ID\'si (opsiyonel)',
+              },
+              'personel_adi': {
+                'type': 'string',
+                'description': 'Atanacak personelin adı soyadı (opsiyonel)',
               },
             },
             required: ['ad_soyad', 'telefon', 'tarih', 'saat', 'hizmet_adi'],
@@ -384,11 +402,7 @@ Görevin:
         },
       };
 
-      final resp = await http.post(
-        Uri.parse('$_apiUrl?key=$apiKey'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(body),
-      );
+      final resp = await AiProxyService.generate(orgId: orgProfile.id, request: body);
 
       if (resp.statusCode != 200) {
         Map<String, dynamic> errJson = {};
@@ -503,6 +517,7 @@ Görevin:
   Future<dynamic> _musaitSaatleriGetir(Map<String, dynamic> args) async {
     final tarihStr = (args['tarih'] as String?) ?? '';
     final hizmetAdi = (args['hizmet_adi'] as String?) ?? '';
+    final personelId = ((args['personel_id'] as String?) ?? '').trim();
 
     final tarih = DateTime.tryParse(tarihStr);
     if (tarih == null) {
@@ -523,6 +538,7 @@ Görevin:
           serviceId: service.id,
           date: tarih,
           mekanIds: service.mekanIds,
+          staffId: personelId.isNotEmpty ? personelId : null,
         ),
         settings: bookingSettings,
         workingHours: workingHours,
@@ -550,508 +566,51 @@ Görevin:
   // ── Araç: Doğrulama Gönder ─────────────────────────────────────────────────
 
   Future<dynamic> _dogrulamaGonder(Map<String, dynamic> args) async {
-    final telefon = ((args['telefon'] as String?) ?? '').trim();
-    if (telefon.isEmpty) return {'hata': 'Telefon numarası gerekli.'};
-
-    final normalTelefon = _telefonNormalize(telefon);
-    _otpPhone = normalTelefon;
-
-    // ── OTP modu: SMS gönder ──────────────────────────────────────────────────
-    if (bookingSettings.authMode == 'otp') {
-      try {
-        final service = SmsOtpPhoneVerificationService(
-          orgId: orgProfile.id,
-          orgName: orgProfile.name,
-        );
-        _otpToken = await service.requestCode(normalTelefon);
-        return {
-          'basarili': true,
-          'mod': 'otp',
-          'mesaj': 'Doğrulama kodu $telefon numarasına gönderildi. Kodu sorun.',
-        };
-      } catch (e) {
-        _otpToken = null;
-        _otpPhone = null;
-        return {'hata': 'Kod gönderilemedi: ${e.toString().replaceAll('Exception: ', '')}'};
-      }
-    }
-
-    // ── Doğum tarihi modu: müşteriyi sorgula ─────────────────────────────────
-    try {
-      final qSnap = await _firestore
-          .collection('kurumlar')
-          .doc(orgProfile.id)
-          .collection('danisanlar')
-          .where('telefon', isEqualTo: normalTelefon)
-          .limit(1)
-          .get();
-
-      if (qSnap.docs.isNotEmpty) {
-        final d = qSnap.docs.first.data();
-        final dogumStr = (d['dogumtarihi'] as String?) ?? '';
-        if (dogumStr.isNotEmpty) {
-          // Doğum tarihi kayıtlı — doğrulama gerekli
-          _otpToken = 'birthdate_required';
-          try {
-            _customerBirthDate = DateTime.parse(dogumStr);
-          } catch (_) {
-            _customerBirthDate = null;
-          }
-          return {
-            'basarili': true,
-            'mod': 'dogum_tarihi',
-            'dogrulama_gerekli': true,
-            'mesaj': 'Kayıtlı müşteri bulundu. Doğum tarihini GG.AA.YYYY formatında isteyin.',
-          };
-        } else {
-          // Kayıtlı ama doğum tarihi yok — doğrudan geç
-          _otpToken = 'birthdate_skip';
-          _verifiedPhone = normalTelefon;
-          final ad = (d['adi'] ?? '').toString().trim();
-          final soyad = (d['soyadi'] ?? '').toString().trim();
-          _verifiedName = '$ad $soyad'.trim();
-          return {
-            'basarili': true,
-            'mod': 'dogum_tarihi',
-            'dogrulama_gerekli': false,
-            'musteri_kayitli': true,
-            'ad_soyad': _verifiedName,
-            'mesaj': 'Kayıtlı müşteri: $_verifiedName. Doğrulama atlandı.',
-          };
-        }
-      } else {
-        // Yeni müşteri — doğrulama gerekmez
-        _otpToken = 'birthdate_skip';
-        _verifiedPhone = normalTelefon;
-        _verifiedName = null;
-        return {
-          'basarili': true,
-          'mod': 'dogum_tarihi',
-          'dogrulama_gerekli': false,
-          'musteri_kayitli': false,
-          'mesaj': 'Yeni müşteri. Adını sorun.',
-        };
-      }
-    } catch (e) {
-      return {'hata': 'Müşteri sorgulanamadı: ${e.toString()}'};
-    }
+    _verifiedPhone = null; _aiCustomer = null;
+    _otpPhone = _telefonNormalize((args['telefon'] ?? '').toString());
+    _otpToken = await _phoneService.requestCode(_otpPhone!);
+    return {'basarili': true, 'mesaj': 'SMS kodu gönderildi. Kodu girin.'};
   }
-
-  // ── Araç: Doğrulama Kontrol ─────────────────────────────────────────────────
 
   Future<dynamic> _dogrulamaKontrol(Map<String, dynamic> args) async {
-    final deger = ((args['deger'] as String?) ?? '').trim();
-    if (deger.isEmpty) return {'hata': 'Değer gerekli.'};
-
-    if (_otpToken == null || _otpPhone == null) {
-      return {'hata': 'Önce dogrulama_gonder çağrılmalıdır.'};
+    if (_otpToken == null) return {'hata': 'Önce SMS kodu isteyin.'};
+    if (!await _phoneService.verifyCode(verificationToken: _otpToken!, smsCode: (args['deger'] ?? '').toString())) {
+      return {'hata': 'Kod hatalı veya süresi dolmuş.'};
     }
-
-    // ── OTP modu ─────────────────────────────────────────────────────────────
-    if (bookingSettings.authMode == 'otp') {
-      final service = SmsOtpPhoneVerificationService(
-        orgId: orgProfile.id,
-        orgName: orgProfile.name,
-      );
-      final ok = await service.verifyCode(
-        verificationToken: _otpToken!,
-        smsCode: deger,
-      );
-      if (!ok) return {'hata': 'Kod hatalı. Lütfen tekrar deneyin.'};
-      return await _musteriyiDogrula();
-    }
-
-    // ── Doğum tarihi modu ────────────────────────────────────────────────────
-    if (_otpToken == 'birthdate_skip') {
-      // Doğrulama atlanmış (yeni müşteri veya doğum tarihi yok)
-      return await _musteriyiDogrula();
-    }
-
-    // Doğum tarihini parse et (GG.AA.YYYY)
-    DateTime? girilenTarih;
-    try {
-      final parts = deger.split('.');
-      if (parts.length == 3) {
-        girilenTarih = DateTime(
-          int.parse(parts[2]),
-          int.parse(parts[1]),
-          int.parse(parts[0]),
-        );
-      }
-    } catch (_) {}
-
-    if (girilenTarih == null) {
-      return {'hata': 'Geçersiz tarih formatı. GG.AA.YYYY şeklinde girin.'};
-    }
-
-    if (_customerBirthDate == null ||
-        girilenTarih.year != _customerBirthDate!.year ||
-        girilenTarih.month != _customerBirthDate!.month ||
-        girilenTarih.day != _customerBirthDate!.day) {
-      return {'hata': 'Doğum tarihi eşleşmiyor. Lütfen tekrar deneyin.'};
-    }
-
-    return await _musteriyiDogrula();
+    bookingApiService.setCustomerSession(token: _phoneService.sessionToken!, baseUrl: _phoneService.baseUrl);
+    return _musteriyiDogrula();
   }
 
-  /// Doğrulama başarılı — müşteriyi Firestore'da ara ve sonucu döndür.
   Future<Map<String, dynamic>> _musteriyiDogrula() async {
-    _verifiedPhone = _otpPhone;
-    try {
-      final qSnap = await _firestore
-          .collection('kurumlar')
-          .doc(orgProfile.id)
-          .collection('danisanlar')
-          .where('telefon', isEqualTo: _otpPhone!)
-          .limit(1)
-          .get();
-
-      if (qSnap.docs.isNotEmpty) {
-        final d = qSnap.docs.first.data();
-        final ad = (d['adi'] ?? '').toString().trim();
-        final soyad = (d['soyadi'] ?? '').toString().trim();
-        _verifiedName = '$ad $soyad'.trim();
-        return {
-          'basarili': true,
-          'musteri_kayitli': true,
-          'ad_soyad': _verifiedName,
-          'telefon': _verifiedPhone,
-          'mesaj': 'Doğrulama başarılı. Kayıtlı müşteri: $_verifiedName',
-        };
-      } else {
-        _verifiedName = null;
-        return {
-          'basarili': true,
-          'musteri_kayitli': false,
-          'telefon': _verifiedPhone,
-          'mesaj': 'Doğrulama başarılı. Kayıtlı müşteri bulunamadı, adını sor.',
-        };
-      }
-    } catch (_) {
-      return {
-        'basarili': true,
-        'musteri_kayitli': false,
-        'telefon': _verifiedPhone,
-      };
-    }
+    _aiCustomer = await _phoneService.fetchVerifiedCustomer();
+    _verifiedPhone = _otpPhone; _verifiedName = _aiCustomer?.fullName;
+    return {'basarili': true, 'musteri_kayitli': _aiCustomer != null, 'ad_soyad': _verifiedName,
+      'mesaj': _aiCustomer == null ? 'Ad soyad ve doğum tarihini alarak kaydı tamamlayın.' : 'Telefon doğrulandı.'};
   }
-
-  // ── Araç: Danışan Paketleri ─────────────────────────────────────────────────
 
   Future<dynamic> _danisanPaketleriGetir() async {
-    if (_verifiedPhone == null) {
-      return {'hata': 'Önce müşteri doğrulanmalıdır.'};
-    }
-
-    // Doğrulanmış telefona göre danışan ID'sini bul
-    String? danisanId;
-    try {
-      final qSnap = await _firestore
-          .collection('kurumlar')
-          .doc(orgProfile.id)
-          .collection('danisanlar')
-          .where('telefon', isEqualTo: _verifiedPhone!)
-          .limit(1)
-          .get();
-      if (qSnap.docs.isEmpty) {
-        return {'mesaj': 'Kayıtlı müşteri bulunamadı, aktif paket yok.'};
-      }
-      danisanId = qSnap.docs.first.id;
-    } catch (e) {
-      return {'hata': 'Müşteri sorgulanamadı: $e'};
-    }
-
-    // Paketleri getir
-    try {
-      final paketSnap = await _firestore
-          .collection('kurumlar')
-          .doc(orgProfile.id)
-          .collection('danisanlar')
-          .doc(danisanId)
-          .collection('paketler')
-          .get();
-
-      if (paketSnap.docs.isEmpty) {
-        return {'mesaj': 'Aktif paket bulunmuyor.'};
-      }
-
-      final now = DateTime.now();
-      final paketler = <Map<String, dynamic>>[];
-
-      for (final doc in paketSnap.docs) {
-        final d = doc.data();
-        final durum = (d['durum'] ?? '').toString();
-        final suresiz = d['suresiz'] == true;
-        final bitisTarihi = d['bitisTarihi'];
-        DateTime? bitis;
-        if (bitisTarihi != null) {
-          try {
-            bitis = (bitisTarihi as dynamic).toDate() as DateTime;
-          } catch (_) {}
-        }
-
-        // Süresi dolmuş paketleri atla
-        if (!suresiz && bitis != null && bitis.isBefore(now)) continue;
-        if (durum == 'iptal' || durum == 'tamamlandi') continue;
-
-        final islemler = d['islemler'];
-        int toplamSeans = 0;
-        int kullanilanSeans = 0;
-        final islemListesi = <String>[];
-
-        if (islemler is List) {
-          for (final i in islemler) {
-            if (i is Map) {
-              final sinirsiz = i['sinirsiz'] == true;
-              final toplam = (i['seansSayisi'] as num?)?.toInt() ?? 0;
-              final yapilan = (i['yapilanSeans'] as num?)?.toInt() ?? 0;
-              final kalan = (i['kalanSeans'] as num?)?.toInt() ?? (toplam - yapilan);
-              final ad = (i['islemAdi'] ?? '').toString();
-              if (!sinirsiz) {
-                toplamSeans += toplam;
-                kullanilanSeans += yapilan;
-                islemListesi.add('$ad: $kalan seans kaldı (toplam $toplam)');
-              } else {
-                islemListesi.add('$ad: sınırsız');
-              }
-            }
-          }
-        }
-
-        paketler.add({
-          'paket_adi': (d['paketAdi'] ?? '').toString(),
-          'durum': durum.isEmpty ? 'aktif' : durum,
-          'bitis_tarihi': bitis != null
-              ? '${bitis.day}.${bitis.month}.${bitis.year}'
-              : 'süresi yok',
-          'kalan_seans': toplamSeans > 0 ? toplamSeans - kullanilanSeans : null,
-          'islemler': islemListesi,
-        });
-      }
-
-      if (paketler.isEmpty) {
-        return {'mesaj': 'Aktif paket bulunmuyor.'};
-      }
-
-      return {'paketler': paketler, 'toplam': paketler.length};
-    } catch (e) {
-      return {'hata': 'Paketler getirilemedi: $e'};
-    }
+    if (_aiCustomer == null) return {'hata': 'Önce telefonunuzu doğrulayın.'};
+    final packages = await bookingApiService.fetchCustomerPackages(orgId: orgProfile.id, customerId: _aiCustomer!.id);
+    return {'paketler': packages.map((p) => {'ad': p.paketAdi, 'id': p.id,
+      'islemler': p.islemler.map((op) => {'id': op.operationId, 'kalan': op.kalanSeans, 'sinirsiz': op.sinirsiz}).toList()}).toList()};
   }
-
-  // ── Araç: Rezervasyon Oluştur ──────────────────────────────────────────────
 
   Future<dynamic> _rezervasyonOlustur(Map<String, dynamic> args) async {
-    var adSoyad = ((args['ad_soyad'] as String?) ?? '').trim();
-    var telefon = ((args['telefon'] as String?) ?? '').trim();
-    final tarihStr = (args['tarih'] as String?) ?? '';
-    final saatStr = (args['saat'] as String?) ?? '';
-    final hizmetAdi = (args['hizmet_adi'] as String?) ?? '';
-
-    // Doğrulanmış bilgileri öncelikli kullan
-    if (_verifiedPhone != null && _verifiedPhone!.isNotEmpty) {
-      telefon = _verifiedPhone!;
-    }
-    if (_verifiedName != null && _verifiedName!.isNotEmpty && adSoyad.isEmpty) {
-      adSoyad = _verifiedName!;
-    }
-
-    if (adSoyad.isEmpty || telefon.isEmpty || tarihStr.isEmpty || saatStr.isEmpty) {
-      return {'hata': 'Eksik bilgi: ad soyad, telefon, tarih ve saat zorunlu.'};
-    }
-
-    final tarih = DateTime.tryParse(tarihStr);
-    if (tarih == null) return {'hata': 'Geçersiz tarih formatı.'};
-
-    final saatParts = saatStr.split(':');
-    if (saatParts.length != 2) {
-      return {'hata': 'Geçersiz saat formatı. HH:MM kullanın.'};
-    }
-    final saat = int.tryParse(saatParts[0]);
-    final dakika = int.tryParse(saatParts[1]);
-    if (saat == null || dakika == null) return {'hata': 'Geçersiz saat değeri.'};
-
-    final startTime =
-        DateTime(tarih.year, tarih.month, tarih.day, saat, dakika);
-
-    // Hizmet bul
-    final service = _hizmetBul(hizmetAdi) ??
-        (services.isNotEmpty ? services.first : null);
-    if (service == null) return {'hata': 'Hizmet bulunamadı.'};
-
-    final endTime = startTime.add(Duration(minutes: service.durationMinutes));
-    final normalTelefon = _telefonNormalize(telefon);
-
-    // Müşteri bul veya oluştur
-    String customerId;
-    try {
-      final qSnap = await _firestore
-          .collection('kurumlar')
-          .doc(orgProfile.id)
-          .collection('danisanlar')
-          .where('telefon', isEqualTo: normalTelefon)
-          .limit(1)
-          .get();
-
-      if (qSnap.docs.isNotEmpty) {
-        customerId = qSnap.docs.first.id;
-      } else {
-        // Yeni müşteri kaydı oluştur
-        final parcalar =
-            adSoyad.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
-        final adi = parcalar.isNotEmpty ? parcalar.first : adSoyad;
-        final soyadi =
-            parcalar.length > 1 ? parcalar.sublist(1).join(' ') : '';
-
-        final yeniDoc = await _firestore
-            .collection('kurumlar')
-            .doc(orgProfile.id)
-            .collection('danisanlar')
-            .add({
-          'adi': adi,
-          'soyadi': soyadi,
-          'telefon': normalTelefon,
-          'createdAt': FieldValue.serverTimestamp(),
-          'kaynak': 'ai_asistan',
-        });
-        customerId = yeniDoc.id;
-      }
-    } catch (_) {
-      customerId = 'ai_${DateTime.now().millisecondsSinceEpoch}';
-    }
-
-    // Hizmetin mekanını al (tablo görünümünde lokasyon zorunlu)
-    String? mekanId;
-    try {
-      if (service.mekanIds.isNotEmpty) {
-        // Hizmetin kendi mekanu varsa ilkini kullan
-        mekanId = service.mekanIds.first;
-      } else {
-        // Hizmete özel mekan yoksa kurumun ilk mekanını al
-        final mekanSnap = await _firestore
-            .collection('kurumlar')
-            .doc(orgProfile.id)
-            .collection('mekanlar')
-            .limit(1)
-            .get();
-        if (mekanSnap.docs.isNotEmpty) {
-          mekanId = mekanSnap.docs.first.id;
-        }
-      }
-    } catch (_) {}
-
-    // Rezervasyonu oluştur
-    try {
-      final draft = BookingDraft(
-        orgId: orgProfile.id,
-        customerId: customerId,
-        customerName: adSoyad,
-        customerPhone: normalTelefon,
-        serviceId: service.id,
-        serviceName: service.name,
-        bookingDate: startTime,
-        startTime: startTime,
-        endTime: endTime,
-        mekanId: mekanId,
-        source: 'ai_asistan',
-        notes: 'AI Asistan üzerinden oluşturuldu.',
-      );
-
-      final bookingId = await bookingApiService.createBooking(draft);
-
-      // Rezervasyon oluşturuldu — o günün cache'ini temizle ki tekrar sorgulansın
-      bookingApiService.invalidateCacheForDate(orgProfile.id, startTime);
-
-      return {
-        'basarili': true,
-        'rezervasyon_id': bookingId,
-        'ozet': {
-          'ad_soyad': adSoyad,
-          'telefon': telefon,
-          'tarih': '${tarih.day}.${tarih.month}.${tarih.year}',
-          'saat': saatStr,
-          'hizmet': service.name,
-          'sure': '${service.durationMinutes} dakika',
-        },
-        'bilgi': 'SMS otomatik olarak gönderilecek.',
-      };
-    } catch (e) {
-      return {
-        'hata': 'Rezervasyon oluşturulamadı: '
-            '${e.toString().replaceAll('Exception: ', '')}'
-      };
-    }
+    if (_verifiedPhone == null) return {'hata': 'Önce SMS ile doğrulama yapın.'};
+    // Creation is deliberately performed by the explicit confirmation screen.
+    return {'hata': 'Randevuyu kaydetmek için takvimden hizmet ve saati seçip onay ekranındaki Randevuyu Oluştur düğmesine basın.',
+      'onerilen_hizmet': args['hizmet_adi'], 'onerilen_tarih': args['tarih'], 'onerilen_saat': args['saat']};
   }
-
-  // ── Araç: Rezervasyon Sorgula ──────────────────────────────────────────────
 
   Future<dynamic> _rezervasyonSorgula(Map<String, dynamic> args) async {
-    final telefon = ((args['telefon'] as String?) ?? '').trim();
-    if (telefon.isEmpty) return {'hata': 'Telefon numarası gerekli.'};
-
-    try {
-      final normalTelefon = _telefonNormalize(telefon);
-      final snap = await _firestore
-          .collection('kurumlar')
-          .doc(orgProfile.id)
-          .collection('rezervasyonlar')
-          .where('customerPhone',
-              whereIn: [normalTelefon, '0$normalTelefon'])
-          .orderBy('date', descending: true)
-          .limit(5)
-          .get();
-
-      if (snap.docs.isEmpty) {
-        return {
-          'rezervasyonlar': <dynamic>[],
-          'mesaj': 'Bu numaraya ait rezervasyon bulunamadı.',
-        };
-      }
-
-      final liste = snap.docs.map((doc) {
-        final d = doc.data();
-        DateTime? dt;
-        try {
-          dt = (d['date'] as dynamic).toDate() as DateTime;
-        } catch (_) {}
-        final tarihStr = dt != null
-            ? '${dt.day}.${dt.month}.${dt.year} '
-                '${dt.hour.toString().padLeft(2, '0')}:'
-                '${dt.minute.toString().padLeft(2, '0')}'
-            : '—';
-        return {
-          'id': doc.id,
-          'tarih': tarihStr,
-          'hizmet': d['operationName'] ?? '',
-          'durum': d['status'] ?? '',
-          'musteri': d['customerName'] ?? '',
-        };
-      }).toList();
-
-      return {'rezervasyonlar': liste};
-    } catch (e) {
-      return {'hata': 'Rezervasyonlar sorgulanırken hata: $e'};
-    }
+    if (_aiCustomer == null) return {'hata': 'Önce telefonunuzu doğrulayın.'};
+    final reservations = await bookingApiService.fetchPastReservations(orgId: orgProfile.id, customerId: _aiCustomer!.id);
+    return {'rezervasyonlar': reservations.map((r) => {'id': r['id'], 'hizmet': r['operationName'], 'durum': r['status'],
+      'tarih': (r['date'] as Timestamp?)?.toDate().toIso8601String()}).toList()};
   }
 
-  // ── Araç: Rezervasyon İptal ────────────────────────────────────────────────
-
   Future<dynamic> _rezervasyonIptal(Map<String, dynamic> args) async {
-    final rid = ((args['rezervasyon_id'] as String?) ?? '').trim();
-    if (rid.isEmpty) return {'hata': 'Rezervasyon ID gerekli.'};
-
-    try {
-      await _firestore
-          .collection('kurumlar')
-          .doc(orgProfile.id)
-          .collection('rezervasyonlar')
-          .doc(rid)
-          .update({'status': 'iptal'});
-
-      return {'basarili': true, 'mesaj': 'Rezervasyon iptal edildi.'};
-    } catch (e) {
-      return {'hata': 'İptal sırasında hata: $e'};
-    }
+    return {'mesaj': 'İptal için Randevularım listesindeki İptal düğmesini kullanın. İşlem açık onayınızla tamamlanır.'};
   }
 
   // ── Yardımcı Metodlar ──────────────────────────────────────────────────────

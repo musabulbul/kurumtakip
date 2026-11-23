@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const enabled = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const project = 'demo-kurum';
+const base = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases/(default)/documents`;
+function token(uid, staffDocId) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ aud: project, iss: `https://securetoken.google.com/${project}`,
+    sub: uid, user_id: uid, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600,
+    firebase: { sign_in_provider: 'custom' }, staffDocId })}.`;
+}
+const fields = (data) => Object.fromEntries(Object.entries(data).map(([key, value]) => [key,
+  typeof value === 'boolean' ? { booleanValue: value } : Array.isArray(value) ? { arrayValue: { values: value.map((item) => ({ stringValue: item })) } } : { stringValue: value }]));
+const write = (path, data, auth = 'owner') => fetch(`${base}/${path}`, {
+  method: 'PATCH', headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: `Bearer ${auth}` } : {}) }, body: JSON.stringify({ fields: fields(data) }),
+});
+const read = (path, auth) => fetch(`${base}/${path}`, { headers: auth ? { Authorization: `Bearer ${auth}` } : {} });
+
+test('private data is isolated by institution and user cannot elevate privileges', { skip: !enabled }, async () => {
+  await write('kullanicilar/a', { uid: 'uid-a', kurumkodu: 'org-a', rol: 'PERSONEL', durum: 'aktif', yetkiler: [] });
+  await write('kullanicilar/b', { uid: 'uid-b', kurumkodu: 'org-b', rol: 'YÖNETİCİ', durum: 'aktif', yetkiler: [] });
+  await write('kurumlar/org-a/danisanlar/c', { adi: 'Private A', kurumId: 'org-a' });
+  await write('kurumlar/org-b/danisanlar/c', { adi: 'Private B', kurumId: 'org-b' });
+  const a = token('uid-a', 'a');
+  assert.equal((await read('kurumlar/org-a/danisanlar/c')).status, 403);
+  assert.equal((await read('kurumlar/org-a/danisanlar/c', a)).status, 200);
+  assert.equal((await read('kurumlar/org-b/danisanlar/c', a)).status, 403);
+  assert.equal((await write('kullanicilar/a', { uid: 'uid-a', kurumkodu: 'org-a', rol: 'YÖNETİCİ', durum: 'aktif' }, a)).status, 403);
+  assert.equal((await read('kurumlar/org-a/danisanlar/c', token('uid-a', 'b'))).status, 403);
+  await write('kullanicilar/a', { uid: 'uid-a', kurumkodu: 'org-a', rol: 'PERSONEL', durum: 'pasif' });
+  assert.equal((await read('kurumlar/org-a/danisanlar/c', a)).status, 403);
+  await write('serverSecrets/ai', { geminiApiKey: 'test-only' });
+  assert.equal((await read('serverSecrets/ai', token('uid-b', 'b'))).status, 403);
+  assert.equal((await write('kurumlar/org-a/rezervasyonlar/x', { customerId: 'fake' }, '')).status, 403);
+});

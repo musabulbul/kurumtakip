@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/export_utils.dart';
+import 'package:kurum_takip/utils/permission_utils.dart';
 
 class OdemelerRaporuPage extends StatefulWidget {
   const OdemelerRaporuPage({super.key});
@@ -43,7 +44,7 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
         body: Center(child: Text('Kurum bilgisi bulunamadı.')),
       );
     }
-    final isAdmin = (_user.data['rol'] ?? '').toString() == 'YÖNETİCİ';
+    final isAdmin = isManagerUser(_user.data);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Gelir Raporu'),
@@ -63,7 +64,7 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collectionGroup('odemeler').snapshots(),
+        stream: FirebaseFirestore.instance.collectionGroup('odemeler').where('kurumId', isEqualTo: institutionId).where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(_startDate)).where('createdAt', isLessThan: Timestamp.fromDate(_endDate.add(const Duration(days: 1)))).snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(child: Text('Gelirler yüklenemedi.'));

@@ -48,8 +48,10 @@ class PirimService {
     final startDate = DateTime(yil, ay);
     final endDate = DateTime(yil, ay + 1);
 
+    final person = await _db.collection('kullanicilar').doc(userId).get();
+    final orgId = person.data()?['kurumkodu'] ?? '';
     final snap = await _db
-        .collectionGroup('islemler')
+        .collectionGroup('islemler').where('kurumId', isEqualTo: orgId)
         .where('performedById', isEqualTo: userId)
         .where('completedAt',
             isGreaterThanOrEqualTo: Timestamp.fromDate(startDate))

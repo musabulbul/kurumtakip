@@ -25,7 +25,7 @@ SmsConfig? buildSmsConfig(dynamic institutionData) {
   final baslik = normalized['smsApiBaslik']?.toString().trim() ?? '';
   var tur = normalized['smsApiTur']?.toString().trim() ?? 'normal';
 
-  if (username.isEmpty || password.isEmpty || baslik.isEmpty) {
+  if (username.isEmpty || baslik.isEmpty) {
     return null;
   }
 

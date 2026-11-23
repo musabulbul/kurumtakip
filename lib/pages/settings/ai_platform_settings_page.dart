@@ -1,3 +1,4 @@
+import '../../services/platform_secret_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
@@ -22,6 +23,10 @@ class _AiPlatformSettingsPageState extends State<AiPlatformSettingsPage> {
 
   // Global sistem promptu için controller
   final _globalPromptCtrl = TextEditingController();
+  final _geminiApiKeyCtrl = TextEditingController();
+  final _geminiTextModelCtrl = TextEditingController();
+  final _geminiTtsModelCtrl = TextEditingController();
+  bool _showApiKey = false;
 
   // Örnek talimatları göster/gizle
   bool _showExamples = false;
@@ -35,6 +40,9 @@ class _AiPlatformSettingsPageState extends State<AiPlatformSettingsPage> {
   @override
   void dispose() {
     _globalPromptCtrl.dispose();
+    _geminiApiKeyCtrl.dispose();
+    _geminiTextModelCtrl.dispose();
+    _geminiTtsModelCtrl.dispose();
     super.dispose();
   }
 
@@ -50,6 +58,11 @@ class _AiPlatformSettingsPageState extends State<AiPlatformSettingsPage> {
         final data = doc.data() ?? <String, dynamic>{};
         _globalPromptCtrl.text =
             (data['globalSystemPrompt'] as String?) ?? '';
+        _geminiApiKeyCtrl.clear();
+        _geminiTextModelCtrl.text =
+            (data['geminiTextModel'] ?? '').toString().trim();
+        _geminiTtsModelCtrl.text =
+            (data['geminiTtsModel'] ?? '').toString().trim();
       }
     } catch (e) {
       _errorMessage = 'Ayarlar yüklenemedi: $e';
@@ -63,9 +76,12 @@ class _AiPlatformSettingsPageState extends State<AiPlatformSettingsPage> {
     if (_isSaving) return;
     setState(() => _isSaving = true);
     try {
+      if (_geminiApiKeyCtrl.text.trim().isNotEmpty) await PlatformSecretService.save({'type': 'ai', 'key': _geminiApiKeyCtrl.text.trim()});
       await FirebaseFirestore.instance.doc(_docPath).set(
         {
           'globalSystemPrompt': _globalPromptCtrl.text.trim(),
+          'geminiTextModel': _geminiTextModelCtrl.text.trim(),
+          'geminiTtsModel': _geminiTtsModelCtrl.text.trim(),
           'updatedAt': FieldValue.serverTimestamp(),
         },
         SetOptions(merge: true),
@@ -142,6 +158,95 @@ class _AiPlatformSettingsPageState extends State<AiPlatformSettingsPage> {
                                   alignLabelWithHint: true,
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _Section(
+                          title: 'Gemini Model Ayarları',
+                          icon: Icons.tune_rounded,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Yoğunluk/erişim sorunu olduğunda model adını '
+                                'buradan değiştirip hızlıca fallback alabilirsin.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _geminiTextModelCtrl,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                decoration: InputDecoration(
+                                  labelText: 'geminiTextModel',
+                                  hintText: 'gemini-3.1-flash-lite-preview',
+                                  helperText:
+                                      'Not: "flash-lite" yazın, "flash-light" değil.',
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _geminiTtsModelCtrl,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                decoration: InputDecoration(
+                                  labelText: 'geminiTtsModel',
+                                  hintText: 'gemini-2.5-pro-preview-tts',
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _Section(
+                          title: 'Gemini API Anahtarı',
+                          icon: Icons.key_rounded,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'AI asistan bu değeri Firestore '
+                                '(yalnız sunucuda saklanır) '
+                                'üzerinden okuyabilir.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _geminiApiKeyCtrl,
+                                obscureText: !_showApiKey,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                decoration: InputDecoration(
+                                  labelText: 'geminiApiKey',
+                                  hintText: 'AIza...',
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  suffixIcon: IconButton(
+                                    onPressed: () {
+                                      setState(() {
+                                        _showApiKey = !_showApiKey;
+                                      });
+                                    },
+                                    icon: Icon(_showApiKey
+                                        ? Icons.visibility_off_rounded
+                                        : Icons.visibility_rounded),
                                   ),
                                 ),
                               ),

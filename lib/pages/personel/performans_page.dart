@@ -60,8 +60,10 @@ class _PerformansPageState extends State<PerformansPage> {
       final start = DateTime(_yil, _ay);
       final end = DateTime(_yil, _ay + 1);
 
+      final person = await FirebaseFirestore.instance.collection('kullanicilar').doc(widget.userId).get();
+      final orgId = person.data()?['kurumkodu'] ?? '';
       final snap = await FirebaseFirestore.instance
-          .collectionGroup('islemler')
+          .collectionGroup('islemler').where('kurumId', isEqualTo: orgId)
           .where('performedById', isEqualTo: widget.userId)
           .where('completedAt',
               isGreaterThanOrEqualTo: Timestamp.fromDate(start))

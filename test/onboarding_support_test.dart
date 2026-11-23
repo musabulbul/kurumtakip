@@ -8,7 +8,7 @@ import 'package:kurum_takip/pages/onboarding/org_setup_wizard.dart';
 import 'package:kurum_takip/services/onboarding_service.dart';
 import 'package:kurum_takip/services/support_gateway_service.dart';
 import 'package:kurum_takip/support/support_guide.dart';
-import 'package:kurum_takip/widgets/support_launcher.dart';
+import 'package:kurum_takip/widgets/support_chat.dart';
 
 class WizardFixture extends OnboardingService {
   WizardFixture() : super(token: () async => 'fixture');
@@ -177,33 +177,30 @@ void main() {
     },
   );
 
-  testWidgets('global support button remains available on pushed pages', (
+  testWidgets('support button opens a chat that answers from the guide', (
     tester,
   ) async {
-    var opened = 0;
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
-        builder: (c, child) =>
-            SupportLauncher(child: child!, onOpen: () => opened++),
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const Scaffold(body: Text('İkinci ekran')),
-                ),
-              ),
-              child: const Text('İlerle'),
-            ),
-          ),
+        home: Scaffold(
+          appBar: AppBar(actions: const [SupportChatButton()]),
         ),
       ),
     );
-    await tester.tap(find.text('İlerle'));
+    await tester.tap(find.byTooltip('Destek asistanı'));
     await tester.pumpAndSettle();
-    expect(find.text('İkinci ekran'), findsOneWidget);
-    await tester.tap(find.byTooltip('Destek ve kurulum'));
-    await tester.pump();
-    expect(opened, 1);
+    expect(find.textContaining('Mebs destek asistanıyım'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'online randevu görünmüyor');
+    await tester.tap(find.byTooltip('Gönder'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Online randevu görünmüyor'), findsWidgets);
+    expect(find.text('Kullanım rehberi'), findsWidgets);
+    // Settings shortcuts are offered only to managers.
+    expect(find.text('İlgili ekranı aç'), findsNothing);
+    await tester.tap(find.byTooltip('Kapat'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Mebs destek asistanıyım'), findsNothing);
   });
 }

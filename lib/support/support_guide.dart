@@ -90,8 +90,16 @@ const supportArticles = <SupportArticle>[
   SupportArticle(
     'notifications',
     'Müşteriye WhatsApp bildirimi',
-    'Randevu kartındaki WhatsApp düğmesi hazır mesaj şablonunu WhatsApp uygulamasında açar; mesajı siz gönderirsiniz. Mesaj şablonları Ayarlar → Yönetici Ayarları → Mesaj Ayarları ekranındadır. Otomatik WhatsApp bildirimi Mebs AI eklentisi ve kurumun kendi WhatsApp Business numarasının bağlanmasıyla çalışır.',
+    'Randevu kartındaki WhatsApp düğmesi ve randevu kaydederken seçilen "Rezervasyon bilgisini WhatsApp ile gönder" seçeneği, hazır mesajı WhatsApp\'ta açar; mesajı siz gönderirsiniz. Mesaj metinleri Ayarlar → Yönetici Ayarları → WhatsApp Şablonları ekranındadır. Otomatik hatırlatma ve doğum günü mesajları Mebs AI eklentisi ve kurumunuzun bağlı WhatsApp numarasıyla çalışır.',
     ['whatsapp', 'mesaj', 'hatırlatma', 'bildirim', 'şablon', 'sms'],
+    action: 'templates',
+  ),
+  SupportArticle(
+    'channels',
+    'WhatsApp ve Instagram bağlama',
+    'Ayarlar → Yönetici Ayarları → WhatsApp ve Instagram ekranından kurumunuzun WhatsApp Business numarası ve Instagram hesabı için bağlantı talebi gönderilir. Bu bağlantı Mebs AI eklentisi kapsamındadır; Meta hesap doğrulamasıyla birlikte kurulumu destek ekibi tamamlar ve durum "Bağlı" olur.',
+    ['instagram', 'bağla', 'bağlantı', 'whatsapp business', 'kanal', 'numara'],
+    action: 'channels',
   ),
 ];
 

@@ -9,6 +9,7 @@ import 'odemeler_raporu_page.dart';
 import 'giderler_raporu_page.dart';
 import 'danisan_hesaplari_page.dart';
 import '../stok/stok_page.dart';
+import 'package:kurum_takip/widgets/support_chat.dart';
 
 class RaporlarPage extends StatelessWidget {
   const RaporlarPage({super.key});
@@ -18,7 +19,7 @@ class RaporlarPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Raporlar'),
-        actions: const [HomeIconButton()],
+        actions: const [SupportChatButton(), HomeIconButton()],
       ),
       body: SafeArea(
         child: LayoutBuilder(

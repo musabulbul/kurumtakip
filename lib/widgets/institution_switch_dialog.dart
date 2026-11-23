@@ -84,8 +84,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
         final kisaAd = (data['kisaad'] ?? '').toString();
         return {
           'id': doc.id,
-          'displayName':
-              kisaAd.isNotEmpty ? '$kurumAdi ($kisaAd)' : kurumAdi,
+          'displayName': kisaAd.isNotEmpty ? '$kurumAdi ($kisaAd)' : kurumAdi,
           'kurumAdi': kurumAdi,
         };
       }).toList();
@@ -157,8 +156,9 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
     });
 
     try {
-      await widget.institutionController
-          .switchInstitution(_selectedInstitutionId!);
+      await widget.institutionController.switchInstitution(
+        _selectedInstitutionId!,
+      );
       widget.userController.impersonate(
         role: _selectedRole!,
         institutionId: _selectedInstitutionId!,
@@ -185,10 +185,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
   void _resetToOriginal() {
     widget.userController.clearImpersonation();
     widget.institutionController.clearImpersonation();
-    Navigator.pop(
-      context,
-      InstitutionSwitchResult(reset: true),
-    );
+    Navigator.pop(context, InstitutionSwitchResult(reset: true));
   }
 
   @override
@@ -200,8 +197,8 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
         child: _loadingInstitutions
             ? const Center(child: CircularProgressIndicator())
             : _institutions.isEmpty
-                ? const Center(child: Text('Kayıtlı kurum bulunamadı.'))
-                : SingleChildScrollView(
+            ? const Center(child: Text('Kayıtlı kurum bulunamadı.'))
+            : SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -270,10 +267,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
                           ),
                     const SizedBox(height: 12),
                     if (_error != null)
-                      Text(
-                        _error!,
-                        style: const TextStyle(color: Colors.red),
-                      ),
+                      Text(_error!, style: const TextStyle(color: Colors.red)),
                   ],
                 ),
               ),

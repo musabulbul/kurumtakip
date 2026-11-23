@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../controllers/institution_controller.dart';
 import '../controllers/user_controller.dart';
-import '../services/sms_service.dart';
 import '../utils/export_utils.dart';
 import '../utils/phone_utils.dart';
 import '../utils/student_utils.dart';
@@ -16,6 +15,7 @@ import '../utils/text_utils.dart';
 import '../widgets/home_icon_button.dart';
 import 'danisan_profil.dart';
 import 'package:kurum_takip/utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/support_chat.dart';
 
 class DetayliAra extends StatefulWidget {
   const DetayliAra({super.key});
@@ -32,7 +32,6 @@ class _DetayliAraState extends State<DetayliAra> {
   final List<Map<String, dynamic>> _allDanisanlar = [];
   final List<Map<String, dynamic>> _filteredDanisanlar = [];
   final Set<String> _studentsWithActivePackages = <String>{};
-  final Set<String> _selectedStudentIds = <String>{};
 
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _subscription;
   Worker? _institutionWorker;
@@ -55,9 +54,6 @@ class _DetayliAraState extends State<DetayliAra> {
   static const String _packageAll = 'Paket: Tümü';
   static const String _packageActive = 'Paket: Aktif var';
   static const String _packageInactive = 'Paket: Aktif yok';
-  static const String _smsTypeInfo = 'bilgi';
-  static const String _smsTypeCommercial = 'ticari';
-  static const int _smsTurkceLimit = 155;
 
   @override
   void initState() {
@@ -85,7 +81,6 @@ class _DetayliAraState extends State<DetayliAra> {
       _allDanisanlar.clear();
       _filteredDanisanlar.clear();
       _studentsWithActivePackages.clear();
-      _selectedStudentIds.clear();
       setState(() {});
       return;
     }
@@ -218,16 +213,6 @@ class _DetayliAraState extends State<DetayliAra> {
       return secondDate.compareTo(firstDate);
     });
 
-    final allById = <String, Map<String, dynamic>>{
-      for (final student in _allDanisanlar) resolveStudentId(student): student,
-    };
-    _selectedStudentIds.removeWhere((id) {
-      final student = allById[id];
-      if (student == null) {
-        return true;
-      }
-      return _resolvePhone(student).isEmpty;
-    });
     setState(() {});
   }
 
@@ -236,7 +221,7 @@ class _DetayliAraState extends State<DetayliAra> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Danışanlar'),
-        actions: const [HomeIconButton()],
+        actions: const [SupportChatButton(), HomeIconButton()],
       ),
       body: SingleChildScrollView(
         child: Column(
@@ -515,21 +500,6 @@ class _DetayliAraState extends State<DetayliAra> {
         Text('Toplam: ${_allDanisanlar.length}'),
         Text('Aktif paketli: $activeCount'),
         Text('Listelenen: ${_filteredDanisanlar.length}'),
-        OutlinedButton(
-          onPressed: _filteredDanisanlar.isEmpty
-              ? null
-              : _selectAllVisibleWithPhone,
-          child: const Text('Tümünü Seç'),
-        ),
-        OutlinedButton(
-          onPressed: _selectedStudentIds.isEmpty ? null : _clearSelections,
-          child: const Text('Temizle'),
-        ),
-        FilledButton.icon(
-          onPressed: _selectedStudentIds.isEmpty ? null : _openBulkSmsDialog,
-          icon: const Icon(Icons.sms_outlined),
-          label: Text('SMS Gönder (${_selectedStudentIds.length})'),
-        ),
         if (isAdmin) ...[
           OutlinedButton.icon(
             onPressed: _filteredDanisanlar.isEmpty
@@ -612,7 +582,6 @@ class _DetayliAraState extends State<DetayliAra> {
     final phone = _resolvePhone(danisan);
     final gender = (danisan['cinsiyet'] ?? '').toString();
     final id = resolveStudentId(danisan);
-    final isSelected = _selectedStudentIds.contains(id);
     final hasActivePackage = _studentsWithActivePackages.contains(id);
     final lastOperationDate = _readLastOperationDate(danisan);
     final registerDate = _readRegistrationDate(danisan);
@@ -667,256 +636,27 @@ class _DetayliAraState extends State<DetayliAra> {
           ],
         ),
         trailing: phone.isEmpty
-            ? Checkbox(value: false, onChanged: null)
+            ? null
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
+                    tooltip: 'Ara',
                     icon: const Icon(Icons.phone, color: Colors.green),
                     onPressed: () => _launchDialer(phone),
                   ),
-                  Checkbox(
-                    value: isSelected,
-                    onChanged: (_) => _toggleSelection(id),
+                  IconButton(
+                    tooltip: 'WhatsApp',
+                    icon: Image.asset('assets/icons/whatsapp.png', width: 22, height: 22),
+                    onPressed: () => launcher.launchUrl(
+                      Uri.parse('https://wa.me/${phone.replaceAll(RegExp(r'[^0-9]'), '')}'),
+                      mode: launcher.LaunchMode.externalApplication,
+                    ),
                   ),
                 ],
               ),
       ),
     );
-  }
-
-  void _toggleSelection(String studentId) {
-    setState(() {
-      if (_selectedStudentIds.contains(studentId)) {
-        _selectedStudentIds.remove(studentId);
-      } else {
-        _selectedStudentIds.add(studentId);
-      }
-    });
-  }
-
-  void _selectAllVisibleWithPhone() {
-    setState(() {
-      for (final student in _filteredDanisanlar) {
-        final phone = _resolvePhone(student);
-        if (phone.isEmpty) {
-          continue;
-        }
-        final id = resolveStudentId(student);
-        if (id.isNotEmpty) {
-          _selectedStudentIds.add(id);
-        }
-      }
-    });
-  }
-
-  void _clearSelections() {
-    setState(() {
-      _selectedStudentIds.clear();
-    });
-  }
-
-  Future<void> _openBulkSmsDialog() async {
-    final institutionId = (kurum.data['kurumkodu'] ?? '').toString().trim();
-    if (institutionId.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Kurum bilgisi bulunamadı.')),
-      );
-      return;
-    }
-
-    final selectedStudents = _allDanisanlar.where((student) {
-      final id = resolveStudentId(student);
-      return _selectedStudentIds.contains(id);
-    }).toList();
-    final phones = selectedStudents
-        .map(_resolvePhone)
-        .where((phone) => phone.trim().isNotEmpty)
-        .toSet()
-        .toList();
-    if (phones.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Seçilen kişilerde geçerli telefon numarası yok.'),
-        ),
-      );
-      return;
-    }
-
-    final messageController = TextEditingController();
-    var smsType = _smsTypeInfo;
-    var isSending = false;
-
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: !isSending,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            final charCount = messageController.text.characters.length;
-            final overLimit = charCount > _smsTurkceLimit;
-            return AlertDialog(
-              title: const Text('SMS Gönder'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      value: smsType,
-                      items: const [
-                        DropdownMenuItem(
-                          value: _smsTypeInfo,
-                          child: Text('bilgi'),
-                        ),
-                        DropdownMenuItem(
-                          value: _smsTypeCommercial,
-                          child: Text('ticari'),
-                        ),
-                      ],
-                      onChanged: isSending
-                          ? null
-                          : (value) {
-                              if (value == null) {
-                                return;
-                              }
-                              setDialogState(() {
-                                smsType = value;
-                              });
-                            },
-                      decoration: const InputDecoration(
-                        labelText: 'SMS Türü',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: messageController,
-                      minLines: 4,
-                      maxLines: 8,
-                      enabled: !isSending,
-                      onChanged: (_) => setDialogState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Mesaj',
-                        border: OutlineInputBorder(),
-                        alignLabelWithHint: true,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        '$charCount/$_smsTurkceLimit',
-                        style: TextStyle(
-                          color: overLimit ? Colors.red : Colors.black54,
-                          fontWeight: overLimit
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSending
-                      ? null
-                      : () => Navigator.of(dialogContext).pop(false),
-                  child: const Text('Vazgeç'),
-                ),
-                FilledButton(
-                  onPressed: isSending
-                      ? null
-                      : () async {
-                          final message = messageController.text.trim();
-                          if (message.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Mesaj boş olamaz.'),
-                              ),
-                            );
-                            return;
-                          }
-
-                          final confirmed = await _confirmBulkSmsSend(
-                            phones.length,
-                          );
-                          if (!confirmed) {
-                            return;
-                          }
-
-                          setDialogState(() {
-                            isSending = true;
-                          });
-                          final sendResult = await SmsService().sendSms(
-                            kurumId: institutionId,
-                            phones: phones,
-                            message: message,
-                            providerId: (kurum.data['smsProviderId'] ?? '')
-                                .toString()
-                                .trim(),
-                            messageContentType: smsType,
-                          );
-                          if (!mounted || !dialogContext.mounted) {
-                            return;
-                          }
-                          setDialogState(() {
-                            isSending = false;
-                          });
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(sendResult.message)),
-                          );
-                          if (sendResult.success) {
-                            Navigator.of(dialogContext).pop(true);
-                          }
-                        },
-                  child: isSending
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Gönder'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    messageController.dispose();
-
-    if (result == true && mounted) {
-      setState(() {
-        _selectedStudentIds.clear();
-      });
-    }
-  }
-
-  Future<bool> _confirmBulkSmsSend(int count) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Onay'),
-          content: Text('Mesaj $count kişiye gönderilecek, emin misiniz?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Hayır'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Evet'),
-            ),
-          ],
-        );
-      },
-    );
-    return confirmed == true;
   }
 
   String _resolvePhone(Map<String, dynamic> data) {

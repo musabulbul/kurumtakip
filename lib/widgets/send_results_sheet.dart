@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
-typedef SendResultsCallback = Future<void> Function(
-  BuildContext context, {
-  required bool parent1,
-  required bool parent2,
-  required bool student,
-});
+typedef SendResultsCallback =
+    Future<void> Function(
+      BuildContext context, {
+      required bool parent1,
+      required bool parent2,
+      required bool student,
+    });
 
 Future<bool?> showSendResultsSheet({
   required BuildContext context,
@@ -122,24 +123,27 @@ class _SendResultsSheetState extends State<_SendResultsSheet> {
               value: _parent1,
               onChanged: (value) => setState(() => _parent1 = value ?? false),
               title: const Text('1. Veli'),
-              subtitle:
-                  widget.parent1Info == null ? null : Text(widget.parent1Info!),
+              subtitle: widget.parent1Info == null
+                  ? null
+                  : Text(widget.parent1Info!),
             ),
             CheckboxListTile(
               dense: true,
               value: _parent2,
               onChanged: (value) => setState(() => _parent2 = value ?? false),
               title: const Text('2. Veli'),
-              subtitle:
-                  widget.parent2Info == null ? null : Text(widget.parent2Info!),
+              subtitle: widget.parent2Info == null
+                  ? null
+                  : Text(widget.parent2Info!),
             ),
             CheckboxListTile(
               dense: true,
               value: _student,
               onChanged: (value) => setState(() => _student = value ?? false),
               title: const Text('Öğrenci'),
-              subtitle:
-                  widget.studentInfo == null ? null : Text(widget.studentInfo!),
+              subtitle: widget.studentInfo == null
+                  ? null
+                  : Text(widget.studentInfo!),
             ),
           ],
           const SizedBox(height: 12),
@@ -150,7 +154,9 @@ class _SendResultsSheetState extends State<_SendResultsSheet> {
                     if (widget.singleSelection) {
                       if (_selectedRecipient == null) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Lütfen bir alıcı seçiniz.')),
+                          const SnackBar(
+                            content: Text('Lütfen bir alıcı seçiniz.'),
+                          ),
                         );
                         return;
                       }
@@ -170,7 +176,9 @@ class _SendResultsSheetState extends State<_SendResultsSheet> {
 
                     if (!_parent1 && !_parent2 && !_student) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('En az bir alıcı seçiniz.')),
+                        const SnackBar(
+                          content: Text('En az bir alıcı seçiniz.'),
+                        ),
                       );
                       return;
                     }
@@ -201,7 +209,8 @@ class _SendResultsSheetState extends State<_SendResultsSheet> {
   }
 
   List<Widget> _buildRadioOptions() {
-    Widget? subtitle(String? info) => info == null ? const Text('Telefon bulunamadı') : Text(info);
+    Widget? subtitle(String? info) =>
+        info == null ? const Text('Telefon bulunamadı') : Text(info);
 
     final hasParent1 = widget.parent1Info != null;
     final hasParent2 = widget.parent2Info != null;
@@ -214,11 +223,11 @@ class _SendResultsSheetState extends State<_SendResultsSheet> {
         groupValue: _selectedRecipient,
         onChanged: hasParent1
             ? (value) => setState(() {
-                  _selectedRecipient = value;
-                  _parent1 = value == 'parent1';
-                  _parent2 = value == 'parent2';
-                  _student = value == 'student';
-                })
+                _selectedRecipient = value;
+                _parent1 = value == 'parent1';
+                _parent2 = value == 'parent2';
+                _student = value == 'student';
+              })
             : null,
         title: const Text('1. Veli'),
         subtitle: subtitle(widget.parent1Info),
@@ -229,11 +238,11 @@ class _SendResultsSheetState extends State<_SendResultsSheet> {
         groupValue: _selectedRecipient,
         onChanged: hasParent2
             ? (value) => setState(() {
-                  _selectedRecipient = value;
-                  _parent1 = value == 'parent1';
-                  _parent2 = value == 'parent2';
-                  _student = value == 'student';
-                })
+                _selectedRecipient = value;
+                _parent1 = value == 'parent1';
+                _parent2 = value == 'parent2';
+                _student = value == 'student';
+              })
             : null,
         title: const Text('2. Veli'),
         subtitle: subtitle(widget.parent2Info),
@@ -244,11 +253,11 @@ class _SendResultsSheetState extends State<_SendResultsSheet> {
         groupValue: _selectedRecipient,
         onChanged: hasStudent
             ? (value) => setState(() {
-                  _selectedRecipient = value;
-                  _parent1 = value == 'parent1';
-                  _parent2 = value == 'parent2';
-                  _student = value == 'student';
-                })
+                _selectedRecipient = value;
+                _parent1 = value == 'parent1';
+                _parent2 = value == 'parent2';
+                _student = value == 'student';
+              })
             : null,
         title: const Text('Öğrenci'),
         subtitle: subtitle(widget.studentInfo),

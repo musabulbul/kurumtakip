@@ -129,7 +129,7 @@ class _LoginScreenState extends State<LoginScreen> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFFF4E7ED), Color(0xFFF8FAFC), Color(0xFFE4EDF1)],
+            colors: [Color(0xFFF8E1EA), Color(0xFFFDF7FA), Color(0xFFF3D3E0)],
           ),
         ),
         child: SafeArea(

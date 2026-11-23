@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/onboarding_service.dart';
 import '../settings/online_booking_settings_page.dart';
 import 'setup_hours_editor.dart';
+import 'setup_widgets.dart';
 
 class OrgSetupWizard extends StatefulWidget {
   const OrgSetupWizard({super.key, required this.orgId, this.service});
@@ -28,7 +30,19 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
       _teamConfirmed = false,
       _finishConfirmed = false;
   String? _error;
-  static const _keys = ['profile', 'hours', 'services', 'team', 'complete'];
+  static const _keys = [
+    'profile',
+    'hours',
+    'services',
+    'team',
+    'channels', // informational, not stored by the backend
+    'complete',
+  ];
+  static const _channelsStep = 4, _finalStep = 5;
+
+  /// Same key the home page checks before opening the wizard automatically.
+  static String dismissedKey(String orgId) =>
+      'setup_wizard_dismissed_v1_$orgId';
 
   @override
   void initState() {
@@ -75,7 +89,11 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
             .take(4)
             .toList()
             .indexWhere((s) => !completed.contains(s));
-        _step = missing < 0 ? 4 : missing;
+        _step = missing >= 0
+            ? missing
+            : data['progress']['completed'] == true
+            ? _finalStep
+            : _channelsStep;
         _addService = (data['services'] as List).isEmpty;
       });
     } catch (e) {
@@ -137,7 +155,15 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
   Future<void> _save() async {
     if (_busy || _state == null || !(_form.currentState?.validate() ?? false))
       return;
-    if ((_step == 3 && !_teamConfirmed) || (_step == 4 && !_finishConfirmed)) {
+    if (_step == _channelsStep) {
+      setState(() {
+        _step = _finalStep;
+        _error = null;
+      });
+      return;
+    }
+    if ((_step == 3 && !_teamConfirmed) ||
+        (_step == _finalStep && !_finishConfirmed)) {
       setState(() => _error = 'Devam etmek için kontrol ettiğinizi onaylayın.');
       return;
     }
@@ -165,11 +191,11 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
       if (!mounted) return;
       setState(() {
         _state = result;
-        if (_step < 4) _step++;
+        if (_step < _finalStep) _step++;
         _addService = (result['services'] as List).isEmpty;
         _serviceName.clear();
       });
-      if (result['progress']['completed'] == true && _step == 4) {
+      if (result['progress']['completed'] == true && _step == _finalStep) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Kurum kurulumu kaydedildi.')),
         );
@@ -179,6 +205,16 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _later() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(dismissedKey(widget.orgId), true);
+    } catch (_) {
+      // The wizard stays reachable from the menu even if this is not stored.
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _staff() async {
@@ -274,8 +310,10 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
                                         child: Text(
                                           _busy
                                               ? 'Kaydediliyor…'
-                                              : _step == 4
+                                              : _step == _finalStep
                                               ? 'Kurulumu tamamla'
+                                              : _step == _channelsStep
+                                              ? 'Devam et'
                                               : 'Kaydet ve devam et',
                                         ),
                                       ),
@@ -287,9 +325,7 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
                                           child: const Text('Geri'),
                                         ),
                                       TextButton(
-                                        onPressed: _busy
-                                            ? null
-                                            : () => Navigator.of(context).pop(),
+                                        onPressed: _busy ? null : _later,
                                         child: const Text(
                                           'Daha sonra devam et',
                                         ),
@@ -305,6 +341,9 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
                               content: _step == 0
                                   ? Column(
                                       children: [
+                                        SetupHint(
+                                          'Kurum adınız online randevu sayfanızda ve müşterilerinize giden WhatsApp mesajlarında görünür. İşletme türünü (örneğin kuaför, güzellik salonu, klinik) yazmanız size uygun öneriler sunmamıza yardımcı olur.',
+                                        ),
                                         _field('Kurum adı', _name, max: 200),
                                         _field('İşletme türü', _type, max: 80),
                                         _field('Şehir', _city, max: 80),
@@ -322,9 +361,16 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
                               title: const Text('Çalışma saatleri'),
                               isActive: _step >= 1,
                               content: _step == 1
-                                  ? SetupHoursEditor(
-                                      initial: _days,
-                                      onChanged: (v) => _days = v,
+                                  ? Column(
+                                      children: [
+                                        SetupHint(
+                                          'Müşterileriniz yalnız açık olduğunuz gün ve saatlerde online randevu alabilir. Çalışmadığınız günleri kapatın. Öğle arası, resmi tatil ve kapalı tarihleri daha sonra Ayarlar → Online Randevu ekranından ekleyebilirsiniz.',
+                                        ),
+                                        SetupHoursEditor(
+                                          initial: _days,
+                                          onChanged: (v) => _days = v,
+                                        ),
+                                      ],
                                     )
                                   : const SizedBox.shrink(),
                             ),
@@ -336,6 +382,13 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
+                                        SetupHint(
+                                          'Aynı anda müşteri/danışan alabileceğiniz her alanı ayrı bir mekan olarak tanımlayın. Örneğin 3 koltuklu bir kuaförde "Koltuk 1", "Koltuk 2", "Koltuk 3"; bir klinikte her oda, kabin ya da cihaz ayrı bir mekandır. Bir mekanda aynı saatte yalnız bir randevu olur, böylece çakışan randevular engellenir.',
+                                        ),
+                                        SetupHint(
+                                          'Hizmet süresi, randevunun takvimde kaplayacağı süredir; hazırlık ve temizlik süresini de ekleyin. Fiyatı, personel ve mekan eşleştirmelerini daha sonra Ayarlar → İşlemler ekranından değiştirebilirsiniz.',
+                                          icon: Icons.timer_outlined,
+                                        ),
                                         Text(
                                           '${(_state!['rooms'] as List).length} mekan, ${(_state!['services'] as List).length} hizmet tanımlı.',
                                         ),
@@ -397,6 +450,9 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
+                                        SetupHint(
+                                          'Her çalışan kendi e-posta ve şifresiyle giriş yapar. Personel eklerken yalnız ihtiyaç duyduğu yetkileri verin; örneğin ödeme alma, fiyat görme veya tüm randevuları görme. Çalışma saatleri ve izinleri girilen personel online randevuda seçilebilir.',
+                                        ),
                                         Text(
                                           '${_state!['staffCount']} aktif kullanıcı var. Tek başınıza çalışıyorsanız yönetici hesabınız yeterli.',
                                         ),
@@ -428,9 +484,16 @@ class _OrgSetupWizardState extends State<OrgSetupWizard> {
                                   : const SizedBox.shrink(),
                             ),
                             Step(
+                              title: const Text('İletişim kanalları'),
+                              isActive: _step >= _channelsStep,
+                              content: _step == _channelsStep
+                                  ? SetupChannelsContent(busy: _busy)
+                                  : const SizedBox.shrink(),
+                            ),
+                            Step(
                               title: const Text('Son kontrol'),
-                              isActive: _step >= 4,
-                              content: _step == 4
+                              isActive: _step >= _finalStep,
+                              content: _step == _finalStep
                                   ? Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,

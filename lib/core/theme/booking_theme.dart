@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 
 ThemeData buildBookingTheme() {
-  const baseSeed = Color(0xFFD14B8F);
+  const baseSeed = Color(0xFFC2185B); // Mebs logo pink
   final colorScheme = ColorScheme.fromSeed(
     seedColor: baseSeed,
     brightness: Brightness.light,
-  );
+  ).copyWith(primary: baseSeed, onPrimary: Colors.white);
   final baseText = ThemeData.light().textTheme;
 
   return ThemeData(
     useMaterial3: false,
     colorScheme: colorScheme,
-    scaffoldBackgroundColor: const Color(0xFFF6F8FB),
+    scaffoldBackgroundColor: const Color(0xFFFBF6F8),
     textTheme: baseText.copyWith(
       headlineSmall: baseText.headlineSmall?.copyWith(
         fontWeight: FontWeight.w700,

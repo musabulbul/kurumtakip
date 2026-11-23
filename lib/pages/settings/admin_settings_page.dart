@@ -67,7 +67,12 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                   (Icons.meeting_room_outlined, 'Mekanlar', _openMekanlarPage),
                   (Icons.schedule_outlined, 'Saatler', _openSaatlerPage),
                   (Icons.category_outlined, 'İşlemler', _openIslemlerPage),
-                  (Icons.sms_outlined, 'Mesaj Ayarları', _openMesajlarPage),
+                  (Icons.chat_outlined, 'WhatsApp Şablonları', _openMesajlarPage),
+                  (
+                    Icons.link,
+                    'WhatsApp ve Instagram',
+                    () => Navigator.of(context).pushNamed('/kanallar'),
+                  ),
                   (
                     Icons.event_available_outlined,
                     'Online Randevu',

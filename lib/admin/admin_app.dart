@@ -1,7 +1,8 @@
-import '../widgets/support_launcher.dart';
 import '../pages/support/support_page.dart';
 import '../pages/onboarding/org_setup_wizard.dart';
 import '../pages/account/hesabim_page.dart';
+import '../pages/settings/mesajlar_page.dart';
+import '../pages/settings/kanallar_page.dart';
 import '../utils/permission_utils.dart';
 import '../services/staff_session_service.dart';
 import '../core/theme/admin_theme.dart';
@@ -62,13 +63,6 @@ class AdminApp extends StatelessWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const [Locale('tr', 'TR'), Locale('en', 'US')],
-      builder: (context, child) => SupportLauncher(
-        child: child ?? const SizedBox.shrink(),
-        onOpen: () {
-          if (Get.currentRoute != '/destek')
-            Get.key.currentState?.pushNamed('/destek');
-        },
-      ),
       initialRoute: '/',
       routes: {
         '/destek': (_) => const SupportPage(),
@@ -85,6 +79,17 @@ class AdminApp extends StatelessWidget {
             orgId: org,
             paymentResult: args is Map ? args['odeme']?.toString() : null,
           );
+        },
+        '/whatsapp-sablonlari': (_) => const MesajlarPage(),
+        '/kanallar': (_) {
+          final user = Get.find<UserController>();
+          final org = Get.find<InstitutionController>().currentInstitutionId;
+          if (org == null ||
+              user.isImpersonating ||
+              !isManagerUser(user.data)) {
+            return const SupportPage();
+          }
+          return KanallarPage(orgId: org);
         },
         '/kurulum': (_) {
           final user = Get.find<UserController>();

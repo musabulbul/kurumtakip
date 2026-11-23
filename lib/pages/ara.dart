@@ -31,6 +31,8 @@ import '../utils/text_utils.dart';
 import 'settings/admin_settings_page.dart';
 import 'settings/ai_platform_settings_page.dart';
 import 'settings/gizlilik_politikasi_page.dart';
+import 'package:kurum_takip/widgets/support_chat.dart';
+import 'package:kurum_takip/widgets/mebs_logo.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
@@ -226,33 +228,43 @@ class _SearchPageState extends State<SearchPage> {
         appBar: AppBar(
           toolbarHeight: 64,
           title: Obx(
-            () => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            () => Row(
               children: [
-                const Text(
-                  'Takvim',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  [kurum.data['kisaad'], user.data['kisaad']]
-                      .map((value) => (value ?? '').toString())
-                      .where((value) => value.isNotEmpty)
-                      .join(' • '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
+                const MebsLogo(size: 34),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Takvim',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        [kurum.data['kisaad'], user.data['kisaad']]
+                            .map((value) => (value ?? '').toString())
+                            .where((value) => value.isNotEmpty)
+                            .join(' • '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
           actions: [
+            const SupportChatButton(),
             Obx(
               () => _NotificationBell(
                 userId: (user.data['uid'] ?? '').toString(),
               ),
             ),
+            const SizedBox(width: 4),
           ],
         ),
         body: CallbackShortcuts(
@@ -369,7 +381,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
                 ListTile(
-                  title: const Text('SMS Sağlayıcılar'),
+                  title: const Text('SMS Sağlayıcılar (kurum kaydı)'),
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.push(
@@ -406,6 +418,15 @@ class _SearchPageState extends State<SearchPage> {
                         builder: (context) => const AdminSettingsPage(),
                       ),
                     );
+                  },
+                ),
+              if (isManagerUser(user.data))
+                ListTile(
+                  leading: const Icon(Icons.auto_fix_high_outlined),
+                  title: const Text('Kurulum Sihirbazı'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.of(context).pushNamed('/kurulum');
                   },
                 ),
               ListTile(

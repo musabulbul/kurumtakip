@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:kurum_takip/core/theme/admin_theme.dart';
 import 'package:kurum_takip/pages/account/hesabim_page.dart';
 import 'package:kurum_takip/pages/onboarding/org_setup_wizard.dart';
+import 'package:kurum_takip/pages/settings/kanallar_page.dart';
 import 'package:kurum_takip/services/billing_service.dart';
 import 'package:kurum_takip/services/onboarding_service.dart';
 
@@ -33,6 +34,10 @@ final _account = {
     'phone': '+905321112233',
     'address': 'Atatürk Cad. No: 1 Daire: 5',
     'city': 'İstanbul',
+  },
+  'channels': {
+    'whatsapp': {'status': 'requested', 'phone': '+905321112233'},
+    'instagram': {'status': 'none', 'username': ''},
   },
   'paymentsEnabled': true,
   'catalog': [
@@ -156,6 +161,20 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.text('Çalışma saatleri'), findsWidgets);
+    });
+
+    testWidgets('channels page fits 320px at text scale $scale', (tester) async {
+      final service = BillingService(
+        baseUrl: 'https://api.test',
+        token: () async => 'jwt',
+        client: MockClient((_) async => http.Response(jsonEncode(_account), 200, headers: _json)),
+      );
+      await _pumpNarrow(tester, KanallarPage(orgId: 'org1', service: service), scale);
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('Talep alındı'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   }
 }

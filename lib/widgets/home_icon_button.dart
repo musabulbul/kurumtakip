@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 
 class HomeIconButton extends StatelessWidget {
-  const HomeIconButton({
-    super.key,
-    this.color,
-  });
+  const HomeIconButton({super.key, this.color});
 
   final Color? color;
 

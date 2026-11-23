@@ -67,7 +67,8 @@ class _TeacherPickerSheetState extends State<TeacherPickerSheet> {
       child: AnimatedPadding(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
-        padding: EdgeInsets.only(bottom: viewInsets.bottom) +
+        padding:
+            EdgeInsets.only(bottom: viewInsets.bottom) +
             const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: SizedBox(
           height: MediaQuery.of(context).size.height * 0.7,
@@ -135,8 +136,9 @@ class _TeacherPickerSheetState extends State<TeacherPickerSheet> {
                           if (teacher.branch.isNotEmpty) teacher.branch,
                           if (teacher.phone.isNotEmpty) teacher.phone,
                         ];
-                        final subtitle =
-                            subtitleParts.isEmpty ? null : subtitleParts.join(' • ');
+                        final subtitle = subtitleParts.isEmpty
+                            ? null
+                            : subtitleParts.join(' • ');
                         return RadioListTile<String>(
                           value: teacher.id,
                           groupValue: _selectedTeacher?.id,
@@ -200,15 +202,17 @@ class _TeacherPickerSheetState extends State<TeacherPickerSheet> {
     if (_query.isEmpty) {
       return teachers;
     }
-    return teachers.where((teacher) {
-      final normalized = _query;
-      final fullName = teacher.fullName.toLowerCase();
-      final branch = teacher.branch.toLowerCase();
-      final phone = teacher.phone.toLowerCase();
-      return fullName.contains(normalized) ||
-          branch.contains(normalized) ||
-          phone.contains(normalized);
-    }).toList(growable: false);
+    return teachers
+        .where((teacher) {
+          final normalized = _query;
+          final fullName = teacher.fullName.toLowerCase();
+          final branch = teacher.branch.toLowerCase();
+          final phone = teacher.phone.toLowerCase();
+          return fullName.contains(normalized) ||
+              branch.contains(normalized) ||
+              phone.contains(normalized);
+        })
+        .toList(growable: false);
   }
 
   Widget _buildEmptyPlaceholder(BuildContext context) {

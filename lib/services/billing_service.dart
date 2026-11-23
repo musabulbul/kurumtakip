@@ -28,6 +28,11 @@ class BillingException implements Exception {
     'plan_change_requires_support' =>
       'Aktif paketiniz sürerken paket değişikliği için destek ekibimizle iletişime geçin.',
     'plan_required' => 'Mebs AI eklentisi için aktif bir ana paket gerekir.',
+    'ai_addon_required' =>
+      'WhatsApp ve Instagram bağlantısı için Mebs AI eklentisi gerekir.',
+    'invalid_channel' =>
+      'Numarayı 5XX XXX XX XX biçiminde, Instagram kullanıcı adını @ olmadan girin.',
+    'channel_connected' => 'Bu kanal zaten bağlı.',
     'payment_provider_error' =>
       'Ödeme sayfası açılamadı. Lütfen biraz sonra tekrar deneyin.',
     'not_available' => 'Hesap servisi bu sunucu sürümünde henüz etkin değil.',
@@ -90,6 +95,18 @@ class BillingService {
     String orgId,
     Map<String, dynamic> profile,
   ) => _post('/billing/profile', {'orgId': orgId, 'profile': profile});
+
+  Future<Map<String, dynamic>> requestChannel(
+    String orgId,
+    String channel, {
+    String? phone,
+    String? username,
+  }) => _post('/billing/channels/request', {
+    'orgId': orgId,
+    'channel': channel,
+    if (phone != null) 'phone': phone,
+    if (username != null) 'username': username,
+  });
 
   /// Starts (or resumes) a checkout. Retrying the same item reuses the request
   /// id so a lost response cannot create a second order.

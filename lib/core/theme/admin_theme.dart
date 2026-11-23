@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
 
+/// Brand colour sampled from the Mebs logo (assets/icons/icon.png).
+const mebsBrandPink = Color(0xFFC2185B);
+
 ThemeData buildAdminTheme() {
-  const baseSeed = Color(0xFF245B70);
   final colorScheme = ColorScheme.fromSeed(
-    seedColor: baseSeed,
+    seedColor: mebsBrandPink,
     brightness: Brightness.light,
-  );
+  ).copyWith(primary: mebsBrandPink, onPrimary: Colors.white);
   final baseText = ThemeData.light().textTheme;
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: colorScheme,
-    scaffoldBackgroundColor: const Color(0xFFF4F6F8),
+    scaffoldBackgroundColor: const Color(0xFFFBF6F8),
     textTheme: baseText.copyWith(
       headlineSmall: baseText.headlineSmall?.copyWith(
         fontWeight: FontWeight.w700,

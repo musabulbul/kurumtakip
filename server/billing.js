@@ -1,5 +1,5 @@
 import express from 'express';
-import { CATALOG, describeAccount, publicCatalog, purchasePatch, toDate } from './billing_catalog.js';
+import { CATALOG, describeAccount, describeChannels, publicCatalog, purchasePatch, toDate } from './billing_catalog.js';
 import { resolveStaff, validOrgId } from './staff_actor.js';
 
 const ACCOUNTS = 'kurumHesaplari';
@@ -118,6 +118,38 @@ export function createBillingService({ db, auth, iyzico, apiBaseUrl, adminWebUrl
     }
   }
 
+  /**
+   * Records a WhatsApp Business / Instagram connection request. Connecting these
+   * channels is part of the Mebs AI add-on; support completes the Meta setup.
+   */
+  async function requestChannel(req, body) {
+    const orgId = body?.orgId, channel = body?.channel;
+    if (!['whatsapp', 'instagram'].includes(channel)) reject();
+    const { identity } = await resolveStaff({ db, auth }, req, orgId, { manager: true });
+    let entry;
+    if (channel === 'whatsapp') {
+      const phone = String(body.phone || '').replace(/\D/g, '').replace(/^(90|0)/, '');
+      if (!/^5\d{9}$/.test(phone)) reject('invalid_channel');
+      entry = { phone: `+90${phone}` };
+    } else {
+      const username = String(body.username || '').trim().replace(/^@/, '');
+      if (!/^[A-Za-z0-9._]{1,30}$/.test(username)) reject('invalid_channel');
+      entry = { username };
+    }
+    const ref = accountRef(orgId), org = orgRef(orgId);
+    await db().runTransaction(async (tx) => {
+      const [acc, orgDoc] = await Promise.all([tx.get(ref), tx.get(org)]);
+      if (!orgDoc.exists) reject('not_found');
+      if (!describeAccount(acc.data(), orgDoc.data(), now()).aiAddon.active) reject('ai_addon_required');
+      const current = describeChannels(acc.data()?.channels)[channel];
+      if (current.status === 'connected') reject('channel_connected');
+      const channels = { ...(acc.data()?.channels || {}),
+        [channel]: { ...entry, status: 'requested', requestedAt: now(), requestedBy: identity.uid } };
+      tx.set(ref, { channels, updatedAt: now() }, { merge: true });
+    });
+    return account(req, orgId);
+  }
+
   /** Handles iyzico's browser POST; returns the admin web URL to redirect to. */
   async function settle(query, body) {
     const result = (state) => `${adminWebUrl}/?hesap=odeme&durum=${state}`;
@@ -157,14 +189,14 @@ export function createBillingService({ db, auth, iyzico, apiBaseUrl, adminWebUrl
     return result(state);
   }
 
-  return { account, saveProfile, checkout, settle };
+  return { account, saveProfile, checkout, settle, requestChannel };
 }
 
 const KNOWN = ['unauthorized', 'forbidden', 'not_found', 'invalid_request', 'invalid_billing_profile', 'billing_profile_required',
   'billing_not_configured', 'plan_change_requires_support', 'plan_required', 'idempotency_conflict', 'order_closed',
-  'payment_provider_error'];
+  'payment_provider_error', 'invalid_channel', 'ai_addon_required', 'channel_connected'];
 const STATUS = { unauthorized: 401, forbidden: 403, not_found: 404, idempotency_conflict: 409, order_closed: 409,
-  billing_not_configured: 503, payment_provider_error: 502 };
+  billing_not_configured: 503, payment_provider_error: 502, ai_addon_required: 402, channel_connected: 409 };
 
 export function installBillingRoutes(app, dependencies, logger) {
   const service = createBillingService(dependencies);
@@ -179,6 +211,7 @@ export function installBillingRoutes(app, dependencies, logger) {
   route('/billing/account', (req) => service.account(req, req.body?.orgId));
   route('/billing/profile', (req) => service.saveProfile(req, req.body));
   route('/billing/checkout', (req) => service.checkout(req, req.body));
+  route('/billing/channels/request', (req) => service.requestChannel(req, req.body));
   app.post('/billing/iyzico/callback', express.urlencoded({ extended: false, limit: '8kb' }), async (req, res) => {
     let target;
     try { target = await service.settle(req.query, req.body); } catch (e) {

@@ -48,6 +48,17 @@ export function usagePeriod(now) {
   return `${parts.find((p) => p.type === 'year').value}-${parts.find((p) => p.type === 'month').value}`;
 }
 
+const CHANNEL_STATES = ['none', 'requested', 'connected'];
+
+/** Messaging channel connection state; only the backend or support staff write it. */
+export function describeChannels(stored) {
+  const pick = (value) => (CHANNEL_STATES.includes(value?.status) ? value.status : 'none');
+  return {
+    whatsapp: { status: pick(stored?.whatsapp), phone: String(stored?.whatsapp?.phone || '') },
+    instagram: { status: pick(stored?.instagram), username: String(stored?.instagram?.username || '') },
+  };
+}
+
 /** Normalizes the stored account (may be missing) into the shape the client shows. */
 export function describeAccount(stored, org, now) {
   const data = stored || {};
@@ -67,6 +78,7 @@ export function describeAccount(stored, org, now) {
     usage: { period, whatsappIncluded: aiActive ? AI_MONTHLY_WHATSAPP_REPLIES : 0, whatsappUsed: used },
     credits: { balance: Number(data.credits?.balance || 0) },
     billingProfile: data.billingProfile || null,
+    channels: describeChannels(data.channels),
   };
 }
 

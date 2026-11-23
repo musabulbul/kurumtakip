@@ -362,7 +362,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'SMS API Bilgileri',
+                      'SMS API Bilgileri (kurum kaydı doğrulama SMS\'i için)',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),

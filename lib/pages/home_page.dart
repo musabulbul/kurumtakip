@@ -95,39 +95,24 @@ class _HomePageState extends State<HomePage> {
     final prefKey = 'setup_wizard_dismissed_v1_$kurumkodu';
     if (prefs.getBool(prefKey) == true) return;
 
-    // Sadece online kayıtlı kurumlara göster
     try {
       final doc = await FirebaseFirestore.instance
           .collection('kurumlar')
           .doc(kurumkodu)
           .get();
-      final kayitTipi = (doc.data()?['kayitTipi'] ?? '').toString();
-      if (kayitTipi != 'online_kayit' ||
-          doc.data()?['onboarding']?['completed'] == true)
-        return;
+      if (doc.data()?['onboarding']?['completed'] == true) return;
     } catch (_) {
       return;
     }
 
+    // First setup: open the wizard directly. After "Daha sonra devam et" it
+    // stays in the menu instead of opening on every login.
     if (!mounted) return;
-    final startSetup = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => _SetupHintDialog(
-        onDismiss: (dontShowAgain) async {
-          if (dontShowAgain) {
-            await prefs.setBool(prefKey, true);
-          }
-        },
-      ),
+    await Navigator.of(context).pushNamed('/kurulum');
+    await institutionController.getInstitutionInfo(
+      kurumkodu,
+      setAsOriginal: true,
     );
-    if (startSetup == true && mounted) {
-      await Navigator.of(context).pushNamed('/kurulum');
-      await institutionController.getInstitutionInfo(
-        kurumkodu,
-        setAsOriginal: true,
-      );
-    }
   }
 
   Map<String, dynamic>? _resolveLaunchArguments() {
@@ -325,93 +310,6 @@ class _HomePageState extends State<HomePage> {
         });
       });
     }
-  }
-}
-
-class _SetupHintDialog extends StatefulWidget {
-  const _SetupHintDialog({required this.onDismiss});
-  final Future<void> Function(bool dontShowAgain) onDismiss;
-
-  @override
-  State<_SetupHintDialog> createState() => _SetupHintDialogState();
-}
-
-class _SetupHintDialogState extends State<_SetupHintDialog> {
-  bool _dontShowAgain = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return AlertDialog(
-      icon: Icon(Icons.settings_suggest_rounded, color: cs.primary, size: 36),
-      title: const Text('Kurumunuzu Ayarlayın', textAlign: TextAlign.center),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Kurum bilgileri, çalışma saatleri, mekan, hizmet ve ekibinizi '
-            'kurulum sihirbazıyla adım adım hazırlayabilirsiniz. Kaydettiğiniz '
-            'adımlar korunur; daha sonra Destek ikonundan devam edebilirsiniz.',
-            style: TextStyle(fontSize: 13),
-          ),
-          const SizedBox(height: 12),
-          _HintItem(icon: Icons.meeting_room_outlined, text: 'Mekan Ayarları'),
-          _HintItem(
-            icon: Icons.category_outlined,
-            text: 'Kategori ve İşlem Tanımları',
-          ),
-          _HintItem(icon: Icons.schedule_outlined, text: 'Saat Ayarları'),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Checkbox(
-                value: _dontShowAgain,
-                onChanged: (v) => setState(() => _dontShowAgain = v ?? false),
-              ),
-              const Text('Bir daha gösterme', style: TextStyle(fontSize: 13)),
-            ],
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () async {
-            Navigator.of(context).pop(false);
-            await widget.onDismiss(_dontShowAgain);
-          },
-          child: const Text('Daha sonra'),
-        ),
-        FilledButton(
-          onPressed: () async {
-            Navigator.of(context).pop(true);
-            await widget.onDismiss(_dontShowAgain);
-          },
-          child: const Text('Kuruluma başla'),
-        ),
-      ],
-    );
-  }
-}
-
-class _HintItem extends StatelessWidget {
-  const _HintItem({required this.icon, required this.text});
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: cs.primary),
-          const SizedBox(width: 10),
-          Text(text, style: const TextStyle(fontSize: 13)),
-        ],
-      ),
-    );
   }
 }
 

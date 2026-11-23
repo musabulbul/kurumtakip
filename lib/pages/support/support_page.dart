@@ -8,9 +8,7 @@ import '../../controllers/user_controller.dart';
 import '../../services/support_gateway_service.dart';
 import '../../support/support_guide.dart';
 import '../../utils/permission_utils.dart';
-import '../settings/islemler_page.dart';
-import '../settings/online_booking_settings_page.dart';
-import '../settings/saatler_page.dart';
+import '../../widgets/support_chat.dart';
 
 class SupportPage extends StatefulWidget {
   const SupportPage({super.key});
@@ -74,27 +72,7 @@ class _SupportPageState extends State<SupportPage> {
 
   Future<void> _open(String action) async {
     if (!_manager) return;
-    if (action == 'setup') {
-      await Navigator.of(context).pushNamed('/kurulum');
-      return;
-    }
-    if (action == 'team') {
-      await Navigator.of(context).pushNamed('/kullanicilar');
-      return;
-    }
-    if (action == 'account') {
-      await Navigator.of(context).pushNamed('/hesabim');
-      return;
-    }
-    final Widget page = switch (action) {
-      'hours' => const SaatlerPage(),
-      'services' => const IslemlerPage(),
-      _ => const OnlineBookingSettingsPage(),
-    };
-    if (mounted)
-      await Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => page));
+    await openSupportAction(Navigator.of(context), action);
   }
 
   Future<void> _send() async {

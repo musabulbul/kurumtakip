@@ -22,7 +22,6 @@ import '../utils/permission_utils.dart';
 import '../utils/text_utils.dart';
 import '../services/notification_service.dart';
 import '../services/photo_storage_service.dart';
-import '../services/sms_service.dart';
 import '../services/admin_reservation_service.dart';
 
 enum _ProfileMenuAction { delete }
@@ -6207,9 +6206,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }).toList();
     final users = await _fetchUserOptions(kurumkodu);
     final isPackageReservation = package != null;
-    final smsProviderId = (kurum.data['smsProviderId'] ?? '').toString().trim();
-    final canSendReservationInfo = smsProviderId.isNotEmpty &&
-        await _hasValidSmsProvider(smsProviderId);
+    // Reservation info goes out via WhatsApp with the stored template.
+    final canSendReservationInfo = _resolvePhone(data).isNotEmpty;
 
     if (!mounted) {
       return;
@@ -6434,10 +6432,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
                                 sendReservationInfo = value ?? true;
                               });
                             },
-                      title: const Text('Rezervasyon bilgisi gönder'),
+                      title: const Text('Rezervasyon bilgisini WhatsApp ile gönder'),
                       subtitle: canSendReservationInfo
-                          ? null
-                          : const Text('SMS sağlayıcısı tanımlı değil'),
+                          ? const Text('Kaydettikten sonra mesaj hazır metinle WhatsApp\'ta açılır.')
+                          : const Text('Danışanın telefon numarası kayıtlı değil'),
                       controlAffinity: ListTileControlAffinity.leading,
                     ),
                   ],
@@ -7234,20 +7232,18 @@ class _DanisanProfilState extends State<DanisanProfil> {
         assignedUserName: (primaryOperation.assignedUserName ?? '').trim(),
       ).ignore();
 
-      SmsServiceResult? smsResult;
+      String? whatsAppError;
       if (sendReservationInfo) {
-        smsResult = await _sendReservationInfoSms(
+        whatsAppError = await _openReservationInfoWhatsApp(
           selection: selection,
           studentData: studentData,
           operations: operations,
         );
       }
       if (mounted) {
-        final message = smsResult == null
+        final message = whatsAppError == null
             ? 'Rezervasyon kaydedildi.'
-            : (smsResult.success
-                ? 'Rezervasyon kaydedildi. Bilgilendirme SMSi gönderildi.'
-                : 'Rezervasyon kaydedildi ancak SMS gönderilemedi: ${smsResult.message}');
+            : 'Rezervasyon kaydedildi ancak WhatsApp açılamadı: $whatsAppError';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(message)),
         );
@@ -8710,60 +8706,33 @@ class _DanisanProfilState extends State<DanisanProfil> {
           ].join('\n');
   }
 
-  Future<SmsServiceResult> _sendReservationInfoSms({
+  /// Opens WhatsApp with the reservation template; returns an error text or null.
+  Future<String?> _openReservationInfoWhatsApp({
     required _ReservationSelection selection,
     required Map<String, dynamic> studentData,
     required List<_ReservationOperationData> operations,
   }) async {
-    final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString().trim();
-    if (kurumkodu.isEmpty) {
-      return SmsServiceResult(success: false, message: 'Kurum bilgisi bulunamadı.');
-    }
-
-    final providerId = (kurum.data['smsProviderId'] ?? '').toString().trim();
-    if (providerId.isEmpty) {
-      return SmsServiceResult(success: false, message: 'SMS sağlayıcısı tanımlı değil.');
-    }
-
-    final phone = _resolvePhone(studentData);
-    if (phone.isEmpty) {
-      return SmsServiceResult(success: false, message: 'Geçerli telefon numarası bulunamadı.');
-    }
-
+    final phone = _resolvePhone(studentData).replaceAll(RegExp(r'[^0-9]'), '');
+    if (phone.isEmpty) return 'Geçerli telefon numarası bulunamadı.';
     final reservationEntry = _buildReservationEntryForSend(
       selection: selection,
       operations: operations,
     );
     final firstName = (studentData['adi'] ?? '').toString().trim();
     final fullName = _resolveStudentName(studentData);
-    final targetName = firstName.isNotEmpty ? firstName : fullName;
     final message = _composeReservationMessage(
-      name: targetName,
+      name: firstName.isNotEmpty ? firstName : fullName,
       entry: reservationEntry,
       isReminder: false,
     );
-
-    return SmsService().sendSms(
-      kurumId: kurumkodu,
-      providerId: providerId,
-      phones: [phone],
-      message: message,
-    );
-  }
-
-  Future<bool> _hasValidSmsProvider(String providerId) async {
-    final trimmedId = providerId.trim();
-    if (trimmedId.isEmpty) {
-      return false;
-    }
     try {
-      final providerDoc = await FirebaseFirestore.instance
-          .collection('sms_providers')
-          .doc(trimmedId)
-          .get();
-      return providerDoc.exists;
-    } catch (_) {
-      return false;
+      final opened = await launcher.launchUrl(
+        Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(message)}'),
+        mode: launcher.LaunchMode.externalApplication,
+      );
+      return opened ? null : 'WhatsApp bulunamadı.';
+    } catch (e) {
+      return '$e';
     }
   }
 

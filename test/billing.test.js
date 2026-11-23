@@ -166,3 +166,17 @@ test('iyzico client signs requests like iyzipay and rejects forged responses', a
   await assert.rejects(createIyzicoClient(config, fetchWith({ ...good, paidPrice: 1 })).retrieveCheckout({ orderId: 'o', token: 't' }),
     /invalid_signature/);
 });
+
+test('channel connection requests need a manager and an active AI add-on, and validate input', async () => {
+  const f = fixture({ account: { plan: { code: 'standart', endsAt: new Date('2027-12-01T00:00:00Z') } } });
+  await assert.rejects(f.service.requestChannel(f.req(), { orgId: 'org1', channel: 'whatsapp', phone: '0532 111 22 33' }), /ai_addon_required/);
+  f.rows.set('kurumHesaplari/org1', { ...f.rows.get('kurumHesaplari/org1'), aiAddon: { endsAt: new Date('2027-01-01T00:00:00Z') } });
+  await assert.rejects(f.service.requestChannel(f.req('u2'), { orgId: 'org1', channel: 'whatsapp', phone: '05321112233' }), /forbidden/);
+  await assert.rejects(f.service.requestChannel(f.req(), { orgId: 'org1', channel: 'whatsapp', phone: '0212 000 00 00' }), /invalid_channel/);
+  await assert.rejects(f.service.requestChannel(f.req(), { orgId: 'org1', channel: 'sms' }), /invalid_request/);
+  const result = await f.service.requestChannel(f.req(), { orgId: 'org1', channel: 'whatsapp', phone: '0532 111 22 33' });
+  assert.deepEqual(result.channels.whatsapp, { status: 'requested', phone: '+905321112233' });
+  const ig = await f.service.requestChannel(f.req(), { orgId: 'org1', channel: 'instagram', username: '@guzellik.salonu' });
+  assert.equal(ig.channels.instagram.username, 'guzellik.salonu');
+  assert.equal(ig.channels.whatsapp.status, 'requested', 'requesting one channel keeps the other');
+});

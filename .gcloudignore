@@ -1,0 +1,7 @@
+# Upload only the backend build context to Cloud Build.
+/*
+!/Dockerfile
+!/package.json
+!/package-lock.json
+!/index.js
+!/server/

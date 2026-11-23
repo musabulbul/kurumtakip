@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class SmsServiceResult {
   SmsServiceResult({required this.success, required this.message, this.rawResponse});
@@ -128,7 +129,7 @@ class SmsService {
       _log('sendSms stackTrace', stackTrace);
       return SmsServiceResult(
         success: false,
-        message: 'SMS gönderilirken hata oluştu: $e',
+        message: 'SMS gönderilirken hata oluştu: ${friendlyError(e)}',
       );
     }
   }
@@ -176,7 +177,7 @@ class SmsService {
       _log('fetchUserInformation stackTrace', stackTrace);
       return SmsServiceResult(
         success: false,
-        message: 'Kullanıcı bilgileri alınırken hata oluştu: $e',
+        message: 'Kullanıcı bilgileri alınırken hata oluştu: ${friendlyError(e)}',
       );
     }
   }

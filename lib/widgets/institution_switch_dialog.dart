@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../controllers/institution_controller.dart';
 import '../controllers/user_controller.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class InstitutionSwitchResult {
   final bool reset;
@@ -96,7 +98,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
     } catch (e) {
       setState(() {
         _loadingInstitutions = false;
-        _error = 'Kurumlar yüklenirken hata oluştu: $e';
+        _error = 'Kurumlar yüklenirken hata oluştu: ${friendlyError(e)}';
       });
     }
   }
@@ -130,7 +132,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
       });
     } catch (e) {
       setState(() {
-        _error = 'Roller yüklenirken hata oluştu: $e';
+        _error = 'Roller yüklenirken hata oluştu: ${friendlyError(e)}';
       });
     } finally {
       setState(() {
@@ -176,7 +178,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
       }
     } catch (e) {
       setState(() {
-        _error = 'Geçiş sırasında hata oluştu: $e';
+        _error = 'Geçiş sırasında hata oluştu: ${friendlyError(e)}';
         _submitting = false;
       });
     }
@@ -267,7 +269,10 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
                           ),
                     const SizedBox(height: 12),
                     if (_error != null)
-                      Text(_error!, style: const TextStyle(color: Colors.red)),
+                      Text(
+                        _error!,
+                        style: TextStyle(color: context.colors.error),
+                      ),
                   ],
                 ),
               ),

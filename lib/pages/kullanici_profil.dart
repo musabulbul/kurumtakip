@@ -17,6 +17,8 @@ import 'personel/izin_page.dart';
 import 'personel/performans_page.dart';
 import 'personel/personel_odeme_page.dart';
 import 'personel/pirim_tanimlari_page.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class UserProfilePage extends StatefulWidget {
   final String userDocId;
@@ -172,7 +174,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
       if (!mounted) return;
       final label = _fieldLabels[field] ?? field;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$label güncellenemedi: $e')),
+        SnackBar(content: Text('$label güncellenemedi: ${friendlyError(e)}')),
       );
     }
   }
@@ -280,7 +282,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Yetkiler güncellenemedi: $e')),
+        SnackBar(content: Text('Yetkiler güncellenemedi: ${friendlyError(e)}')),
       );
     } finally {
       if (mounted) {
@@ -361,7 +363,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Kullanıcı rengi güncellenemedi: $e')),
+        SnackBar(content: Text('Kullanıcı rengi güncellenemedi: ${friendlyError(e)}')),
       );
     }
   }
@@ -400,12 +402,12 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       color: color,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: isSelected ? Colors.black : Colors.transparent,
+                        color: isSelected ? context.colors.onSurface : Colors.transparent,
                         width: 2,
                       ),
                     ),
                     child: isSelected
-                        ? const Icon(Icons.check, size: 18, color: Colors.black)
+                        ? Icon(Icons.check, size: 18, color: context.colors.onSurface)
                         : null,
                   ),
                 );
@@ -518,20 +520,20 @@ class _UserProfilePageState extends State<UserProfilePage> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: context.colors.errorContainer,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.red.shade200),
+                  border: Border.all(color: context.colors.error),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.info_outline, size: 14, color: Colors.red.shade700),
+                    Icon(Icons.info_outline, size: 14, color: context.colors.error),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         ayrilmaDate != null
                             ? '${DateFormat('dd.MM.yyyy').format(ayrilmaDate)} tarihinden itibaren maaş işlenmez.'
                             : 'Personel ayrıldığı için maaş işlenmez.',
-                        style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                        style: TextStyle(fontSize: 12, color: context.colors.error),
                       ),
                     ),
                   ],
@@ -543,15 +545,15 @@ class _UserProfilePageState extends State<UserProfilePage> {
               onTap: () => _showMaasDialog(data),
               child: Row(
                 children: [
-                  const Icon(Icons.account_balance_wallet_outlined,
-                      size: 20, color: Colors.grey),
+                  Icon(Icons.account_balance_wallet_outlined,
+                      size: 20, color: context.colors.onSurfaceVariant),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Aylık Maaş',
-                            style: TextStyle(fontSize: 12, color: Colors.grey)),
+                        Text('Aylık Maaş',
+                            style: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant)),
                         Text(
                           aylikMaas != null
                               ? fmt.format(aylikMaas)
@@ -561,7 +563,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       ],
                     ),
                   ),
-                  const Icon(Icons.edit_outlined, size: 16, color: Colors.grey),
+                  Icon(Icons.edit_outlined, size: 16, color: context.colors.onSurfaceVariant),
                 ],
               ),
             ),
@@ -570,15 +572,15 @@ class _UserProfilePageState extends State<UserProfilePage> {
               onTap: () => _showIsBaslamaDialog(data),
               child: Row(
                 children: [
-                  const Icon(Icons.calendar_today_outlined,
-                      size: 20, color: Colors.grey),
+                  Icon(Icons.calendar_today_outlined,
+                      size: 20, color: context.colors.onSurfaceVariant),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('İşe Başlama Tarihi',
-                            style: TextStyle(fontSize: 12, color: Colors.grey)),
+                        Text('İşe Başlama Tarihi',
+                            style: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant)),
                         Text(
                           isBaslamaDate != null
                               ? dateFmt.format(isBaslamaDate)
@@ -588,7 +590,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       ],
                     ),
                   ),
-                  const Icon(Icons.edit_outlined, size: 16, color: Colors.grey),
+                  Icon(Icons.edit_outlined, size: 16, color: context.colors.onSurfaceVariant),
                 ],
               ),
             ),
@@ -663,7 +665,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),
-      color: Colors.orange.shade50,
+      color: context.status.warningContainer,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -672,13 +674,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
             Row(
               children: [
                 Icon(Icons.account_circle_outlined,
-                    color: Colors.orange.shade700),
+                    color: context.status.warning),
                 const SizedBox(width: 8),
                 Text(
                   'Giriş Hesabı Yok',
                   style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: Colors.orange.shade700),
+                      color: context.status.warning),
                 ),
               ],
             ),
@@ -786,7 +788,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Hata: $e')),
+        SnackBar(content: Text('Hata: ${friendlyError(e)}')),
       );
     }
   }
@@ -986,7 +988,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                         const SizedBox(height: 24),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red.shade600,
+                            backgroundColor: context.colors.error,
                           ),
                           onPressed: _confirmAccountDeletion,
                           icon: const Icon(Icons.delete_forever),
@@ -1083,7 +1085,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
       messenger.showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('Hesap silme başarısız: $e')),
+        SnackBar(content: Text('Hesap silme başarısız: ${friendlyError(e)}')),
       );
     }
   }
@@ -1104,13 +1106,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
     Color statusColor;
     String statusLabel;
     if (isAyrildi) {
-      statusColor = Colors.red;
+      statusColor = context.colors.error;
       statusLabel = 'İşten Ayrıldı';
     } else if (isPasif) {
-      statusColor = Colors.orange;
+      statusColor = context.status.warning;
       statusLabel = 'Pasif';
     } else {
-      statusColor = Colors.green;
+      statusColor = context.status.success;
       statusLabel = 'Aktif';
     }
 
@@ -1160,7 +1162,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                           : Icons.pause_circle_outline),
                       label: Text(isPasif ? 'Aktif Yap' : 'Pasif Yap'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: isPasif ? Colors.green : Colors.orange,
+                        foregroundColor: isPasif ? context.status.success : context.status.warning,
                       ),
                     ),
                   ),
@@ -1171,7 +1173,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       icon: const Icon(Icons.exit_to_app),
                       label: const Text('İşten Çıkar'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
+                        foregroundColor: context.colors.error,
                       ),
                     ),
                   ),
@@ -1185,7 +1187,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                   icon: const Icon(Icons.delete_forever),
                   label: const Text('Kalıcı Olarak Sil'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: Colors.red.shade700,
+                    backgroundColor: context.colors.error,
                   ),
                 ),
               ),
@@ -1209,11 +1211,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
       children: [
         Row(
           children: [
-            const Icon(Icons.calendar_today_outlined, size: 14, color: Colors.grey),
+            Icon(Icons.calendar_today_outlined, size: 14, color: context.colors.onSurfaceVariant),
             const SizedBox(width: 6),
             Text(
               'Ayrılma Tarihi: ${tarih != null ? dateFmt.format(tarih) : 'Belirtilmedi'}',
-              style: const TextStyle(fontSize: 13, color: Colors.grey),
+              style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant),
             ),
           ],
         ),
@@ -1222,12 +1224,12 @@ class _UserProfilePageState extends State<UserProfilePage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.notes_outlined, size: 14, color: Colors.grey),
+              Icon(Icons.notes_outlined, size: 14, color: context.colors.onSurfaceVariant),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   aciklama,
-                  style: const TextStyle(fontSize: 13, color: Colors.grey),
+                  style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant),
                 ),
               ),
             ],
@@ -1253,7 +1255,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Durum güncellenemedi: $e')),
+        SnackBar(content: Text('Durum güncellenemedi: ${friendlyError(e)}')),
       );
     }
   }
@@ -1312,7 +1314,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(backgroundColor: context.colors.error),
               child: const Text('İşten Çıkar'),
             ),
           ],
@@ -1347,7 +1349,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('İşlem başarısız: $e')),
+        SnackBar(content: Text('İşlem başarısız: ${friendlyError(e)}')),
       );
     }
   }
@@ -1371,7 +1373,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
               Navigator.pop(ctx);
               await _kaliciOlarakSil();
             },
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade800),
+            style: FilledButton.styleFrom(backgroundColor: context.colors.error),
             child: const Text('Kalıcı Olarak Sil'),
           ),
         ],
@@ -1421,7 +1423,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Silme işlemi başarısız: $e')),
+        SnackBar(content: Text('Silme işlemi başarısız: ${friendlyError(e)}')),
       );
     }
   }
@@ -1442,7 +1444,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
       navigator.pushReplacementNamed('/kullanicilar');
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('Kullanıcı silinirken hata oluştu: $e')),
+        SnackBar(content: Text('Kullanıcı silinirken hata oluştu: ${friendlyError(e)}')),
       );
     }
   }

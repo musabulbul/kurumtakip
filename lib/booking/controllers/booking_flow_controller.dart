@@ -10,6 +10,7 @@ import '../../services/booking_api_service.dart';
 import '../../services/customer_service.dart';
 import '../../services/org_public_service.dart';
 import '../../services/phone_verification_service.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 enum BookingStep { phone, customer, service, staff, dateTime, confirm, success }
 
@@ -104,7 +105,7 @@ class BookingFlowController extends ChangeNotifier {
         );
       }
     } catch (e) {
-      errorMessage = 'Kurum bilgileri yüklenemedi: $e';
+      errorMessage = 'Kurum bilgileri yüklenemedi: ${friendlyError(e)}';
     } finally {
       isLoading = false;
       _notify();

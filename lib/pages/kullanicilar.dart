@@ -7,6 +7,8 @@ import 'package:kurum_takip/pages/kullanici_ekle.dart';
 import 'package:kurum_takip/pages/kullanici_profil.dart';
 import 'package:kurum_takip/utils/export_utils.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class Kullanicilar extends StatefulWidget {
   const Kullanicilar({Key? key}) : super(key: key);
@@ -42,10 +44,13 @@ class _KullanicilarState extends State<Kullanicilar> {
       } else {
         matchesDurum = durum != "ayrildi";
       }
-      bool matchesGenel = genel.isEmpty ||
+      bool matchesGenel =
+          genel.isEmpty ||
           e["adi"].toString().toUpperCase().contains(genel.toUpperCase()) ||
           e["soyadi"].toString().toUpperCase().contains(genel.toUpperCase());
-      bool matchesRol = rol.isEmpty || e["rol"].toString().toUpperCase().contains(rol.toUpperCase());
+      bool matchesRol =
+          rol.isEmpty ||
+          e["rol"].toString().toUpperCase().contains(rol.toUpperCase());
       return matchesDurum && matchesGenel && matchesRol;
     }).toList();
   }
@@ -98,7 +103,8 @@ class _KullanicilarState extends State<Kullanicilar> {
     } catch (e) {
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Kullanıcılar yüklenirken bir hata oluştu: $e';
+        _errorMessage =
+            'Kullanıcılar yüklenirken bir hata oluştu: ${friendlyError(e)}';
       });
     }
   }
@@ -117,13 +123,15 @@ class _KullanicilarState extends State<Kullanicilar> {
       fileBaseName: 'Kullanicilar',
       headers: ['Adı', 'Soyadı', 'Rol', 'Kısa Ad', 'E-posta'],
       rows: data
-          .map((row) => [
-                row['adi']?.toString() ?? '',
-                row['soyadi']?.toString() ?? '',
-                row['rol']?.toString() ?? '',
-                row['kisaad']?.toString() ?? '',
-                row['email']?.toString() ?? '',
-              ])
+          .map(
+            (row) => [
+              row['adi']?.toString() ?? '',
+              row['soyadi']?.toString() ?? '',
+              row['rol']?.toString() ?? '',
+              row['kisaad']?.toString() ?? '',
+              row['email']?.toString() ?? '',
+            ],
+          )
           .toList(),
     );
   }
@@ -207,7 +215,9 @@ class _KullanicilarState extends State<Kullanicilar> {
               value: dropDown1Value,
               decoration: InputDecoration(
                 labelText: 'Rol',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               items: roller
                   .map(
@@ -231,10 +241,15 @@ class _KullanicilarState extends State<Kullanicilar> {
               value: _calisanDurumuFilter,
               decoration: InputDecoration(
                 labelText: 'Çalışan Durumu',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               items: const [
-                DropdownMenuItem(value: 'aktif', child: Text('Aktif Çalışanlar')),
+                DropdownMenuItem(
+                  value: 'aktif',
+                  child: Text('Aktif Çalışanlar'),
+                ),
                 DropdownMenuItem(value: 'ayrildi', child: Text('Ayrılanlar')),
               ],
               onChanged: (value) {
@@ -284,7 +299,7 @@ class _KullanicilarState extends State<Kullanicilar> {
 
   Widget _buildContent() {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const AppLoadingList();
     }
 
     if (_errorMessage != null) {
@@ -292,7 +307,7 @@ class _KullanicilarState extends State<Kullanicilar> {
         child: Text(
           _errorMessage!,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.red),
+          style: TextStyle(color: context.colors.error),
         ),
       );
     }
@@ -316,17 +331,19 @@ class _KullanicilarState extends State<Kullanicilar> {
         final bool isPasif = durum == 'pasif';
 
         return Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: ListTile(
             leading: CircleAvatar(
-              backgroundColor: isPasif ? Colors.orange.shade100 : null,
+              backgroundColor: isPasif ? context.status.warningContainer : null,
               child: Text(initials),
             ),
             title: Text(
               "${item['adi']} ${item['soyadi']}",
               style: TextStyle(
                 fontWeight: FontWeight.bold,
-                color: isPasif ? Colors.grey : null,
+                color: isPasif ? context.colors.onSurfaceVariant : null,
               ),
             ),
             subtitle: Text(item['email']),
@@ -356,7 +373,11 @@ class _KullanicilarState extends State<Kullanicilar> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.groups_outlined, size: 64, color: Colors.grey),
+          Icon(
+            Icons.groups_outlined,
+            size: 64,
+            color: context.colors.onSurfaceVariant,
+          ),
           const SizedBox(height: 12),
           const Text(
             'Kriterlere uygun kullanıcı bulunamadı.',

@@ -10,6 +10,7 @@ import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../models/booking_settings.dart';
 import '../../utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class OnlineBookingSettingsPage extends StatefulWidget {
   const OnlineBookingSettingsPage({super.key});
@@ -203,7 +204,7 @@ class _OnlineBookingSettingsPageState extends State<OnlineBookingSettingsPage> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Ayarlar yüklenemedi: $e';
+        _errorMessage = 'Ayarlar yüklenemedi: ${friendlyError(e)}';
       });
     }
   }
@@ -284,7 +285,7 @@ class _OnlineBookingSettingsPageState extends State<OnlineBookingSettingsPage> {
       _showSnack('Ayarlar kaydedildi.');
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Kaydetme başarısız: $e');
+      _showSnack('Kaydetme başarısız: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -313,7 +314,7 @@ class _OnlineBookingSettingsPageState extends State<OnlineBookingSettingsPage> {
       );
       return await task.ref.getDownloadURL();
     } catch (e) {
-      if (mounted) _showSnack('Görsel yüklenemedi: $e');
+      if (mounted) _showSnack('Görsel yüklenemedi: ${friendlyError(e)}');
       return null;
     } finally {
       if (mounted) setState(() => _isUploadingImage = false);

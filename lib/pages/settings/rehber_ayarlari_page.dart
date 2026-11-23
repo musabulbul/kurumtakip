@@ -11,6 +11,7 @@ import '../../controllers/user_controller.dart';
 import '../../utils/phone_utils.dart';
 import '../../utils/text_utils.dart';
 import '../../widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
 
 const _kPrefPrefix = 'contact_name_prefix';
 const _kPrefSuffix = 'contact_name_suffix';
@@ -96,7 +97,7 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                         Text(
                           'Danışan telefon rehberine eklenirken ismin başına veya sonuna eklenecek metni belirleyin.',
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: Colors.grey[600],
+                                color: context.colors.onSurfaceVariant,
                               ),
                         ),
                         const SizedBox(height: 16),
@@ -122,7 +123,7 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                           decoration: BoxDecoration(
-                            color: Colors.grey[100],
+                            color: context.colors.surfaceContainerHigh,
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Column(
@@ -131,7 +132,7 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                               Text(
                                 'Önizleme',
                                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                      color: Colors.grey[600],
+                                      color: context.colors.onSurfaceVariant,
                                     ),
                               ),
                               const SizedBox(height: 4),
@@ -161,12 +162,12 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                       ListTile(
                         leading: Icon(
                           Icons.contacts_outlined,
-                          color: kIsWeb ? Colors.grey : null,
+                          color: kIsWeb ? context.colors.onSurfaceVariant : null,
                         ),
                         title: Text(
                           'Rehberden Toplu İçe Aktar',
                           style: kIsWeb
-                              ? TextStyle(color: Colors.grey[600])
+                              ? TextStyle(color: context.colors.onSurfaceVariant)
                               : null,
                         ),
                         subtitle: const Text(
@@ -188,14 +189,14 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                           child: Row(
                             children: [
                               Icon(Icons.info_outline,
-                                  size: 14, color: Colors.orange[700]),
+                                  size: 14, color: context.status.warning),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
                                   'Bu özellik yalnızca Android ve iOS uygulamasında kullanılabilir.',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: Colors.orange[700],
+                                    color: context.status.warning,
                                   ),
                                 ),
                               ),
@@ -426,8 +427,8 @@ class _ContactImportPageState extends State<_ContactImportPage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.contacts_outlined,
-                            size: 48, color: Colors.grey),
+                        Icon(Icons.contacts_outlined,
+                            size: 48, color: context.colors.onSurfaceVariant),
                         const SizedBox(height: 16),
                         Text(
                           _permissionError!,
@@ -466,7 +467,7 @@ class _ContactImportPageState extends State<_ContactImportPage> {
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall
-                                ?.copyWith(color: Colors.grey),
+                                ?.copyWith(color: context.colors.onSurfaceVariant),
                           ),
                           const Spacer(),
                           TextButton(

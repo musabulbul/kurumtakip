@@ -33,6 +33,8 @@ import 'settings/ai_platform_settings_page.dart';
 import 'settings/gizlilik_politikasi_page.dart';
 import 'package:kurum_takip/widgets/support_chat.dart';
 import 'package:kurum_takip/widgets/mebs_logo.dart';
+import 'package:kurum_takip/widgets/appearance_sheet.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
@@ -429,6 +431,14 @@ class _SearchPageState extends State<SearchPage> {
                     Navigator.of(context).pushNamed('/kurulum');
                   },
                 ),
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('Görünüm'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showAppearanceSheet(context);
+                },
+              ),
               ListTile(
                 leading: const Icon(Icons.help_outline),
                 title: const Text('Yardım'),
@@ -834,7 +844,13 @@ class _SearchPageState extends State<SearchPage> {
                     const SizedBox(height: 8),
                     Expanded(
                       child: filtered.isEmpty
-                          ? const Center(child: Text('Danışan bulunamadı.'))
+                          ? const AppEmptyState(
+                              icon: Icons.person_search_outlined,
+                              title: 'Danışan bulunamadı',
+                              message:
+                                  'Aramanızı değiştirin veya yeni danışan ekleyin.',
+                              compact: true,
+                            )
                           : ListView.separated(
                               itemCount: filtered.length,
                               separatorBuilder: (_, __) =>
@@ -1144,10 +1160,13 @@ class _SearchPageState extends State<SearchPage> {
       stream: query.snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Center(child: Text('Rezervasyonlar yüklenemedi.'));
+          return AppErrorState(
+            error: snapshot.error,
+            title: 'Randevular yüklenemedi',
+          );
         }
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const AppLoadingList(itemCount: 5);
         }
 
         final allItems = snapshot.data!.docs
@@ -1175,7 +1194,13 @@ class _SearchPageState extends State<SearchPage> {
           return Center(
             child: Padding(
               padding: _pagePadding,
-              child: const Text('Bu gün için randevu yok.'),
+              child: const AppEmptyState(
+                icon: Icons.event_available_outlined,
+                title: 'Bu gün için randevu yok',
+                message:
+                    'Takvimde boş bir saate dokunarak randevu oluşturabilirsiniz.',
+                compact: true,
+              ),
             ),
           );
         }
@@ -1625,7 +1650,11 @@ class _SearchPageState extends State<SearchPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('WhatsApp mesajı hazırlanamadı: $error')),
+        SnackBar(
+          content: Text(
+            'WhatsApp mesajı hazırlanamadı: ${friendlyError(error)}',
+          ),
+        ),
       );
     }
   }
@@ -1811,7 +1840,9 @@ class _SearchPageState extends State<SearchPage> {
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text('Şifre güncellenemedi: $e'),
+                                  content: Text(
+                                    'Şifre güncellenemedi: ${friendlyError(e)}',
+                                  ),
                                 ),
                               );
                             }
@@ -3035,11 +3066,12 @@ class _NotificationSheetState extends State<_NotificationSheet> {
                 }
                 final notifications = snapshot.data ?? [];
                 if (notifications.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text('Henüz bildirim yok.'),
-                    ),
+                  return const AppEmptyState(
+                    icon: Icons.notifications_none_outlined,
+                    title: 'Henüz bildirim yok',
+                    message:
+                        'Yeni online randevular ve size atanan randevular burada görünür.',
+                    compact: true,
                   );
                 }
                 return ListView.separated(

@@ -10,6 +10,7 @@ import '../models/org_public_profile.dart';
 import '../models/org_service.dart';
 import 'booking_api_service.dart';
 import 'phone_verification_service.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 // ─── Veri Modelleri ──────────────────────────────────────────────────────────
 
@@ -215,7 +216,7 @@ Sunduğumuz Hizmetler:
 $hizmetler
 $mekanBloku$personelBloku$kampanyaBloku$extraBlok
 Görevin:
-${fiyatNotu}- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi ver, soruları cevapla.
+$fiyatNotu- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi ver, soruları cevapla.
 - Hizmet açıklaması yoksa adından yola çıkarak kendi bilginle açıkla.
 - Kuruma özel talimatlar varsa onlara uy; cihaz/makine bilgisi varsa kullan.
 - Aktif kampanyaları uygun yerde belirt.
@@ -559,7 +560,7 @@ ${fiyatNotu}- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi v
         'sure': '${service.durationMinutes} dakika',
       };
     } catch (e) {
-      return {'hata': 'Müsait saatler alınırken hata oluştu: $e'};
+      return {'hata': 'Müsait saatler alınırken hata oluştu: ${friendlyError(e)}'};
     }
   }
 

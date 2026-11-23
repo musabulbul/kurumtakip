@@ -6,6 +6,7 @@ import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/export_utils.dart';
 import 'package:kurum_takip/utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class DanisanHesaplariPage extends StatefulWidget {
   const DanisanHesaplariPage({super.key});
@@ -54,7 +55,8 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     final selectedSort = _accountSortOptions.contains(_selectedAccountSort)
         ? _selectedAccountSort
         : _accountSortBalance;
-    final selectedPackageFilter = packageFilterOptions.contains(_selectedPackageFilter)
+    final selectedPackageFilter =
+        packageFilterOptions.contains(_selectedPackageFilter)
         ? _selectedPackageFilter
         : _allFilter;
 
@@ -120,14 +122,15 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
                 return const Text('Danışanlar yüklenemedi.');
               }
               if (!studentSnapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
+                return const AppLoadingList();
               }
 
               final studentDocs = studentSnapshot.data!.docs;
 
               return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: FirebaseFirestore.instance
-                    .collectionGroup('odemeler').where('kurumId', isEqualTo: institutionId)
+                    .collectionGroup('odemeler')
+                    .where('kurumId', isEqualTo: institutionId)
                     .snapshots(),
                 builder: (context, paymentSnapshot) {
                   if (paymentSnapshot.hasError) {
@@ -162,7 +165,8 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
                         final payments = paymentTotals[doc.id] ?? 0;
                         final debt = balance + payments;
                         final summary = packageSummaries[doc.id];
-                        final hasActivePackage = summary?.hasActivePackage ?? false;
+                        final hasActivePackage =
+                            summary?.hasActivePackage ?? false;
                         final sessionLabel = _formatPackageSessions(summary);
 
                         if (selectedPackageFilter == _packageFilterActive &&
@@ -207,11 +211,16 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
 
                       return Column(
                         children: [
-                          _buildAccountSummaryCard(accounts.length, totalBalance),
+                          _buildAccountSummaryCard(
+                            accounts.length,
+                            totalBalance,
+                          ),
                           const SizedBox(height: 12),
                           if (accounts.isEmpty)
                             const Center(
-                              child: Text('Filtrelere uygun danışan bulunamadı.'),
+                              child: Text(
+                                'Filtrelere uygun danışan bulunamadı.',
+                              ),
                             )
                           else
                             ...accounts.map(_buildStudentAccountCard),
@@ -237,12 +246,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     return DropdownButtonFormField<String>(
       value: value,
       items: options
-          .map(
-            (option) => DropdownMenuItem(
-              value: option,
-              child: Text(option),
-            ),
-          )
+          .map((option) => DropdownMenuItem(value: option, child: Text(option)))
           .toList(),
       onChanged: (selected) {
         if (selected == null) {
@@ -283,8 +287,11 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     List<QueryDocumentSnapshot<Map<String, dynamic>>> studentDocs,
   ) async {
     final summaries = <String, _PackageSummary>{};
-    final snapshot = await FirebaseFirestore.instance.collectionGroup('paketler')
-      .where('kurumId', isEqualTo: institutionId).where('durum', isEqualTo: 'aktif').get();
+    final snapshot = await FirebaseFirestore.instance
+        .collectionGroup('paketler')
+        .where('kurumId', isEqualTo: institutionId)
+        .where('durum', isEqualTo: 'aktif')
+        .get();
     for (final doc in snapshot.docs) {
       final id = doc.reference.parent.parent?.id;
       if (id == null) continue;
@@ -310,8 +317,9 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
         continue;
       }
       for (final entry in operations) {
-        final map =
-            entry is Map ? Map<String, dynamic>.from(entry) : <String, dynamic>{};
+        final map = entry is Map
+            ? Map<String, dynamic>.from(entry)
+            : <String, dynamic>{};
         final unlimited = (map['sinirsiz'] ?? false) == true;
         if (unlimited) {
           summary.hasUnlimited = true;
@@ -322,10 +330,13 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
         final remainingSessions = _readInt(map['kalanSeans']);
         final hasRemaining = map.containsKey('kalanSeans');
         final resolvedTotal = totalSessions > 0 ? totalSessions : 0;
-        final resolvedRemaining =
-            hasRemaining ? remainingSessions : (resolvedTotal - doneSessions);
+        final resolvedRemaining = hasRemaining
+            ? remainingSessions
+            : (resolvedTotal - doneSessions);
         summary.totalSessions += resolvedTotal;
-        summary.remainingSessions += resolvedRemaining > 0 ? resolvedRemaining : 0;
+        summary.remainingSessions += resolvedRemaining > 0
+            ? resolvedRemaining
+            : 0;
       }
     }
   }
@@ -470,15 +481,23 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     ExportUtils.shareExcel(
       context: context,
       fileBaseName: 'danisan_hesaplari',
-      headers: const ['Danışan', 'Bakiye (TL)', 'Borç (TL)', 'Ödeme (TL)', 'Seans'],
+      headers: const [
+        'Danışan',
+        'Bakiye (TL)',
+        'Borç (TL)',
+        'Ödeme (TL)',
+        'Seans',
+      ],
       rows: _cachedAccounts
-          .map((e) => [
-                e.name,
-                _formatPrice(e.balance),
-                _formatPrice(e.debt),
-                _formatPrice(e.payments),
-                e.sessionLabel.isNotEmpty ? e.sessionLabel : '-',
-              ])
+          .map(
+            (e) => [
+              e.name,
+              _formatPrice(e.balance),
+              _formatPrice(e.debt),
+              _formatPrice(e.payments),
+              e.sessionLabel.isNotEmpty ? e.sessionLabel : '-',
+            ],
+          )
           .toList(),
     );
   }
@@ -489,13 +508,15 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
       title: 'Danışan Hesapları',
       headers: const ['Danışan', 'Bakiye', 'Borç', 'Ödeme', 'Seans'],
       rows: _cachedAccounts
-          .map((e) => [
-                e.name,
-                '${_formatPrice(e.balance)} TL',
-                '${_formatPrice(e.debt)} TL',
-                '${_formatPrice(e.payments)} TL',
-                e.sessionLabel.isNotEmpty ? e.sessionLabel : '-',
-              ])
+          .map(
+            (e) => [
+              e.name,
+              '${_formatPrice(e.balance)} TL',
+              '${_formatPrice(e.debt)} TL',
+              '${_formatPrice(e.payments)} TL',
+              e.sessionLabel.isNotEmpty ? e.sessionLabel : '-',
+            ],
+          )
           .toList(),
     );
   }

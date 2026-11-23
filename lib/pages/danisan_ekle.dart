@@ -11,6 +11,8 @@ import '../controllers/user_controller.dart';
 import '../services/customer_service.dart';
 import '../utils/phone_utils.dart';
 import '../utils/text_utils.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class DanisanEklePage extends StatefulWidget {
   const DanisanEklePage({
@@ -247,7 +249,7 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
             content: Text(
               'Bu telefon numarası zaten kayıtlı: ${existing.fullName}',
             ),
-            backgroundColor: Colors.red,
+            backgroundColor: context.colors.error,
           ),
         );
         return;
@@ -295,7 +297,7 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Danışan kaydedilemedi: $error')),
+        SnackBar(content: Text('Danışan kaydedilemedi: ${friendlyError(error)}')),
       );
     } finally {
       if (mounted) {

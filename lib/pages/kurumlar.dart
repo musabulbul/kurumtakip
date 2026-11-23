@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../controllers/user_controller.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class KurumlarPage extends StatefulWidget {
   const KurumlarPage({super.key, this.initialKurumkodu});
@@ -100,7 +102,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
     } catch (e) {
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Kurumlar yüklenirken hata oluştu: $e';
+        _errorMessage = 'Kurumlar yüklenirken hata oluştu: ${friendlyError(e)}';
       });
     }
   }
@@ -490,7 +492,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text('Kurum kaydedilirken hata oluştu: $e'),
+                            content: Text('Kurum kaydedilirken hata oluştu: ${friendlyError(e)}'),
                           ),
                         );
                       }
@@ -579,7 +581,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
             ElevatedButton(
               onPressed: () => Navigator.pop(context, true),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
+                backgroundColor: context.colors.error,
               ),
               child: const Text('Sil'),
             ),
@@ -618,7 +620,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Kurum silinemedi: $e')),
+          SnackBar(content: Text('Kurum silinemedi: ${friendlyError(e)}')),
         );
       }
     }

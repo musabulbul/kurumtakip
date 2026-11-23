@@ -184,9 +184,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          appBar: AppBar(actions: const [SupportChatButton()]),
-        ),
+        home: Scaffold(appBar: AppBar(actions: const [SupportChatButton()])),
       ),
     );
     await tester.tap(find.byTooltip('Destek asistanı'));

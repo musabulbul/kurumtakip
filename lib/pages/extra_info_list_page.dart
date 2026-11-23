@@ -9,6 +9,7 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 
 import '../controllers/institution_controller.dart';
 import 'danisan_profil.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class ExtraInfoListPage extends StatefulWidget {
   const ExtraInfoListPage({super.key});
@@ -276,7 +277,7 @@ class _ExtraInfoListPageState extends State<ExtraInfoListPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Excel oluşturulamadı: $error')),
+        SnackBar(content: Text('Excel oluşturulamadı: ${friendlyError(error)}')),
       );
     } finally {
       if (mounted) {

@@ -14,6 +14,7 @@ import '../utils/account_status_utils.dart';
 import '../widgets/adaptive_navigation.dart';
 import 'detayli_ara.dart';
 import 'raporlar/raporlar_page.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
 
 class HomePage extends StatefulWidget {
   @override
@@ -325,9 +326,9 @@ class _ExpiryWarningDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      icon: const Icon(
+      icon: Icon(
         Icons.warning_amber_rounded,
-        color: Colors.orange,
+        color: context.status.warning,
         size: 36,
       ),
       title: const Text('Sözleşme Süresi Uyarısı', textAlign: TextAlign.center),

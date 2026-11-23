@@ -19,6 +19,7 @@ import '../../services/phone_verification_service.dart';
 import '../controllers/booking_flow_controller.dart';
 import '../widgets/ai_booking_assistant.dart';
 import '../widgets/booking_status_views.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
 
 class OrgBookingPage extends StatefulWidget {
   const OrgBookingPage({super.key, required this.slug});
@@ -1340,7 +1341,7 @@ class _PackageCard extends StatelessWidget {
                               alpha: 0.3,
                             ),
                             valueColor: AlwaysStoppedAnimation(
-                              Colors.green.shade600,
+                              context.status.success,
                             ),
                           ),
                         ),
@@ -1487,7 +1488,7 @@ class _PackageCard extends StatelessWidget {
                         size: 15,
                         color: disabled
                             ? cs.outline.withValues(alpha: 0.5)
-                            : Colors.green.shade600,
+                            : context.status.success,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -1525,7 +1526,7 @@ class _PackageCard extends StatelessWidget {
                           alpha: 0.25,
                         ),
                         valueColor: AlwaysStoppedAnimation(
-                          disabled ? cs.outlineVariant : Colors.green.shade600,
+                          disabled ? cs.outlineVariant : context.status.success,
                         ),
                       ),
                     ),
@@ -2357,14 +2358,14 @@ class _SuccessStep extends StatelessWidget {
               width: 80,
               height: 80,
               decoration: BoxDecoration(
-                color: Colors.green.shade50,
+                color: context.status.successContainer,
                 shape: BoxShape.circle,
-                border: Border.all(color: Colors.green.shade200, width: 2),
+                border: Border.all(color: context.status.success, width: 2),
               ),
               child: Icon(
                 Icons.check_rounded,
                 size: 48,
-                color: Colors.green.shade600,
+                color: context.status.success,
               ),
             ),
             const SizedBox(height: 20),
@@ -2551,7 +2552,7 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
                             fontWeight: FontWeight.w700,
                             color: customer.bakiye > 0
                                 ? cs.error
-                                : Colors.green.shade700,
+                                : context.status.success,
                           ),
                         ),
                         const SizedBox(width: 4),
@@ -2666,7 +2667,7 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: e.credit > 0
-                                          ? Colors.green.shade700
+                                          ? context.status.success
                                           : null,
                                     ),
                                   ),
@@ -2679,7 +2680,7 @@ class _CustomerWelcomeCardState extends State<_CustomerWelcomeCard> {
                                       fontWeight: FontWeight.w600,
                                       color: bal < 0
                                           ? cs.error
-                                          : Colors.green.shade700,
+                                          : context.status.success,
                                     ),
                                   ),
                                 ),

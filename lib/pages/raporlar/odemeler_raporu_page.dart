@@ -7,6 +7,7 @@ import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/export_utils.dart';
 import 'package:kurum_takip/utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class OdemelerRaporuPage extends StatefulWidget {
   const OdemelerRaporuPage({super.key});
@@ -64,13 +65,26 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collectionGroup('odemeler').where('kurumId', isEqualTo: institutionId).where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(_startDate)).where('createdAt', isLessThan: Timestamp.fromDate(_endDate.add(const Duration(days: 1)))).snapshots(),
+        stream: FirebaseFirestore.instance
+            .collectionGroup('odemeler')
+            .where('kurumId', isEqualTo: institutionId)
+            .where(
+              'createdAt',
+              isGreaterThanOrEqualTo: Timestamp.fromDate(_startDate),
+            )
+            .where(
+              'createdAt',
+              isLessThan: Timestamp.fromDate(
+                _endDate.add(const Duration(days: 1)),
+              ),
+            )
+            .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(child: Text('Gelirler yüklenemedi.'));
           }
           if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const AppLoadingList();
           }
 
           final entries = snapshot.data!.docs
@@ -85,10 +99,12 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
             entries.map((entry) => entry.receivedByName).toList(),
           );
 
-          final selectedType =
-              typeOptions.contains(_selectedType) ? _selectedType : _allFilter;
-          final selectedReceiver =
-              receiverOptions.contains(_selectedReceiver) ? _selectedReceiver : _allFilter;
+          final selectedType = typeOptions.contains(_selectedType)
+              ? _selectedType
+              : _allFilter;
+          final selectedReceiver = receiverOptions.contains(_selectedReceiver)
+              ? _selectedReceiver
+              : _allFilter;
 
           final filtered = entries.where((entry) {
             if (selectedType != _allFilter && entry.typeLabel != selectedType) {
@@ -109,8 +125,10 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
             return true;
           }).toList();
 
-          final totalAmount =
-              filtered.fold<double>(0, (sum, item) => sum + item.amount);
+          final totalAmount = filtered.fold<double>(
+            0,
+            (sum, item) => sum + item.amount,
+          );
           _cachedFiltered = filtered;
 
           return ListView(
@@ -189,12 +207,7 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
     return DropdownButtonFormField<String>(
       value: value,
       items: options
-          .map(
-            (option) => DropdownMenuItem(
-              value: option,
-              child: Text(option),
-            ),
-          )
+          .map((option) => DropdownMenuItem(value: option, child: Text(option)))
           .toList(),
       onChanged: (selected) {
         if (selected == null) {
@@ -215,14 +228,8 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
       spacing: 8,
       runSpacing: 8,
       children: [
-        OutlinedButton(
-          onPressed: _setYesterdayRange,
-          child: const Text('Dün'),
-        ),
-        OutlinedButton(
-          onPressed: _setTodayRange,
-          child: const Text('Bugün'),
-        ),
+        OutlinedButton(onPressed: _setYesterdayRange, child: const Text('Dün')),
+        OutlinedButton(onPressed: _setTodayRange, child: const Text('Bugün')),
         OutlinedButton(
           onPressed: _setThisMonthRange,
           child: const Text('Bu Ay'),
@@ -276,7 +283,9 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
   }
 
   void _setYesterdayRange() {
-    final yesterday = DateUtils.dateOnly(DateTime.now().subtract(const Duration(days: 1)));
+    final yesterday = DateUtils.dateOnly(
+      DateTime.now().subtract(const Duration(days: 1)),
+    );
     setState(() {
       _startDate = yesterday;
       _endDate = yesterday;
@@ -451,18 +460,27 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
     ExportUtils.shareExcel(
       context: context,
       fileBaseName: 'gelir_raporu',
-      headers: const ['Tür', 'Tutar (TL)', 'Ödeyen', 'Geliri Alan', 'Açıklama', 'Tarih'],
+      headers: const [
+        'Tür',
+        'Tutar (TL)',
+        'Ödeyen',
+        'Geliri Alan',
+        'Açıklama',
+        'Tarih',
+      ],
       rows: _cachedFiltered
-          .map((e) => [
-                e.typeLabel,
-                _formatPrice(e.amount),
-                e.paidByName,
-                e.receivedByName,
-                e.note,
-                e.createdAt != null
-                    ? DateFormat('dd.MM.yyyy HH:mm').format(e.createdAt!)
-                    : '',
-              ])
+          .map(
+            (e) => [
+              e.typeLabel,
+              _formatPrice(e.amount),
+              e.paidByName,
+              e.receivedByName,
+              e.note,
+              e.createdAt != null
+                  ? DateFormat('dd.MM.yyyy HH:mm').format(e.createdAt!)
+                  : '',
+            ],
+          )
           .toList(),
     );
   }
@@ -473,16 +491,18 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
       title: 'Gelir Raporu',
       headers: const ['Tür', 'Tutar', 'Ödeyen', 'Alan', 'Açıklama', 'Tarih'],
       rows: _cachedFiltered
-          .map((e) => [
-                e.typeLabel,
-                '${_formatPrice(e.amount)} TL',
-                e.paidByName,
-                e.receivedByName,
-                e.note,
-                e.createdAt != null
-                    ? DateFormat('dd.MM.yyyy HH:mm').format(e.createdAt!)
-                    : '',
-              ])
+          .map(
+            (e) => [
+              e.typeLabel,
+              '${_formatPrice(e.amount)} TL',
+              e.paidByName,
+              e.receivedByName,
+              e.note,
+              e.createdAt != null
+                  ? DateFormat('dd.MM.yyyy HH:mm').format(e.createdAt!)
+                  : '',
+            ],
+          )
           .toList(),
     );
   }

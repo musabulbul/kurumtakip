@@ -3,8 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import 'phone_verification_service.dart';
+import '../widgets/app_states.dart';
 
-class OnboardingException implements Exception {
+class OnboardingException implements UserFacingException {
   const OnboardingException(this.code);
   final String code;
   @override

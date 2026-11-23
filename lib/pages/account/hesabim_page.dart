@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/billing_service.dart';
 import 'billing_profile_form.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 /// Account area: current package, Mebs AI add-on, usage, invoice details and
 /// payments. Purchases happen only on the web admin app.
@@ -149,7 +151,7 @@ class _HesabimPageState extends State<HesabimPage> {
     avatar: Icon(
       active ? Icons.check_circle : Icons.info_outline,
       size: 18,
-      color: active ? Colors.green.shade700 : Colors.orange.shade800,
+      color: active ? context.status.success : context.status.warning,
     ),
     label: Text(active ? activeText : passiveText),
   );
@@ -289,7 +291,14 @@ class _HesabimPageState extends State<HesabimPage> {
         ),
       ]),
       _section('Ödeme geçmişi', Icons.history, [
-        if (orders.isEmpty) const Text('Henüz ödeme yok.'),
+        if (orders.isEmpty)
+          const AppEmptyState(
+            icon: Icons.receipt_long_outlined,
+            title: 'Henüz ödeme yok',
+            message:
+                'Satın aldığınız paketler ve ödemeleriniz burada listelenir.',
+            compact: true,
+          ),
         for (final o in orders)
           ListTile(
             contentPadding: EdgeInsets.zero,

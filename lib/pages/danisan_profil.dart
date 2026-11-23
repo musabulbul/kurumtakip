@@ -23,6 +23,8 @@ import '../utils/text_utils.dart';
 import '../services/notification_service.dart';
 import '../services/photo_storage_service.dart';
 import '../services/admin_reservation_service.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 enum _ProfileMenuAction { delete }
 
@@ -1800,7 +1802,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Paket oluşturulamadı: $error')),
+          SnackBar(content: Text('Paket oluşturulamadı: ${friendlyError(error)}')),
         );
       }
     }
@@ -2118,7 +2120,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Paket güncellenemedi: $error')),
+          SnackBar(content: Text('Paket güncellenemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -2434,7 +2436,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('İşlem kaydedilemedi: $error')),
+          SnackBar(content: Text('İşlem kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -2509,7 +2511,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Paket eklenemedi: $error')),
+          SnackBar(content: Text('Paket eklenemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -3359,7 +3361,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Satış kaydedilemedi: $error')),
+          SnackBar(content: Text('Satış kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -4900,7 +4902,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('İşlem kaydedilemedi: $error')),
+          SnackBar(content: Text('İşlem kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -5524,7 +5526,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                         } catch (e) {
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Malzemeler kaydedilemedi: $e')),
+                              SnackBar(content: Text('Malzemeler kaydedilemedi: ${friendlyError(e)}')),
                             );
                           }
                           setDlg(() => isSaving = false);
@@ -5907,7 +5909,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf silinemedi: $error')),
+          SnackBar(content: Text('Fotoğraf silinemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -6026,7 +6028,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf eklenemedi: $error')),
+          SnackBar(content: Text('Fotoğraf eklenemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -6155,7 +6157,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf eklenemedi: $error')),
+          SnackBar(content: Text('Fotoğraf eklenemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -6594,7 +6596,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rezervasyon silinemedi: $error')),
+          SnackBar(content: Text('Rezervasyon silinemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -7256,7 +7258,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rezervasyon kaydedilemedi: $error')),
+          SnackBar(content: Text('Rezervasyon kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -7370,7 +7372,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Ödeme kaydedilemedi: $error')),
+          SnackBar(content: Text('Ödeme kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -7452,7 +7454,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('İşlem kaydedilemedi: $error')),
+          SnackBar(content: Text('İşlem kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -7572,7 +7574,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rezervasyon güncellenemedi: $error')),
+          SnackBar(content: Text('Rezervasyon güncellenemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -8052,7 +8054,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         IconButton(
           tooltip: 'Ara',
           onPressed: phone.isEmpty ? null : () => _launchExternalUrl('tel:$phone'),
-          icon: const Icon(Icons.call, color: Colors.green),
+          icon: Icon(Icons.call, color: context.status.success),
         ),
         IconButton(
           tooltip: 'WhatsApp',
@@ -8071,7 +8073,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
           tooltip: 'Konum Gönder',
           onPressed:
               phone.isEmpty ? null : () => _sendLocationViaWhatsApp(phone),
-          icon: const Icon(Icons.location_on_rounded, color: Colors.orange),
+          icon: Icon(Icons.location_on_rounded, color: context.status.warning),
         ),
         if (!kIsWeb && _canAddToContacts)
           _savingToContacts
@@ -8178,7 +8180,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
           height: diameter,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: Colors.grey.shade200,
+            color: context.colors.surfaceContainerHighest,
             border: Border.all(color: Colors.black.withOpacity(0.04)),
           ),
           child: ClipOval(
@@ -8192,9 +8194,9 @@ class _DanisanProfilState extends State<DanisanProfil> {
         if (_photoLoading)
           Positioned.fill(
             child: DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.black26,
+                color: context.colors.outline,
               ),
               child: const Center(
                 child: SizedBox(
@@ -8255,7 +8257,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final isDisabled = _photoLoading || !_canUpdateStudent;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: isDisabled ? Colors.black26 : Colors.black54,
+        color: isDisabled ? context.colors.outline : context.colors.onSurfaceVariant,
         shape: BoxShape.circle,
       ),
       child: IconButton(
@@ -8456,7 +8458,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         'Başarılı',
         'Danışan arşivlendi.',
         snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.green.shade600,
+        backgroundColor: context.status.success,
         colorText: Colors.white,
         margin: const EdgeInsets.all(16),
       );
@@ -8467,9 +8469,9 @@ class _DanisanProfilState extends State<DanisanProfil> {
       }
       Get.snackbar(
         'Hata',
-        'Danışan arşivlenemedi: $error',
+        'Danışan arşivlenemedi: ${friendlyError(error)}',
         snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.red.shade600,
+        backgroundColor: context.colors.error,
         colorText: Colors.white,
         margin: const EdgeInsets.all(16),
       );
@@ -8501,10 +8503,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: Colors.black54,
+              color: context.colors.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 2),
@@ -8577,7 +8579,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final theme = Theme.of(context);
     final backgroundColor = theme.brightness == Brightness.dark
         ? theme.colorScheme.surfaceVariant.withOpacity(0.3)
-        : Colors.grey.shade50;
+        : context.colors.surfaceContainerHigh;
     return Card(
       elevation: 1,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -8732,7 +8734,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       );
       return opened ? null : 'WhatsApp bulunamadı.';
     } catch (e) {
-      return '$e';
+      return '${friendlyError(e)}';
     }
   }
 

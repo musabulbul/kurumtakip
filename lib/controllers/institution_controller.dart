@@ -9,10 +9,16 @@ class InstitutionController extends GetxController {
   String? currentInstitutionId;
   String? _impersonatedInstitutionId;
 
-  Future<bool> getInstitutionInfo(String institutionId, {bool setAsOriginal = false}) async {
+  Future<bool> getInstitutionInfo(
+    String institutionId, {
+    bool setAsOriginal = false,
+  }) async {
     try {
-      isLoading(true);  // Yükleniyor olduğunu belirt
-      var userDoc = await FirebaseFirestore.instance.collection('kurumlar').doc(institutionId).get();
+      isLoading(true); // Yükleniyor olduğunu belirt
+      var userDoc = await FirebaseFirestore.instance
+          .collection('kurumlar')
+          .doc(institutionId)
+          .get();
       if (userDoc.exists) {
         final fetched = userDoc.data() as Map<String, dynamic>;
         data.value = fetched;
@@ -39,7 +45,7 @@ class InstitutionController extends GetxController {
       }
       return false;
     } finally {
-      isLoading(false);  // Yükleme işlemi bitti
+      isLoading(false); // Yükleme işlemi bitti
     }
   }
 
@@ -48,7 +54,10 @@ class InstitutionController extends GetxController {
       _impersonatedInstitutionId != _originalInstitutionId;
 
   Future<void> switchInstitution(String institutionId) async {
-    final loaded = await getInstitutionInfo(institutionId, setAsOriginal: false);
+    final loaded = await getInstitutionInfo(
+      institutionId,
+      setAsOriginal: false,
+    );
     if (!loaded) {
       throw StateError('Kurum bilgileri yüklenemedi. Mevcut kurumda kalındı.');
     }

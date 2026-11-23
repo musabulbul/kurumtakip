@@ -16,6 +16,8 @@ import '../widgets/home_icon_button.dart';
 import 'danisan_profil.dart';
 import 'package:kurum_takip/utils/permission_utils.dart';
 import 'package:kurum_takip/widgets/support_chat.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class DetayliAra extends StatefulWidget {
   const DetayliAra({super.key});
@@ -282,9 +284,12 @@ class _DetayliAraState extends State<DetayliAra> {
               ),
             const Divider(height: 1),
             if (_filteredDanisanlar.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('Eşleşen danışan bulunamadı.'),
+              const AppEmptyState(
+                icon: Icons.person_search_outlined,
+                title: 'Eşleşen danışan bulunamadı',
+                message:
+                    'Arama metnini veya filtreleri değiştirerek tekrar deneyin.',
+                compact: true,
               )
             else
               ListView.builder(
@@ -611,7 +616,7 @@ class _DetayliAraState extends State<DetayliAra> {
           );
         },
         leading: CircleAvatar(
-          backgroundColor: Colors.purple.shade100,
+          backgroundColor: context.colors.primaryContainer,
           child: Text(initials),
         ),
         title: Text(
@@ -624,13 +629,16 @@ class _DetayliAraState extends State<DetayliAra> {
             Text(phone.isEmpty ? '-' : phone),
             Text('$dateTitle: $dateLabel'),
             if (gender.isNotEmpty)
-              Text(gender, style: const TextStyle(color: Colors.black54)),
+              Text(
+                gender,
+                style: TextStyle(color: context.colors.onSurfaceVariant),
+              ),
             Text(
               hasActivePackage ? 'Aktif paket: Var' : 'Aktif paket: Yok',
               style: TextStyle(
                 color: hasActivePackage
-                    ? Colors.green.shade700
-                    : Colors.black54,
+                    ? context.status.success
+                    : context.colors.onSurfaceVariant,
               ),
             ),
           ],
@@ -642,14 +650,20 @@ class _DetayliAraState extends State<DetayliAra> {
                 children: [
                   IconButton(
                     tooltip: 'Ara',
-                    icon: const Icon(Icons.phone, color: Colors.green),
+                    icon: Icon(Icons.phone, color: context.status.success),
                     onPressed: () => _launchDialer(phone),
                   ),
                   IconButton(
                     tooltip: 'WhatsApp',
-                    icon: Image.asset('assets/icons/whatsapp.png', width: 22, height: 22),
+                    icon: Image.asset(
+                      'assets/icons/whatsapp.png',
+                      width: 22,
+                      height: 22,
+                    ),
                     onPressed: () => launcher.launchUrl(
-                      Uri.parse('https://wa.me/${phone.replaceAll(RegExp(r'[^0-9]'), '')}'),
+                      Uri.parse(
+                        'https://wa.me/${phone.replaceAll(RegExp(r'[^0-9]'), '')}',
+                      ),
                       mode: launcher.LaunchMode.externalApplication,
                     ),
                   ),

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 const _izinTurleri = {
   'yillik': 'Yıllık İzin',
@@ -55,8 +57,8 @@ class IzinPage extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.beach_access_outlined,
-                      size: 48, color: Colors.grey),
+                  Icon(Icons.beach_access_outlined,
+                      size: 48, color: context.colors.onSurfaceVariant),
                   const SizedBox(height: 12),
                   const Text('İzin kaydı bulunmuyor.'),
                   const SizedBox(height: 16),
@@ -108,9 +110,9 @@ class IzinPage extends StatelessWidget {
                   child: ListTile(
                     leading: CircleAvatar(
                       backgroundColor:
-                          _turColor(tur).withAlpha(40),
+                          _turColor(context, tur).withAlpha(40),
                       child: Icon(_turIcon(tur),
-                          color: _turColor(tur), size: 20),
+                          color: _turColor(context, tur), size: 20),
                     ),
                     title: Text(_izinTurleri[tur] ?? tur),
                     subtitle: Column(
@@ -125,8 +127,8 @@ class IzinPage extends StatelessWidget {
                           ),
                         if (not.isNotEmpty)
                           Text(not,
-                              style: const TextStyle(
-                                  fontSize: 12, color: Colors.grey)),
+                              style: TextStyle(
+                                  fontSize: 12, color: context.colors.onSurfaceVariant)),
                       ],
                     ),
                     isThreeLine: not.isNotEmpty,
@@ -239,7 +241,7 @@ class IzinPage extends StatelessWidget {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Kayıt hatası: $e')),
+          SnackBar(content: Text('Kayıt hatası: ${friendlyError(e)}')),
         );
       }
     }
@@ -284,11 +286,11 @@ class IzinPage extends StatelessWidget {
         _ => Icons.calendar_today_outlined,
       };
 
-  Color _turColor(String tur) => switch (tur) {
-        'yillik' => Colors.blue,
-        'mazeret' => Colors.orange,
-        'ucretsiz' => Colors.red,
-        'rapor' => Colors.purple,
-        _ => Colors.grey,
+  Color _turColor(BuildContext context, String tur) => switch (tur) {
+        'yillik' => context.status.info,
+        'mazeret' => context.status.warning,
+        'ucretsiz' => context.colors.error,
+        'rapor' => context.colors.primary,
+        _ => context.colors.onSurfaceVariant,
       };
 }

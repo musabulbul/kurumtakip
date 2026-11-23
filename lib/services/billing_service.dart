@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import 'phone_verification_service.dart';
+import '../widgets/app_states.dart';
 
 /// Admin web application where purchases are completed (never inside mobile apps).
 const adminWebUrl = String.fromEnvironment(
@@ -12,7 +13,7 @@ const adminWebUrl = String.fromEnvironment(
   defaultValue: 'https://kurumtakip-admin.web.app',
 );
 
-class BillingException implements Exception {
+class BillingException implements UserFacingException {
   const BillingException(this.code);
   final String code;
   @override

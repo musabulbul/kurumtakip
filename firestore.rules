@@ -15,7 +15,7 @@ service cloud.firestore {
       allow update: if (manager(resource.data.kurumkodu) && request.resource.data.kurumkodu == resource.data.kurumkodu &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ustyonetici']) &&
         (id != request.auth.token.staffDocId || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'yetkiler', 'uid', 'durum']))) ||
-        (active() && id == request.auth.token.staffDocId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adi', 'soyadi', 'kisaad', 'hakkinda', 'fotoUrl', 'fcmToken', 'fcmUpdatedAt', 'fcmTokenUpdatedAt']));
+        (active() && id == request.auth.token.staffDocId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adi', 'soyadi', 'kisaad', 'hakkinda', 'fotoUrl', 'fcmToken', 'fcmUpdatedAt', 'fcmTokenUpdatedAt', 'tema']));
       allow delete: if manager(resource.data.kurumkodu) && id != request.auth.token.staffDocId;
       match /{collection}/{doc} {
         allow read: if active() && member(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu);

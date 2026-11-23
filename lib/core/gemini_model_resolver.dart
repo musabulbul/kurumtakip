@@ -6,7 +6,8 @@ class GeminiModelResolver {
   static const defaultTextModel = 'gemini-3.1-flash-lite-preview';
   static const defaultTtsModel = 'gemini-2.5-pro-preview-tts';
 
-  static const _baseUrl = 'https://generativelanguage.googleapis.com/v1beta/models';
+  static const _baseUrl =
+      'https://generativelanguage.googleapis.com/v1beta/models';
 
   static Future<String> resolveTextModel() async {
     final docData = await _readDocData();
@@ -68,8 +69,7 @@ class GeminiModelResolver {
 
   static Future<Map<String, dynamic>?> _readDocData() async {
     try {
-      final doc =
-          await FirebaseFirestore.instance.doc(_settingsDocPath).get();
+      final doc = await FirebaseFirestore.instance.doc(_settingsDocPath).get();
       return doc.data();
     } catch (_) {
       return null;

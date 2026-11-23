@@ -94,14 +94,19 @@ final _setup = {
   'staffCount': 1,
 };
 
-Future<void> _pumpNarrow(WidgetTester tester, Widget home, double scale) async {
+Future<void> _pumpNarrow(
+  WidgetTester tester,
+  Widget home,
+  double scale, {
+  Brightness brightness = Brightness.light,
+}) async {
   tester.view.physicalSize = const Size(320, 568);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildAdminTheme(),
+      theme: buildAdminTheme(brightness: brightness),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(
           context,
@@ -116,6 +121,7 @@ Future<void> _pumpNarrow(WidgetTester tester, Widget home, double scale) async {
 
 void main() {
   for (final scale in [1.0, 1.6]) {
+    final brightness = scale > 1 ? Brightness.dark : Brightness.light;
     testWidgets('account page fits 320px at text scale $scale', (tester) async {
       final service = BillingService(
         baseUrl: 'https://api.test',
@@ -133,6 +139,7 @@ void main() {
           isWeb: true,
         ),
         scale,
+        brightness: brightness,
       );
       expect(tester.takeException(), isNull);
       await tester.drag(
@@ -158,18 +165,28 @@ void main() {
         tester,
         OrgSetupWizard(orgId: 'org1', service: service),
         scale,
+        brightness: brightness,
       );
       expect(tester.takeException(), isNull);
       expect(find.text('Çalışma saatleri'), findsWidgets);
     });
 
-    testWidgets('channels page fits 320px at text scale $scale', (tester) async {
+    testWidgets('channels page fits 320px at text scale $scale', (
+      tester,
+    ) async {
       final service = BillingService(
         baseUrl: 'https://api.test',
         token: () async => 'jwt',
-        client: MockClient((_) async => http.Response(jsonEncode(_account), 200, headers: _json)),
+        client: MockClient(
+          (_) async => http.Response(jsonEncode(_account), 200, headers: _json),
+        ),
       );
-      await _pumpNarrow(tester, KanallarPage(orgId: 'org1', service: service), scale);
+      await _pumpNarrow(
+        tester,
+        KanallarPage(orgId: 'org1', service: service),
+        scale,
+        brightness: brightness,
+      );
       expect(tester.takeException(), isNull);
       expect(find.textContaining('Talep alındı'), findsOneWidget);
       await tester.drag(find.byType(ListView), const Offset(0, -3000));

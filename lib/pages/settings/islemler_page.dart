@@ -6,6 +6,7 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class IslemlerPage extends StatefulWidget {
   const IslemlerPage({super.key});
@@ -188,7 +189,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
       });
       _showSnack('Kategori eklendi.');
     } catch (e) {
-      _showSnack('Kategori eklenemedi: $e');
+      _showSnack('Kategori eklenemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -204,7 +205,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
           );
       _showSnack('Kategori güncellendi.');
     } catch (e) {
-      _showSnack('Kategori güncellenemedi: $e');
+      _showSnack('Kategori güncellenemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -221,7 +222,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
       await _deleteCategoryWithItems(category);
       _showSnack('Kategori silindi.');
     } catch (e) {
-      _showSnack('Kategori silinemedi: $e');
+      _showSnack('Kategori silinemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -460,7 +461,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
                             } catch (e) {
                               if (ctx.mounted) {
                                 ScaffoldMessenger.of(ctx).showSnackBar(
-                                  SnackBar(content: Text('Malzemeler yüklenemedi: $e')),
+                                  SnackBar(content: Text('Malzemeler yüklenemedi: ${friendlyError(e)}')),
                                 );
                               }
                             }
@@ -650,7 +651,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
       });
       _showSnack('İşlem eklendi.');
     } catch (e) {
-      _showSnack('İşlem eklenemedi: $e');
+      _showSnack('İşlem eklenemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -684,7 +685,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
           );
       _showSnack('İşlem güncellendi.');
     } catch (e) {
-      _showSnack('İşlem güncellenemedi: $e');
+      _showSnack('İşlem güncellenemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -706,7 +707,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
           .delete();
       _showSnack('İşlem silindi.');
     } catch (e) {
-      _showSnack('İşlem silinemedi: $e');
+      _showSnack('İşlem silinemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

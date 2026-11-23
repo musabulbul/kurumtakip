@@ -8,6 +8,8 @@ import '../../widgets/home_icon_button.dart';
 import '../../utils/text_utils.dart';
 import '../../services/stock_movement_service.dart';
 import '../../utils/permission_utils.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class StokPage extends StatefulWidget {
   const StokPage({super.key});
@@ -179,7 +181,7 @@ class _StokPageState extends State<StokPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Ürün kaydedilemedi: $e')));
+      ).showSnackBar(SnackBar(content: Text('Ürün kaydedilemedi: ${friendlyError(e)}')));
     } finally {
       if (mounted) {
         setState(() {
@@ -256,7 +258,7 @@ class _StokPageState extends State<StokPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Stok girişi yapılamadı: $e')));
+      ).showSnackBar(SnackBar(content: Text('Stok girişi yapılamadı: ${friendlyError(e)}')));
     } finally {
       if (mounted) {
         setState(() {
@@ -318,7 +320,7 @@ class _StokPageState extends State<StokPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Ürün kaydedilemedi: $e')));
+      ).showSnackBar(SnackBar(content: Text('Ürün kaydedilemedi: ${friendlyError(e)}')));
     } finally {
       if (mounted) {
         setState(() {
@@ -394,7 +396,7 @@ class _StokPageState extends State<StokPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Stok girişi yapılamadı: $e')));
+      ).showSnackBar(SnackBar(content: Text('Stok girişi yapılamadı: ${friendlyError(e)}')));
     } finally {
       if (mounted) {
         setState(() {
@@ -412,9 +414,9 @@ class _StokPageState extends State<StokPage> {
         appBar: AppBar(
           title: const Text('Stok'),
           actions: const [HomeIconButton()],
-          bottom: const TabBar(
-            labelColor: Colors.black,
-            unselectedLabelColor: Colors.black54,
+          bottom: TabBar(
+            labelColor: context.colors.onSurface,
+            unselectedLabelColor: context.colors.onSurfaceVariant,
             tabs: [
               Tab(text: 'Satış'),
               Tab(text: 'Tüketim'),
@@ -1073,7 +1075,7 @@ class _StokPageState extends State<StokPage> {
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text('Stok düzeltilemedi: $e'),
+                                  content: Text('Stok düzeltilemedi: ${friendlyError(e)}'),
                                 ),
                               );
                             }
@@ -1245,7 +1247,7 @@ class _StokPageState extends State<StokPage> {
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text('Tüketim kaydedilemedi: $e'),
+                                  content: Text('Tüketim kaydedilemedi: ${friendlyError(e)}'),
                                 ),
                               );
                             }
@@ -1431,7 +1433,7 @@ class _StokPageState extends State<StokPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Ürün silinemedi: $e')));
+        ).showSnackBar(SnackBar(content: Text('Ürün silinemedi: ${friendlyError(e)}')));
       }
     }
   }
@@ -2021,7 +2023,7 @@ class _StokPageState extends State<StokPage> {
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text('Fiyat güncellenemedi: $e'),
+                                  content: Text('Fiyat güncellenemedi: ${friendlyError(e)}'),
                                 ),
                               );
                             }
@@ -2169,7 +2171,7 @@ class _StokPageState extends State<StokPage> {
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
-                                  content: Text('Stok düzeltilemedi: $e'),
+                                  content: Text('Stok düzeltilemedi: ${friendlyError(e)}'),
                                 ),
                               );
                             }
@@ -2311,7 +2313,7 @@ class _StokPageState extends State<StokPage> {
                           } catch (e) {
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Satış yapılamadı: $e')),
+                                SnackBar(content: Text('Satış yapılamadı: ${friendlyError(e)}')),
                               );
                             }
                           } finally {
@@ -2492,7 +2494,7 @@ class _StokPageState extends State<StokPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Ürün silinemedi: $e')));
+        ).showSnackBar(SnackBar(content: Text('Ürün silinemedi: ${friendlyError(e)}')));
       }
     }
   }

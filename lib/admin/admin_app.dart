@@ -5,7 +5,6 @@ import '../pages/settings/mesajlar_page.dart';
 import '../pages/settings/kanallar_page.dart';
 import '../utils/permission_utils.dart';
 import '../services/staff_session_service.dart';
-import '../core/theme/admin_theme.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -17,6 +16,7 @@ import 'package:kurum_takip/core/app_bootstrap.dart';
 
 import '../controllers/institution_controller.dart';
 import '../controllers/user_controller.dart';
+import '../controllers/theme_controller.dart';
 import '../pages/Login_Screen/Login_Screen.dart';
 import '../pages/ara.dart';
 import '../pages/detayli_ara.dart';
@@ -53,62 +53,71 @@ class AdminApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GetMaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Mebs Kurum Takip',
-      theme: buildAdminTheme(),
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      supportedLocales: const [Locale('tr', 'TR'), Locale('en', 'US')],
-      initialRoute: '/',
-      routes: {
-        '/destek': (_) => const SupportPage(),
-        '/hesabim': (context) {
-          final user = Get.find<UserController>();
-          final org = Get.find<InstitutionController>().currentInstitutionId;
-          if (org == null ||
-              user.isImpersonating ||
-              !isManagerUser(user.data)) {
-            return const SupportPage();
-          }
-          final args = ModalRoute.of(context)?.settings.arguments;
-          return HesabimPage(
-            orgId: org,
-            paymentResult: args is Map ? args['odeme']?.toString() : null,
-          );
+    final themeController = Get.isRegistered<ThemeController>()
+        ? Get.find<ThemeController>()
+        : Get.put(ThemeController(), permanent: true);
+    return Obx(
+      () => GetMaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Mebs Kurum Takip',
+        theme: themeController.lightTheme,
+        darkTheme: themeController.darkTheme,
+        themeMode: themeController.mode.value,
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('tr', 'TR'), Locale('en', 'US')],
+        initialRoute: '/',
+        routes: {
+          '/destek': (_) => const SupportPage(),
+          '/hesabim': (context) {
+            final user = Get.find<UserController>();
+            final org = Get.find<InstitutionController>().currentInstitutionId;
+            if (org == null ||
+                user.isImpersonating ||
+                !isManagerUser(user.data)) {
+              return const SupportPage();
+            }
+            final args = ModalRoute.of(context)?.settings.arguments;
+            return HesabimPage(
+              orgId: org,
+              paymentResult: args is Map ? args['odeme']?.toString() : null,
+            );
+          },
+          '/whatsapp-sablonlari': (_) => const MesajlarPage(),
+          '/kanallar': (_) {
+            final user = Get.find<UserController>();
+            final org = Get.find<InstitutionController>().currentInstitutionId;
+            if (org == null ||
+                user.isImpersonating ||
+                !isManagerUser(user.data)) {
+              return const SupportPage();
+            }
+            return KanallarPage(orgId: org);
+          },
+          '/kurulum': (_) {
+            final user = Get.find<UserController>();
+            final org = Get.find<InstitutionController>().currentInstitutionId;
+            if (org == null ||
+                user.isImpersonating ||
+                !isManagerUser(user.data))
+              return const SupportPage();
+            return OrgSetupWizard(orgId: org);
+          },
+          '/': (context) => AppBootstrapPage(bootstrapFuture: _bootstrapFuture),
+          '/login': (context) => LoginScreen(),
+          '/homepage': (context) => HomePage(),
+          '/ara': (context) => Ara(),
+          '/detayliara': (context) => DetayliAra(),
+          '/kullaniciekle': (context) => KullaniciEkle(),
+          '/kullanicilar': (context) => const Kullanicilar(),
+          '/kullaniciprofil': (context) => _buildUserProfileRoute(context),
+          '/UserProfilePage': (context) => _buildUserProfileRoute(context),
+          '/kurumlar': (context) => const KurumlarPage(),
         },
-        '/whatsapp-sablonlari': (_) => const MesajlarPage(),
-        '/kanallar': (_) {
-          final user = Get.find<UserController>();
-          final org = Get.find<InstitutionController>().currentInstitutionId;
-          if (org == null ||
-              user.isImpersonating ||
-              !isManagerUser(user.data)) {
-            return const SupportPage();
-          }
-          return KanallarPage(orgId: org);
-        },
-        '/kurulum': (_) {
-          final user = Get.find<UserController>();
-          final org = Get.find<InstitutionController>().currentInstitutionId;
-          if (org == null || user.isImpersonating || !isManagerUser(user.data))
-            return const SupportPage();
-          return OrgSetupWizard(orgId: org);
-        },
-        '/': (context) => AppBootstrapPage(bootstrapFuture: _bootstrapFuture),
-        '/login': (context) => LoginScreen(),
-        '/homepage': (context) => HomePage(),
-        '/ara': (context) => Ara(),
-        '/detayliara': (context) => DetayliAra(),
-        '/kullaniciekle': (context) => KullaniciEkle(),
-        '/kullanicilar': (context) => const Kullanicilar(),
-        '/kullaniciprofil': (context) => _buildUserProfileRoute(context),
-        '/UserProfilePage': (context) => _buildUserProfileRoute(context),
-        '/kurumlar': (context) => const KurumlarPage(),
-      },
+      ),
     );
   }
 

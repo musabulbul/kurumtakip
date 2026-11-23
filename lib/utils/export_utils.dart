@@ -9,6 +9,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 import 'package:universal_html/html.dart' as html;
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class ExportUtils {
   static String _timestamp() =>
@@ -70,7 +71,7 @@ class ExportUtils {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Excel oluşturulamadı: $e')),
+          SnackBar(content: Text('Excel oluşturulamadı: ${friendlyError(e)}')),
         );
       }
     }
@@ -141,7 +142,7 @@ class ExportUtils {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('PDF oluşturulamadı: $e')),
+          SnackBar(content: Text('PDF oluşturulamadı: ${friendlyError(e)}')),
         );
       }
     }

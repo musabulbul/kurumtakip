@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 const _hakedisLabels = {
   'maas': 'Maaş Hakkı',
@@ -173,10 +175,10 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
         appBar: AppBar(
           title: Text('${widget.personelAdi} — Hesap'),
           actions: const [HomeIconButton()],
-          bottom: const TabBar(
-            labelColor: Colors.black,
-            unselectedLabelColor: Colors.black54,
-            indicatorColor: Colors.black,
+          bottom: TabBar(
+            labelColor: context.colors.onSurface,
+            unselectedLabelColor: context.colors.onSurfaceVariant,
+            indicatorColor: context.colors.onSurface,
             tabs: [
               Tab(text: 'Ekstresi'),
               Tab(text: 'Hakediş'),
@@ -210,11 +212,11 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
               children: [
                 Expanded(
                   child: _buildSummaryItem(
-                      'Toplam Hakediş', _toplamHakedis, Colors.green),
+                      'Toplam Hakediş', _toplamHakedis, context.status.success),
                 ),
                 Expanded(
                   child: _buildSummaryItem(
-                      'Toplam Ödeme', _toplamOdeme, Colors.red),
+                      'Toplam Ödeme', _toplamOdeme, context.colors.error),
                 ),
               ],
             ),
@@ -228,8 +230,8 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
                     color: isAlacak
-                        ? Colors.orange.shade700
-                        : Colors.blue.shade700,
+                        ? context.status.warning
+                        : context.status.info,
                   ),
                 ),
                 Text(
@@ -238,8 +240,8 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
                     fontWeight: FontWeight.bold,
                     fontSize: 18,
                     color: isAlacak
-                        ? Colors.orange.shade700
-                        : Colors.blue.shade700,
+                        ? context.status.warning
+                        : context.status.info,
                   ),
                 ),
               ],
@@ -255,7 +257,7 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label,
-            style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            style: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant)),
         Text(
           _fmt.format(amount),
           style: TextStyle(
@@ -273,10 +275,10 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
       return Column(
         children: [
           _buildSummaryCard(),
-          const Expanded(
+          Expanded(
             child: Center(
               child: Text('Henüz kayıt yok.',
-                  style: TextStyle(color: Colors.grey)),
+                  style: TextStyle(color: context.colors.onSurfaceVariant)),
             ),
           ),
         ],
@@ -296,7 +298,7 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
     final label = isHakedis
         ? (_hakedisLabels[h.kategori] ?? h.kategori)
         : (_odemeLabels[h.kategori] ?? h.kategori);
-    final color = isHakedis ? Colors.green : Colors.red;
+    final color = isHakedis ? context.status.success : context.colors.error;
     final sign = isHakedis ? '+' : '−';
 
     return ListTile(
@@ -320,11 +322,11 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
           if (h.not.isNotEmpty)
             Text(h.not,
                 style:
-                    const TextStyle(fontSize: 12, color: Colors.grey)),
+                    TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant)),
           if (h.tarih != null)
             Text(_dateFmt.format(h.tarih!),
                 style:
-                    const TextStyle(fontSize: 12, color: Colors.grey)),
+                    TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant)),
         ],
       ),
       isThreeLine: h.not.isNotEmpty || !isHakedis,
@@ -350,8 +352,8 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.arrow_downward,
-                      size: 48, color: Colors.grey),
+                  Icon(Icons.arrow_downward,
+                      size: 48, color: context.colors.onSurfaceVariant),
                   const SizedBox(height: 12),
                   const Text('Hakediş kaydı yok.'),
                   const SizedBox(height: 16),
@@ -371,10 +373,10 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
                 final h = _hakedisler[i];
                 return Card(
                   child: ListTile(
-                    leading: const CircleAvatar(
+                    leading: CircleAvatar(
                       backgroundColor: Color(0xFFE8F5E9),
                       child: Icon(Icons.arrow_downward,
-                          color: Colors.green, size: 18),
+                          color: context.status.success, size: 18),
                     ),
                     title: Text(
                         _hakedisLabels[h.kategori] ?? h.kategori),
@@ -386,8 +388,8 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
                               style: const TextStyle(fontSize: 12)),
                         if (h.tarih != null)
                           Text(_dateFmt.format(h.tarih!),
-                              style: const TextStyle(
-                                  fontSize: 12, color: Colors.grey)),
+                              style: TextStyle(
+                                  fontSize: 12, color: context.colors.onSurfaceVariant)),
                       ],
                     ),
                     trailing: Row(
@@ -395,9 +397,9 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
                       children: [
                         Text(
                           _fmt.format(h.tutar),
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              color: Colors.green),
+                              color: context.status.success),
                         ),
                         IconButton(
                           icon: const Icon(Icons.delete_outline,
@@ -427,8 +429,8 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.payments_outlined,
-                      size: 48, color: Colors.grey),
+                  Icon(Icons.payments_outlined,
+                      size: 48, color: context.colors.onSurfaceVariant),
                   const SizedBox(height: 12),
                   const Text('Ödeme kaydı yok.'),
                   const SizedBox(height: 16),
@@ -450,8 +452,8 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
                   child: ListTile(
                     leading: CircleAvatar(
                       backgroundColor: Colors.red.withAlpha(30),
-                      child: const Icon(Icons.arrow_upward,
-                          color: Colors.red, size: 18),
+                      child: Icon(Icons.arrow_upward,
+                          color: context.colors.error, size: 18),
                     ),
                     title:
                         Text(_odemeLabels[o.kategori] ?? o.kategori),
@@ -468,8 +470,8 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
                               style: const TextStyle(fontSize: 12)),
                         if (o.tarih != null)
                           Text(_dateFmt.format(o.tarih!),
-                              style: const TextStyle(
-                                  fontSize: 12, color: Colors.grey)),
+                              style: TextStyle(
+                                  fontSize: 12, color: context.colors.onSurfaceVariant)),
                       ],
                     ),
                     isThreeLine: true,
@@ -480,7 +482,7 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
                           _fmt.format(o.tutar),
                           style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              color: Colors.red.shade700),
+                              color: context.colors.error),
                         ),
                         IconButton(
                           icon: const Icon(Icons.delete_outline,
@@ -595,7 +597,7 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Hata: $e')));
+            .showSnackBar(SnackBar(content: Text('Hata: ${friendlyError(e)}')));
       }
     }
   }
@@ -753,7 +755,7 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Hata: $e')));
+            .showSnackBar(SnackBar(content: Text('Hata: ${friendlyError(e)}')));
       }
     }
   }
@@ -791,7 +793,7 @@ class _PersonelOdemePageState extends State<PersonelOdemePage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Hata: $e')));
+            .showSnackBar(SnackBar(content: Text('Hata: ${friendlyError(e)}')));
       }
     }
   }

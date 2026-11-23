@@ -6,6 +6,7 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class MekanlarPage extends StatefulWidget {
   const MekanlarPage({super.key});
@@ -79,7 +80,7 @@ class _MekanlarPageState extends State<MekanlarPage> {
       }
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Mekanlar yüklenemedi: $error';
+        _errorMessage = 'Mekanlar yüklenemedi: ${friendlyError(error)}';
       });
     }
   }
@@ -107,7 +108,7 @@ class _MekanlarPageState extends State<MekanlarPage> {
         return;
       }
       setState(() {
-        _errorMessage = 'Mekanlar güncellenemedi: $error';
+        _errorMessage = 'Mekanlar güncellenemedi: ${friendlyError(error)}';
       });
     }
   }
@@ -361,7 +362,7 @@ class _MekanlarPageState extends State<MekanlarPage> {
       await _reloadMekanlar();
       _showSnack('Mekan eklendi.');
     } catch (error) {
-      _showSnack('Mekan eklenemedi: $error');
+      _showSnack('Mekan eklenemedi: ${friendlyError(error)}');
     } finally {
       if (mounted) {
         setState(() {
@@ -407,7 +408,7 @@ class _MekanlarPageState extends State<MekanlarPage> {
       await _reloadMekanlar();
       _showSnack('Mekan güncellendi.');
     } catch (error) {
-      _showSnack('Mekan güncellenemedi: $error');
+      _showSnack('Mekan güncellenemedi: ${friendlyError(error)}');
     } finally {
       if (mounted) {
         setState(() {
@@ -468,7 +469,7 @@ class _MekanlarPageState extends State<MekanlarPage> {
       await _reloadMekanlar();
       _showSnack('Mekan silindi.');
     } catch (error) {
-      _showSnack('Mekan silinemedi: $error');
+      _showSnack('Mekan silinemedi: ${friendlyError(error)}');
     } finally {
       if (mounted) {
         setState(() {

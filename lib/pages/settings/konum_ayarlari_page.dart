@@ -9,6 +9,7 @@ import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
 import 'konum_picker_page.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class KonumAyarlariPage extends StatefulWidget {
   const KonumAyarlariPage({super.key});
@@ -99,7 +100,7 @@ class _KonumAyarlariPageState extends State<KonumAyarlariPage> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Bilgiler yüklenemedi: $e';
+        _errorMessage = 'Bilgiler yüklenemedi: ${friendlyError(e)}';
       });
     }
   }
@@ -131,7 +132,7 @@ class _KonumAyarlariPageState extends State<KonumAyarlariPage> {
       _showSnack('Konum bilgileri kaydedildi.');
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Kaydetme başarısız: $e');
+      _showSnack('Kaydetme başarısız: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

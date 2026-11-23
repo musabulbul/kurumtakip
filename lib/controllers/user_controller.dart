@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/fcm_service.dart';
+import 'theme_controller.dart';
 
 class UserController extends GetxController {
   var data = {}.obs;
@@ -33,6 +34,12 @@ class UserController extends GetxController {
         _impersonatedInstitutionId = null;
         // FCM token'ı kaydet (mobil platformlarda push bildirim için).
         FcmService.init(trimmedUserDocId).ignore();
+        if (Get.isRegistered<ThemeController>()) {
+          Get.find<ThemeController>().syncFromUser(
+            fetched,
+            userDocId: trimmedUserDocId,
+          );
+        }
       } else {
         data.value = {};
         _originalData = null;
@@ -49,7 +56,8 @@ class UserController extends GetxController {
     }
   }
 
-  bool get isImpersonating => _impersonatedRole != null || _impersonatedInstitutionId != null;
+  bool get isImpersonating =>
+      _impersonatedRole != null || _impersonatedInstitutionId != null;
 
   void impersonate({required String role, required String institutionId}) {
     if (_originalData == null) {

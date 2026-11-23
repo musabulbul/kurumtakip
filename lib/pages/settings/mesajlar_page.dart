@@ -6,6 +6,7 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class MesajlarPage extends StatefulWidget {
   const MesajlarPage({super.key});
@@ -191,7 +192,7 @@ class _MesajlarPageState extends State<MesajlarPage> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Ayarlar yüklenemedi: $error';
+        _errorMessage = 'Ayarlar yüklenemedi: ${friendlyError(error)}';
       });
     }
   }
@@ -266,7 +267,7 @@ class _MesajlarPageState extends State<MesajlarPage> {
       _showSnack('Mesaj ayarları kaydedildi.');
     } catch (error) {
       if (!mounted) return;
-      _showSnack('Kaydetme başarısız: $error');
+      _showSnack('Kaydetme başarısız: ${friendlyError(error)}');
     } finally {
       if (mounted) {
         setState(() {

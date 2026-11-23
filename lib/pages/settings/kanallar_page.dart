@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/billing_service.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
 
 /// WhatsApp Business and Instagram connection status and requests.
 /// Connecting these channels is part of the Mebs AI add-on; the Meta setup is
@@ -65,11 +66,11 @@ class _KanallarPageState extends State<KanallarPage> {
 
   Widget _status(String status) {
     final (label, icon, color) = switch (status) {
-      'connected' => ('Bağlı', Icons.check_circle, Colors.green.shade700),
+      'connected' => ('Bağlı', Icons.check_circle, context.status.success),
       'requested' => (
         'Talep alındı, kurulum bekleniyor',
         Icons.schedule,
-        Colors.orange.shade800,
+        context.status.warning,
       ),
       _ => (
         'Bağlı değil',

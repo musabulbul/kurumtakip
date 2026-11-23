@@ -2,6 +2,7 @@ import '../../services/platform_secret_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 /// Admin paneli — tüm kurumların AI asistanına uygulanacak
 /// global sistem talimatlarını yönetir.
@@ -65,7 +66,7 @@ class _AiPlatformSettingsPageState extends State<AiPlatformSettingsPage> {
             (data['geminiTtsModel'] ?? '').toString().trim();
       }
     } catch (e) {
-      _errorMessage = 'Ayarlar yüklenemedi: $e';
+      _errorMessage = 'Ayarlar yüklenemedi: ${friendlyError(e)}';
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -93,7 +94,7 @@ class _AiPlatformSettingsPageState extends State<AiPlatformSettingsPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Kaydetme başarısız: $e')),
+        SnackBar(content: Text('Kaydetme başarısız: ${friendlyError(e)}')),
       );
     } finally {
       if (mounted) setState(() => _isSaving = false);

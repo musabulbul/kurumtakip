@@ -7,6 +7,7 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class PaketlerPage extends StatefulWidget {
   const PaketlerPage({super.key});
@@ -95,7 +96,7 @@ class _PaketlerPageState extends State<PaketlerPage> {
       }
       setState(() {
         _isLoading = false;
-        _errorMessage = 'İşlem listesi yüklenemedi: $error';
+        _errorMessage = 'İşlem listesi yüklenemedi: ${friendlyError(error)}';
       });
     }
   }
@@ -531,7 +532,7 @@ class _PaketlerPageState extends State<PaketlerPage> {
       });
       _showSnack('Paket eklendi.');
     } catch (error) {
-      _showSnack('Paket eklenemedi: $error');
+      _showSnack('Paket eklenemedi: ${friendlyError(error)}');
     } finally {
       if (mounted) {
         setState(() {
@@ -562,7 +563,7 @@ class _PaketlerPageState extends State<PaketlerPage> {
       );
       _showSnack('Paket güncellendi.');
     } catch (error) {
-      _showSnack('Paket güncellenemedi: $error');
+      _showSnack('Paket güncellenemedi: ${friendlyError(error)}');
     } finally {
       if (mounted) {
         setState(() {
@@ -605,7 +606,7 @@ class _PaketlerPageState extends State<PaketlerPage> {
       await _packagesRef().doc(item.id).delete();
       _showSnack('Paket silindi.');
     } catch (error) {
-      _showSnack('Paket silinemedi: $error');
+      _showSnack('Paket silinemedi: ${friendlyError(error)}');
     } finally {
       if (mounted) {
         setState(() {

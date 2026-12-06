@@ -165,7 +165,7 @@ class _KanallarPageState extends State<KanallarPage> {
                               children: [
                                 Text(
                                   'Mebs AI eklentisiyle kurumunuzun WhatsApp Business numarası ve Instagram hesabı bağlanır. '
-                                  'Randevu bildirimleri ve hatırlatmalar otomatik gönderilir, AI asistan gelen mesajları yanıtlar. '
+                                  'Bağlı numaradan randevu bilgisi, hatırlatma, değişiklik ve doğum günü mesajları otomatik gönderilir; online randevu girişi WhatsApp koduyla yapılır. '
                                   'Eklenti olmadan da ${Terms.yourManyDativeLower} hazır şablonla WhatsApp mesajı gönderebilirsiniz.',
                                 ),
                                 const SizedBox(height: 12),
@@ -252,7 +252,7 @@ class _KanallarPageState extends State<KanallarPage> {
                                       ? ''
                                       : '@${ig['username']}',
                                   description:
-                                      'Instagram profesyonel (işletme) hesabınızın kullanıcı adını girin. Bağlantı kurulunca Instagram mesajlarınız AI asistan tarafından yanıtlanabilir.',
+                                      'Instagram profesyonel (işletme) hesabınızın kullanıcı adını girin. Instagram mesaj entegrasyonu hazırlanıyor; talebiniz kaydedilir ve hazır olduğunda bağlantı kurulur.',
                                   form: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,

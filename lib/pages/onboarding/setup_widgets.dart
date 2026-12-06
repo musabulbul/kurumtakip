@@ -44,7 +44,7 @@ class SetupChannelsContent extends StatelessWidget {
         icon: Icons.chat_outlined,
       ),
       const SetupHint(
-        'Mebs AI eklentisiyle kurumunuzun WhatsApp Business numarası ve Instagram hesabı bağlanır; bildirimler otomatik gider, AI asistan gelen mesajları yanıtlar. Bu adım isteğe bağlıdır, daha sonra Ayarlar\'dan da yapılabilir.',
+        'Mebs AI eklentisiyle kurumunuzun WhatsApp Business numarası ve Instagram hesabı bağlanır; randevu bildirimleri ve hatırlatmalar WhatsApp\'tan otomatik gider. Bu adım isteğe bağlıdır, daha sonra Ayarlar\'dan da yapılabilir.',
         icon: Icons.auto_awesome_outlined,
       ),
       Wrap(

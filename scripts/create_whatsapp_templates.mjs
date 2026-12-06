@@ -10,7 +10,7 @@
  * already exist are reported and skipped. Review takes from minutes to a day;
  * check the status in WhatsApp Manager → Message templates.
  */
-import { templateDefinitions } from '../server/whatsapp_messages.js';
+import { templateDefinitions, uploadTemplates } from '../server/whatsapp_messages.js';
 
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
@@ -28,21 +28,11 @@ if (!/^\d+$/.test(wabaId) || !token) {
   process.exit(1);
 }
 
+const results = await uploadTemplates({ wabaId, token });
 let failed = 0;
-for (const definition of definitions) {
-  const response = await fetch(`https://graph.facebook.com/v21.0/${wabaId}/message_templates`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(definition),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (response.ok) {
-    console.log(`✔ ${definition.name}: gönderildi (durum: ${body.status || 'PENDING'})`);
-  } else if (/already exists|name.*taken/i.test(body?.error?.error_user_msg || body?.error?.message || '')) {
-    console.log(`• ${definition.name}: zaten var, atlandı`);
-  } else {
-    failed += 1;
-    console.error(`✖ ${definition.name}: ${body?.error?.error_user_msg || body?.error?.message || response.status}`);
-  }
+for (const item of results) {
+  if (item.result === 'submitted') console.log(`✔ ${item.name}: gönderildi (durum: ${item.status})`);
+  else if (item.result === 'exists') console.log(`• ${item.name}: zaten var, atlandı`);
+  else { failed += 1; console.error(`✖ ${item.name}: ${item.message}`); }
 }
 process.exit(failed ? 1 : 0);

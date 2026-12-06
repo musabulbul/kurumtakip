@@ -18,6 +18,7 @@ import { jobAuthorization } from './server/job_authorization.js';
 import { installSecureRoutes, publicServices, normalizeRole } from './server/secure_routes.js';
 import { membership } from './server/membership.js';
 import { installBookingLoginRoutes, bookingLoginMethod } from './server/booking_login.js';
+import { installChannelAdminRoutes } from './server/channel_admin.js';
 import { orgWhatsApp, sendTemplate, sendReservationTemplate, TEMPLATES, reservationParams, birthdayParams, whatsappPhone, countSent, notifyReservation } from './server/whatsapp_messages.js';
 import { loadCatalog, loadCustomerHistory, serviceRule, hasRule, ruleNote, checkEligibility } from './server/service_eligibility.js';
 
@@ -2504,6 +2505,11 @@ installSecureRoutes(app, { db: getFirestore, auth: () => {
   if (getApps().length === 0) initializeApp();
   return getAuth();
 }, resolveOrgData, authorizedStaff, verifiedBookingSession, sessionTokenHash, bookingLoginMethod });
+
+installChannelAdminRoutes(app, { db: getFirestore, logger, auth: () => {
+  if (getApps().length === 0) initializeApp();
+  return getAuth();
+} });
 
 installBookingLoginRoutes(app, {
   db: getFirestore, logger, normalizePhone, reserveOtpSend, saveOtpChallenge,

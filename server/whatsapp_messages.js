@@ -226,3 +226,42 @@ export async function notifyReservation(db, orgId, kind, reservation, deps = {})
     return { sent: false, reason: 'send_failed' };
   }
 }
+
+const graphError = (body, status) => body?.error?.error_user_msg || body?.error?.message || `HTTP ${status}`;
+
+/** Creates our templates on a WhatsApp Business Account; existing ones are skipped. */
+export async function uploadTemplates({ wabaId, token, fetchImpl = fetch }) {
+  const results = [];
+  for (const definition of templateDefinitions()) {
+    const response = await fetchImpl(`${GRAPH_API}/${wabaId}/message_templates`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(definition),
+    });
+    const body = await response.json().catch(() => ({}));
+    const message = graphError(body, response.status);
+    if (response.ok) results.push({ name: definition.name, result: 'submitted', status: body.status || 'PENDING' });
+    else if (/already exists|name.*taken|ya existe|zaten/i.test(message)) results.push({ name: definition.name, result: 'exists' });
+    else results.push({ name: definition.name, result: 'failed', message });
+  }
+  return results;
+}
+
+/** Review status of our templates on a WhatsApp Business Account (missing ones included). */
+export async function templateStatuses({ wabaId, token, fetchImpl = fetch }) {
+  const response = await fetchImpl(
+    `${GRAPH_API}/${wabaId}/message_templates?fields=name,status,language,rejected_reason&limit=200`,
+    { headers: { Authorization: `Bearer ${token}` } });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const err = new Error('whatsapp_api_error');
+    err.detail = graphError(body, response.status);
+    throw err;
+  }
+  const remote = new Map((body.data || []).filter((t) => t.language === TEMPLATE_LANGUAGE).map((t) => [t.name, t]));
+  return templateDefinitions().map(({ name }) => ({
+    name, status: remote.get(name)?.status || 'MISSING',
+    ...(remote.get(name)?.rejected_reason && remote.get(name).rejected_reason !== 'NONE'
+      ? { rejectedReason: remote.get(name).rejected_reason } : {}),
+  }));
+}

@@ -18,6 +18,7 @@ import 'package:kurum_takip/controllers/user_controller.dart';
 import 'package:kurum_takip/pages/kullanicilar.dart';
 import 'package:kurum_takip/pages/kurumlar.dart';
 import 'package:kurum_takip/pages/sms_providers.dart';
+import 'package:kurum_takip/pages/kanal_talepleri_page.dart';
 import 'package:kurum_takip/widgets/institution_switch_dialog.dart';
 import '../widgets/day_navigation.dart';
 
@@ -410,6 +411,19 @@ class _SearchPageState extends State<SearchPage> {
                     );
                   },
                 ),
+              if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
+                ListTile(
+                  title: const Text('Kanal Talepleri (WhatsApp / Instagram)'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const KanalTalepleriPage(),
+                      ),
+                    );
+                  },
+                ),
               // Kuruma özel AI talimatları — kurum yöneticileri düzenler
               if (isManagerUser(user.data))
                 ListTile(
@@ -786,9 +800,7 @@ class _SearchPageState extends State<SearchPage> {
               const SizedBox(height: 8),
               Text(
                 '${_formatMinutes(reservation.startMinutes)}-${_formatMinutes(reservation.endMinutes)}  ${reservation.location}',
-                style: const TextStyle(
-                  decoration: TextDecoration.lineThrough,
-                ),
+                style: const TextStyle(decoration: TextDecoration.lineThrough),
               ),
               Text(
                 '${_formatMinutes(startMinutes)}-${_formatMinutes(endMinutes)}  $location',
@@ -1210,9 +1222,7 @@ class _SearchPageState extends State<SearchPage> {
                 stream: reservationsQuery.snapshots(),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return const Center(
-                      child: Text('Randevular yüklenemedi.'),
-                    );
+                    return const Center(child: Text('Randevular yüklenemedi.'));
                   }
                   if (!snapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
@@ -1697,7 +1707,10 @@ class _SearchPageState extends State<SearchPage> {
 
   /// WhatsApp açıldıktan sonra randevuya "hatırlatma gönderildi" işareti koyar.
   /// Mesajın gerçekten gönderildiğini bilemeyiz; WhatsApp'ın açılması esas alınır.
-  Future<void> _markReminderSent(String kurumkodu, Reservation reservation) async {
+  Future<void> _markReminderSent(
+    String kurumkodu,
+    Reservation reservation,
+  ) async {
     final byName = [
       (user.data['adi'] ?? user.data['ad'] ?? '').toString().trim(),
       (user.data['soyadi'] ?? user.data['soyad'] ?? '').toString().trim(),
@@ -2171,10 +2184,7 @@ class Reservation {
   bool get reminderSent => reminderSentAt != null;
 
   /// Taşındıktan sonraki hali (WhatsApp bildirimi için).
-  Reservation movedTo({
-    required String location,
-    required int startMinutes,
-  }) {
+  Reservation movedTo({required String location, required int startMinutes}) {
     return Reservation(
       id: id,
       customerId: customerId,
@@ -2705,7 +2715,8 @@ class _ReservationGridState extends State<ReservationGrid> {
   bool _canDrop(Reservation moving, String location, int startMinutes) {
     final duration = moving.endMinutes - moving.startMinutes;
     final endMinutes = startMinutes + duration;
-    if (startMinutes < _sessionStartMinutes || endMinutes > _sessionEndMinutes) {
+    if (startMinutes < _sessionStartMinutes ||
+        endMinutes > _sessionEndMinutes) {
       return false;
     }
     if (location == moving.location && startMinutes == moving.startMinutes) {

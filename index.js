@@ -18,6 +18,7 @@ import { jobAuthorization } from './server/job_authorization.js';
 import { installSecureRoutes, publicServices, normalizeRole } from './server/secure_routes.js';
 import { membership } from './server/membership.js';
 import { installBookingLoginRoutes, bookingLoginMethod } from './server/booking_login.js';
+import { orgWhatsApp, sendTemplate, sendReservationTemplate, TEMPLATES, reservationParams, birthdayParams, whatsappPhone, countSent, notifyReservation } from './server/whatsapp_messages.js';
 import { loadCatalog, loadCustomerHistory, serviceRule, hasRule, ruleNote, checkEligibility } from './server/service_eligibility.js';
 
 const app = express();
@@ -1211,8 +1212,11 @@ app.post('/jobs/reminders/send', authorizeScheduledJob, async (req, res) => {
     for (const kurumDoc of kurumDocs) {
       const kurumData = (await getKurumData(kurumDoc.id)).data;
       const providerId = String(kurumData[SMS_PROVIDER_FIELD] || kurumData.smsProviderId || '').trim();
-      if (!providerId || !orgSmsEnabled(kurumData)) continue;
       if ((await orgMembership(getFirestore(), kurumDoc.id, kurumData)).locked) continue;
+      // WhatsApp (AI add-on + connected number) first; SMS only where the platform enabled it.
+      const whatsapp = await orgWhatsApp(getFirestore(), kurumDoc.id, { org: kurumData, now });
+      const smsOn = Boolean(providerId) && orgSmsEnabled(kurumData);
+      if (!whatsapp && !smsOn) continue;
       const timeZone = resolveTimeZone(kurumData);
 
       const settings = asMap(asMap(kurumData.settings).messageSettings);
@@ -1228,8 +1232,8 @@ app.post('/jobs/reminders/send', authorizeScheduledJob, async (req, res) => {
         continue;
       }
 
-      const provider = await getSmsProviderData(providerId);
-      const credentials = buildCredentials(kurumData);
+      const provider = whatsapp ? null : await getSmsProviderData(providerId);
+      const credentials = whatsapp ? null : buildCredentials(kurumData);
       const reservationsSnap = await kurumDoc.ref.collection('rezervasyonlar').get();
       const studentCache = new Map();
       let sent = 0;
@@ -1281,6 +1285,29 @@ app.post('/jobs/reminders/send', authorizeScheduledJob, async (req, res) => {
         const phone = normalizePhone(student.telefon || student.ogrencitel || '');
         if (!phone) {
           skipped += 1;
+          continue;
+        }
+
+        if (whatsapp) {
+          const to = whatsappPhone(student.telefon || student.ogrencitel);
+          if (!to) { skipped += 1; continue; }
+          try {
+            await sendReservationTemplate({ sender: whatsapp, kind: 'reminder', to,
+              params: reservationParams({ customer: student, reservation, orgName: whatsapp.orgName, timeZone }) });
+          } catch (err) {
+            logger.warn({ err, detail: err.detail, kurumId: kurumDoc.id }, '[jobs] whatsapp reminder failed');
+            skipped += 1;
+            continue;
+          }
+          sent += 1;
+          await countSent(getFirestore(), kurumDoc.id, now).catch(() => {});
+          const previous = asMap(reservation.whatsappHatirlatma);
+          await reservationDoc.ref.set({
+            reminderSms: { lastSentAt: new Date(), lastSentKey: reminderKey, channel: 'whatsapp' },
+            // Shown as "sent" in the calendar list, like a manual reminder.
+            whatsappHatirlatma: { sentAt: new Date(), byName: 'Otomatik', byUserId: '', auto: true,
+              count: Number(previous.count || 0) + 1 },
+          }, { merge: true });
           continue;
         }
 
@@ -1359,17 +1386,18 @@ app.post('/jobs/birthdays/send', authorizeScheduledJob, async (req, res) => {
       const result = { kurumId: kurumDoc.id, sent: 0, skipped: 0, total: 0 };
       const skipReasons = {};
 
-      if (!providerId) {
+      if ((await orgMembership(getFirestore(), kurumDoc.id, kurumData)).locked) {
+        results.push({ ...result, reason: 'membership_locked', skipReasons });
+        continue;
+      }
+      const whatsapp = await orgWhatsApp(getFirestore(), kurumDoc.id, { org: kurumData, now });
+      if (!whatsapp && !providerId) {
         skipReasons.smsProvider = 1;
         results.push({ ...result, reason: 'sms_provider_missing', skipReasons });
         continue;
       }
-      if (!orgSmsEnabled(kurumData)) {
+      if (!whatsapp && !orgSmsEnabled(kurumData)) {
         results.push({ ...result, reason: 'sms_disabled', skipReasons });
-        continue;
-      }
-      if ((await orgMembership(getFirestore(), kurumDoc.id, kurumData)).locked) {
-        results.push({ ...result, reason: 'membership_locked', skipReasons });
         continue;
       }
 
@@ -1389,8 +1417,8 @@ app.post('/jobs/birthdays/send', authorizeScheduledJob, async (req, res) => {
         continue;
       }
 
-      const provider = await getSmsProviderData(providerId);
-      const credentials = buildCredentials(kurumData);
+      const provider = whatsapp ? null : await getSmsProviderData(providerId);
+      const credentials = whatsapp ? null : buildCredentials(kurumData);
       const studentsSnap = await kurumDoc.ref.collection('danisanlar').get();
       result.total = studentsSnap.size;
 
@@ -1414,6 +1442,29 @@ app.post('/jobs/birthdays/send', authorizeScheduledJob, async (req, res) => {
         if (!phone) {
           result.skipped += 1;
           skipReasons.phoneMissing = (skipReasons.phoneMissing || 0) + 1;
+          continue;
+        }
+
+        if (whatsapp) {
+          const to = whatsappPhone(student.telefon || student.ogrencitel);
+          if (!to) {
+            result.skipped += 1;
+            skipReasons.phoneMissing = (skipReasons.phoneMissing || 0) + 1;
+            continue;
+          }
+          try {
+            await sendTemplate({ credentials: whatsapp.credentials, to, template: TEMPLATES.birthday,
+              params: birthdayParams({ customer: student, orgName: whatsapp.orgName }) });
+          } catch (err) {
+            logger.warn({ err, detail: err.detail, kurumId: kurumDoc.id }, '[jobs] whatsapp birthday failed');
+            result.skipped += 1;
+            skipReasons.providerError = (skipReasons.providerError || 0) + 1;
+            continue;
+          }
+          result.sent += 1;
+          await countSent(getFirestore(), kurumDoc.id, now).catch(() => {});
+          await studentDoc.ref.set({ birthdaySmsLastSentDate: sentKey, birthdaySmsLastSentAt: new Date(),
+            birthdayChannel: 'whatsapp' }, { merge: true });
           continue;
         }
 
@@ -2021,6 +2072,10 @@ app.post('/booking/create', async (req, res) => {
 
     if (!wasCreated) return res.status(200).json({ ok: true, bookingId: rezervasyonRef.id });
 
+    // Confirmation to the customer over WhatsApp (AI add-on + connected number).
+    notifyReservation(db, orgId, 'reservation', { customerId, date: startTime, operationName: serviceName }, { logger })
+      .catch(() => {});
+
     // Kilitleri temizle — rezervasyon oluşturuldu, artık gerek yok (fire-and-forget).
     lockIds.forEach((lockId) => {
       db.collection(BOOKING_LOCKS_COLLECTION).doc(lockId).delete().catch(() => {});
@@ -2273,7 +2328,14 @@ app.post('/admin/reservations/save', async (req, res) => {
       for (const write of packageWrites.values()) tx.update(write.ref, { bookingRevision: write.revision + 1 });
       tx.set(reservationRef, payload, { merge: mode === 'update' });
     });
-    return res.json({ ok: true, reservationId });
+    // "Randevu bilgisini WhatsApp ile gönder": sent automatically where WhatsApp is
+    // connected; otherwise the app opens WhatsApp with the prepared text.
+    let notified = false;
+    if (mode === 'create' && req.body?.notify === true) {
+      notified = (await notifyReservation(db, orgId, 'reservation',
+        { customerId, date, operationName: raw.operationName, operations }, { logger })).sent;
+    }
+    return res.json({ ok: true, reservationId, notified });
   } catch (err) {
     logger.error({ err }, '[admin] reservation save failed');
     if (['package_unavailable', 'reservation_conflict'].includes(err.code)) {

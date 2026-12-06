@@ -18,7 +18,9 @@ class AdminReservationService {
   final http.Client? _client;
   final Future<String?> Function()? _tokenProvider;
   final String? _baseUrl;
-  Future<void> save({
+  /// Sunucu yanıtı döner; `notified == true` ise müşteriye WhatsApp mesajı
+  /// arka planda gönderilmiştir (AI eklentisi + bağlı numara).
+  Future<Map<String, dynamic>> save({
     required String orgId,
     required String customerId,
     required String reservationId,
@@ -27,6 +29,7 @@ class AdminReservationService {
     bool directPackage = false,
     bool materialsOnly = false,
     String? action,
+    bool notify = false,
   }) async {
     const configured = String.fromEnvironment('BOOKING_API_BASE_URL');
     const notification = String.fromEnvironment('NOTIFICATION_URL');
@@ -69,6 +72,7 @@ class AdminReservationService {
       if (action != null) 'action': action,
       if (!directPackage) 'reservationId': reservationId,
       if (!directPackage) 'mode': update ? 'update' : 'create',
+      if (notify) 'notify': true,
     };
     final store = PendingBookingRequestStore();
     final requestId = directPackage
@@ -95,7 +99,7 @@ class AdminReservationService {
           await store.complete(endpoint, request);
         } catch (_) {}
       }
-      return;
+      return body;
     }
     throw StateError(switch (body['error']) {
       'package_unavailable' =>

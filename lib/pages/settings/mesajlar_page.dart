@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
 
@@ -47,6 +48,10 @@ class _MesajlarPageState extends State<MesajlarPage> {
   TimeOfDay _reminderStartTime = const TimeOfDay(hour: 9, minute: 0);
   TimeOfDay _reminderEndTime = const TimeOfDay(hour: 21, minute: 0);
 
+  /// Otomatik WhatsApp mesajlarının sonundaki "Not:" satırı (Meta şablonunda değişken).
+  final TextEditingController _whatsappNoteController = TextEditingController();
+  static const _noteMaxLength = 150;
+
   bool _birthdayEnabled = false;
   TimeOfDay _birthdaySendTime = const TimeOfDay(hour: 9, minute: 0);
   final TextEditingController _birthdaySalutationController =
@@ -83,6 +88,7 @@ class _MesajlarPageState extends State<MesajlarPage> {
     _reminderHoursController.dispose();
     _reminderSalutationController.dispose();
     _reminderBodyController.dispose();
+    _whatsappNoteController.dispose();
     _birthdaySalutationController.dispose();
     _birthdayBodyController.dispose();
     super.dispose();
@@ -173,6 +179,9 @@ class _MesajlarPageState extends State<MesajlarPage> {
         _parseInt(reminderWindow['endMinutes'], 21 * 60),
       );
 
+      _whatsappNoteController.text =
+          (messageSettings['whatsappNote'] ?? '').toString();
+
       final birthday = _asMap(messageSettings['birthday']);
       _birthdayEnabled = birthday['enabled'] == true;
       _birthdaySendTime = _timeFromMinutes(
@@ -218,6 +227,9 @@ class _MesajlarPageState extends State<MesajlarPage> {
     });
 
     final messageSettings = {
+      'whatsappNote': _whatsappNoteController.text
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim(),
       'reservation': {
         'salutation': _reservationSalutationController.text.trim().isEmpty
             ? 'Sevgili'
@@ -334,11 +346,83 @@ class _MesajlarPageState extends State<MesajlarPage> {
             child: Text(
               'Bu şablonlar ${Terms.yourManyDativeLower} WhatsApp ile gönderilen mesajlarda kullanılır. '
               'Takvimdeki randevu kartından veya randevu kaydederken mesaj hazır metinle WhatsApp\'ta açılır. '
-              'Otomatik hatırlatma ve doğum günü mesajları, kurumunuz için SMS gönderimi açıldıysa SMS ile gider '
-              '(kendi SMS başlığınız ve krediniz için temsilcinizle iletişime geçin).',
+              'Mebs AI eklentisi ve bağlı WhatsApp numarası olan kurumlarda randevu bilgisi, hatırlatma, '
+              'randevu değişikliği ve doğum günü mesajları WhatsApp\'tan otomatik gider. Bu mesajlar Meta onaylı '
+              'sabit şablonlarla gönderildiği için metni buradaki şablondan biraz farklıdır. '
+              'Eklenti yoksa otomatik mesajlar yalnızca kurumunuz için SMS açıldıysa SMS ile gider.',
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  static final _promoWords = RegExp(
+    r'kampanya|indirim|fırsat|%|bedava|hediye|ücretsiz|promosyon',
+    caseSensitive: false,
+  );
+
+  Widget _buildWhatsAppNoteCard() {
+    final cs = Theme.of(context).colorScheme;
+    final note = _whatsappNoteController.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final promotional = _promoWords.hasMatch(note);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSectionTitle('Otomatik WhatsApp mesajı notu'),
+            const SizedBox(height: 4),
+            Text(
+              'Otomatik giden randevu bilgisi, hatırlatma ve değişiklik mesajlarının sonuna eklenir. '
+              'Mebs AI eklentisi ve bağlı WhatsApp numarası gerekir.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _whatsappNoteController,
+              maxLength: _noteMaxLength,
+              maxLines: 2,
+              minLines: 1,
+              inputFormatters: [
+                FilteringTextInputFormatter.deny(RegExp(r'[\n\r\t]')),
+              ],
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Not (isteğe bağlı)',
+                hintText: 'Örn. Lütfen randevudan 10 dakika önce gelin.',
+              ),
+            ),
+            if (promotional) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Kampanya, indirim veya hediye gibi ifadeler mesajı Meta\'nın pazarlama kategorisine '
+                'taşıyabilir; bu mesajlar daha pahalıdır ve gönderilemeyebilir. Bilgilendirici bir not yazın.',
+                style: TextStyle(fontSize: 12, color: cs.error),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                'Önizleme (hatırlatma)\n\n'
+                'Merhaba Ayşe,\n\n'
+                'Lazer Epilasyon randevunuzu hatırlatırız.\n'
+                'Tarih: 08.12.2026\nSaat: 15:30\n'
+                'Yer: ${(_institution.data['kurumadi'] ?? 'Kurumunuz').toString()}\n'
+                '${note.isEmpty ? '' : 'Not: $note\n'}'
+                '\nGelemeyecekseniz lütfen bizi önceden bilgilendirin.',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -394,6 +478,8 @@ class _MesajlarPageState extends State<MesajlarPage> {
               padding: const EdgeInsets.all(16),
               children: [
                 _buildInfo(),
+                const SizedBox(height: 16),
+                _buildWhatsAppNoteCard(),
                 const SizedBox(height: 16),
                 Card(
                   child: Padding(
@@ -463,7 +549,7 @@ class _MesajlarPageState extends State<MesajlarPage> {
                           },
                           title: const Text('Otomatik hatırlatma gönder'),
                           subtitle: const Text(
-                            'Otomatik gönderim için kurumunuzda SMS gönderimi açık olmalıdır.',
+                            'AI eklentisi ve bağlı WhatsApp numarasıyla WhatsApp\'tan, yoksa SMS açıksa SMS ile otomatik gider.',
                           ),
                         ),
                         TextField(
@@ -563,7 +649,7 @@ class _MesajlarPageState extends State<MesajlarPage> {
                             'Otomatik doğum günü mesajı gönder',
                           ),
                           subtitle: const Text(
-                            'Otomatik gönderim için kurumunuzda SMS gönderimi açık olmalıdır.',
+                            'AI eklentisi ve bağlı WhatsApp numarasıyla WhatsApp\'tan, yoksa SMS açıksa SMS ile otomatik gider.',
                           ),
                         ),
                         OutlinedButton(

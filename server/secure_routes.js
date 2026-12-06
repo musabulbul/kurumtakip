@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { loadCatalog, serviceRule, hasRule, ruleNote } from './service_eligibility.js';
+import { notifyReservation } from './whatsapp_messages.js';
 import { FieldValue } from '@google-cloud/firestore';
 
 export const normalizeRole = (value) => String(value || '').trim().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i').toUpperCase();
@@ -76,7 +77,7 @@ async function moveReservation(db, orgId, reservationId, raw, actor) {
   }
   const locationId = String(raw.locationId || '').trim();
   const org = db.collection('kurumlar').doc(orgId), ref = org.collection('rezervasyonlar').doc(reservationId);
-  await db.runTransaction(async (tx) => {
+  return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const current = snap.data();
     if (!snap.exists || ['blocked', 'iptal', 'cancelled'].includes(String(current.status || '')) ||
@@ -110,6 +111,7 @@ async function moveReservation(db, orgId, reservationId, raw, actor) {
       updatedAt: new Date(), updatedById: actor.id, updatedByName: actorName,
       // A reminder sent for the old time no longer applies.
       whatsappHatirlatma: FieldValue.delete(), reminderSms: FieldValue.delete() });
+    return { ...current, date, startMinutes, endMinutes, locationName, locationId };
   });
 }
 
@@ -297,8 +299,11 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
       const manager = normalizeRole(actor.data().rol) === 'YONETICI', permissions = actor.data().yetkiler || [];
       if (action === 'move') {
         if (!manager && !permissions.includes('can_update_reservation')) throw new Error('forbidden');
-        await moveReservation(getDb(), orgId, reservationId, raw, actor);
-        return res.json({ ok: true });
+        const moved = await moveReservation(getDb(), orgId, reservationId, raw, actor);
+        // Customer notice: automatic where WhatsApp is connected, else the app opens WhatsApp.
+        const notified = raw.notify === true
+          ? (await notifyReservation(getDb(), orgId, 'change', moved)).sent : false;
+        return res.json({ ok: true, notified });
       }
       if (!manager && !(permissions.includes(action === 'block' ? 'can_create_reservation' : 'can_update_reservation') ||
           action === 'remove' && permissions.includes('can_create_reservation'))) throw new Error('forbidden');

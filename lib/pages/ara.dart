@@ -727,23 +727,26 @@ class _SearchPageState extends State<SearchPage> {
     });
   }
 
-  Future<void> _saveMove(
+  /// Taşır; müşteriye WhatsApp mesajı arka planda gittiyse true döner.
+  Future<bool> _saveMove(
     String kurumkodu,
     Reservation reservation,
     String location,
-    int startMinutes,
-  ) async {
+    int startMinutes, {
+    bool notify = false,
+  }) async {
     final day = DateUtils.dateOnly(reservation.date ?? _selectedDay);
     final endMinutes =
         startMinutes + (reservation.endMinutes - reservation.startMinutes);
     final locationId = _locationNameToId[location];
-    await AdminReservationService().save(
+    final result = await AdminReservationService().save(
       orgId: kurumkodu,
       customerId: reservation.customerId,
       reservationId: reservation.id,
       update: true,
       action: 'move',
       payload: {
+        if (notify) 'notify': true,
         'date': Timestamp.fromDate(day.add(Duration(minutes: startMinutes))),
         'startMinutes': startMinutes,
         'endMinutes': endMinutes,
@@ -751,6 +754,7 @@ class _SearchPageState extends State<SearchPage> {
         if (locationId != null) 'locationId': locationId,
       },
     );
+    return result['notified'] == true;
   }
 
   /// Takvimde sürükle-bırak ile randevu taşıma.
@@ -814,8 +818,15 @@ class _SearchPageState extends State<SearchPage> {
     );
     if (confirmed != true || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+    var notifiedAutomatically = false;
     try {
-      await _saveMove(kurumkodu, reservation, location, startMinutes);
+      notifiedAutomatically = await _saveMove(
+        kurumkodu,
+        reservation,
+        location,
+        startMinutes,
+        notify: notify,
+      );
     } catch (error) {
       messenger.showSnackBar(
         SnackBar(
@@ -828,7 +839,11 @@ class _SearchPageState extends State<SearchPage> {
     }
     messenger.showSnackBar(
       SnackBar(
-        content: const Text('Randevu taşındı.'),
+        content: Text(
+          notifiedAutomatically
+              ? 'Randevu taşındı, ${Terms.dativeLower} WhatsApp ile bildirildi.'
+              : 'Randevu taşındı.',
+        ),
         action: SnackBarAction(
           label: 'Geri al',
           onPressed: () async {
@@ -856,7 +871,7 @@ class _SearchPageState extends State<SearchPage> {
         ),
       ),
     );
-    if (notify) {
+    if (notify && !notifiedAutomatically) {
       await _sendReservationViaWhatsApp(
         reservation.movedTo(location: location, startMinutes: startMinutes),
         isReminder: false,

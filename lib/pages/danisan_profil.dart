@@ -6364,7 +6364,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                             },
                       title: const Text('Randevu bilgisini WhatsApp ile gönder'),
                       subtitle: canSendReservationInfo
-                          ? const Text('Kaydettikten sonra mesaj hazır metinle WhatsApp\'ta açılır.')
+                          ? const Text('WhatsApp numaranız bağlıysa otomatik gönderilir; değilse mesaj hazır metinle WhatsApp\'ta açılır.')
                           : Text('${Terms.genitive} telefon numarası kayıtlı değil'),
                       controlAffinity: ListTileControlAffinity.leading,
                     ),
@@ -7147,8 +7147,11 @@ class _DanisanProfilState extends State<DanisanProfil> {
 
     try {
       final docRef = _reservationCollection.doc();
-      await AdminReservationService().save(orgId: kurumkodu, customerId: widget.id,
-        reservationId: docRef.id, update: false, payload: payload);
+      final saved = await AdminReservationService().save(orgId: kurumkodu, customerId: widget.id,
+        reservationId: docRef.id, update: false, payload: payload,
+        notify: sendReservationInfo);
+      // AI eklentisi + bağlı numarada mesaj arka planda gitti.
+      final notifiedAutomatically = saved['notified'] == true;
       _logReservation('save success', {'docId': docRef.id});
 
       // Fire-and-forget — bildirim hataları randevu kaydını etkilemez.
@@ -7163,7 +7166,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       ).ignore();
 
       String? whatsAppError;
-      if (sendReservationInfo) {
+      if (sendReservationInfo && !notifiedAutomatically) {
         whatsAppError = await _openReservationInfoWhatsApp(
           selection: selection,
           studentData: studentData,
@@ -7172,7 +7175,9 @@ class _DanisanProfilState extends State<DanisanProfil> {
       }
       if (mounted) {
         final message = whatsAppError == null
-            ? 'Randevu kaydedildi.'
+            ? (notifiedAutomatically
+                  ? 'Randevu kaydedildi, bilgi WhatsApp ile gönderildi.'
+                  : 'Randevu kaydedildi.')
             : 'Randevu kaydedildi ancak WhatsApp açılamadı: $whatsAppError';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(message)),

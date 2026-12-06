@@ -12,6 +12,16 @@ abstract class PhoneVerificationService {
   });
 }
 
+/// Backend address for notifications: NOTIFICATION_URL when given at build
+/// time, otherwise the same backend as SMS/OTP (so builds without the define
+/// still send notifications).
+String get backendBaseUrl {
+  const configured = String.fromEnvironment('NOTIFICATION_URL');
+  return configured.isNotEmpty
+      ? configured
+      : SmsOtpPhoneVerificationService.defaultBaseUrl;
+}
+
 class BypassPhoneVerificationService implements PhoneVerificationService {
   @override
   Future<String> requestCode(String phone) async {
@@ -35,9 +45,9 @@ class SmsOtpPhoneVerificationService implements PhoneVerificationService {
     required String orgId,
     required String orgName,
     String? baseUrl,
-  })  : _orgId = orgId,
-        _orgName = orgName,
-        _baseUrl = (baseUrl ?? defaultBaseUrl).replaceAll(RegExp(r'/+$'), '');
+  }) : _orgId = orgId,
+       _orgName = orgName,
+       _baseUrl = (baseUrl ?? defaultBaseUrl).replaceAll(RegExp(r'/+$'), '');
 
   static const defaultBaseUrl = String.fromEnvironment(
     'SMS_SERVICE_URL',
@@ -68,7 +78,9 @@ class SmsOtpPhoneVerificationService implements PhoneVerificationService {
       if (raw is Map<String, dynamic>) decoded = raw;
     } catch (_) {}
 
-    if (response.statusCode >= 200 && response.statusCode < 300 && decoded['ok'] == true) {
+    if (response.statusCode >= 200 &&
+        response.statusCode < 300 &&
+        decoded['ok'] == true) {
       final challengeId = (decoded['challengeId'] as String?)?.trim() ?? '';
       if (challengeId.isNotEmpty) return challengeId;
     }
@@ -119,42 +131,53 @@ class SmsOtpPhoneVerificationService implements PhoneVerificationService {
     String? gender,
     String? address,
   }) async {
-    if (_sessionToken == null) throw StateError('Telefon doğrulaması gerekiyor.');
-    final response = await http.post(
-      Uri.parse('$_baseUrl/booking/customer/save'),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $_sessionToken',
-      },
-      body: jsonEncode({
-        'orgId': _orgId,
-        'fullName': fullName,
-        if (birthDate != null) 'birthDate':
-          '${birthDate.year.toString().padLeft(4, '0')}-${birthDate.month.toString().padLeft(2, '0')}-${birthDate.day.toString().padLeft(2, '0')}',
-        if (gender != null) 'gender': gender,
-        if (address != null) 'address': address,
-      }),
-    ).timeout(const Duration(seconds: 15));
+    if (_sessionToken == null)
+      throw StateError('Telefon doğrulaması gerekiyor.');
+    final response = await http
+        .post(
+          Uri.parse('$_baseUrl/booking/customer/save'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $_sessionToken',
+          },
+          body: jsonEncode({
+            'orgId': _orgId,
+            'fullName': fullName,
+            if (birthDate != null)
+              'birthDate':
+                  '${birthDate.year.toString().padLeft(4, '0')}-${birthDate.month.toString().padLeft(2, '0')}-${birthDate.day.toString().padLeft(2, '0')}',
+            if (gender != null) 'gender': gender,
+            if (address != null) 'address': address,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
-      throw Exception('Danışan kaydedilemedi. Telefonunuzu tekrar doğrulayın.');
+      throw Exception(
+        'Kaydınız oluşturulamadı. Telefonunuzu tekrar doğrulayın.',
+      );
     }
     final customer = await fetchVerifiedCustomer();
-    if (customer == null) throw Exception('Danışan kaydı doğrulanamadı.');
+    if (customer == null) throw Exception('Kaydınız doğrulanamadı.');
     return customer;
   }
 
   Future<CustomerProfile?> fetchVerifiedCustomer() async {
-    if (_sessionToken == null) throw StateError('Telefon doğrulaması gerekiyor.');
-    final response = await http.post(
-      Uri.parse('$_baseUrl/booking/customer'),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $_sessionToken',
-      },
-      body: jsonEncode({'orgId': _orgId}),
-    ).timeout(const Duration(seconds: 15));
+    if (_sessionToken == null)
+      throw StateError('Telefon doğrulaması gerekiyor.');
+    final response = await http
+        .post(
+          Uri.parse('$_baseUrl/booking/customer'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $_sessionToken',
+          },
+          body: jsonEncode({'orgId': _orgId}),
+        )
+        .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
-      throw Exception('Danışan bilgileri alınamadı. Telefonunuzu tekrar doğrulayın.');
+      throw Exception(
+        'Bilgileriniz alınamadı. Telefonunuzu tekrar doğrulayın.',
+      );
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     final data = body['customer'] as Map<String, dynamic>?;

@@ -41,15 +41,14 @@ class AuthService {
         return;
       }
 
-      await StaffSessionService.refresh();
+      final userDocId = await StaffSessionService.refresh();
       // Auth başarılı — artık Firestore okunabilir.
-      final QuerySnapshot userQuery = await _firestore
+      final userDoc = await _firestore
           .collection('kullanicilar')
-          .where('email', isEqualTo: email)
-          .limit(1)
+          .doc(userDocId)
           .get();
 
-      if (userQuery.docs.isEmpty) {
+      if (!userDoc.exists) {
         _dismissLoadingDialog();
         if (!context.mounted) return;
         final messenger = ScaffoldMessenger.maybeOf(context);
@@ -59,7 +58,6 @@ class AuthService {
         return;
       }
 
-      final userDoc = userQuery.docs.first;
       final userData = userDoc.data() as Map<String, dynamic>;
       final durum = (userData['durum'] ?? 'aktif')
           .toString()

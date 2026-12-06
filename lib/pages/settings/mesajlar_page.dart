@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
@@ -329,9 +330,9 @@ class _MesajlarPageState extends State<MesajlarPage> {
         children: [
           Icon(Icons.chat_outlined, color: cs.primary),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
-              'Bu şablonlar müşterilerinize WhatsApp ile gönderilen mesajlarda kullanılır. '
+              'Bu şablonlar ${Terms.yourManyDativeLower} WhatsApp ile gönderilen mesajlarda kullanılır. '
               'Takvimdeki randevu kartından veya randevu kaydederken mesaj hazır metinle WhatsApp\'ta açılır. '
               'Otomatik hatırlatma ve doğum günü mesajları için Mebs AI eklentisi ve kurumunuzun bağlı WhatsApp numarası gerekir '
               '(Ayarlar → WhatsApp ve Instagram).',

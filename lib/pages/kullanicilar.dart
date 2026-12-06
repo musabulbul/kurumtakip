@@ -9,6 +9,8 @@ import 'package:kurum_takip/utils/export_utils.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
 import 'package:kurum_takip/core/theme/app_tokens.dart';
 import 'package:kurum_takip/widgets/app_states.dart';
+import 'package:kurum_takip/services/user_limit_service.dart';
+import 'package:kurum_takip/utils/membership.dart';
 
 class Kullanicilar extends StatefulWidget {
   const Kullanicilar({Key? key}) : super(key: key);
@@ -110,6 +112,33 @@ class _KullanicilarState extends State<Kullanicilar> {
   }
 
   Future<void> _openAddUserPage() async {
+    final orgId = (kurum.data['kurumkodu'] ?? '').toString();
+    try {
+      final limit = await userLimitMessage(orgId, kurum.data);
+      if (limit != null) {
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Kullanıcı sınırı'),
+            content: Text(limit),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Tamam'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Kullanıcı sınırı kontrol edilemedi: ${friendlyError(e)}')),
+      );
+      return;
+    }
     final result = await Get.to<bool>(() => const KullaniciEkle());
     if (result == true) {
       await _read();
@@ -144,6 +173,24 @@ class _KullanicilarState extends State<Kullanicilar> {
 
   @override
   Widget build(BuildContext context) {
+    if (!Membership.of(kurum.data).userManagement) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Personel Yönetimi'),
+          actions: const [HomeIconButton()],
+        ),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Paketiniz tek kullanıcılıdır ve personel yönetimi içermez. '
+              'Personel eklemek için paketinizi yükseltin veya destek ekibimizle iletişime geçin.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: const Text("Personel Yönetimi"),

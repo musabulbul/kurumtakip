@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import '../../controllers/institution_controller.dart';
 import '../../widgets/operational_overview.dart';
 import 'package:flutter/material.dart';
@@ -50,7 +51,7 @@ class RaporlarPage extends StatelessWidget {
               ),
               (
                 Icons.account_balance_wallet_outlined,
-                'Danışan Hesapları',
+                '${Terms.one} Hesapları',
                 'Borç, ödeme ve bakiye özetlerine ulaşın.',
                 const DanisanHesaplariPage(),
               ),

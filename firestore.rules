@@ -14,11 +14,17 @@ service cloud.firestore {
       allow create: if manager(request.resource.data.kurumkodu) && !request.resource.data.keys().hasAny(['ustyonetici']);
       allow update: if (manager(resource.data.kurumkodu) && request.resource.data.kurumkodu == resource.data.kurumkodu &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ustyonetici']) &&
-        (id != request.auth.token.staffDocId || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'yetkiler', 'uid', 'durum']))) ||
-        (active() && id == request.auth.token.staffDocId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adi', 'soyadi', 'kisaad', 'hakkinda', 'fotoUrl', 'fcmToken', 'fcmUpdatedAt', 'fcmTokenUpdatedAt', 'tema']));
+        (id != request.auth.token.staffDocId || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'yetkiler', 'uid', 'durum'])) &&
+        // A linked sign-in account cannot be re-pointed to someone else.
+        (resource.data.get('uid', '') == '' || request.resource.data.get('uid', '') == resource.data.uid)) ||
+        (active() && id == request.auth.token.staffDocId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adi', 'soyadi', 'kisaad', 'hakkinda', 'fotoUrl', 'fcmToken', 'fcmUpdatedAt', 'fcmTokenUpdatedAt', 'tema', 'telefon', 'adres', 'renk']));
       allow delete: if manager(resource.data.kurumkodu) && id != request.auth.token.staffDocId;
       match /{collection}/{doc} {
-        allow read: if active() && member(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu);
+        // Salary, payments and bonuses are visible to managers and the person only;
+        // leave records stay visible to colleagues for scheduling.
+        allow read: if active() && (id == request.auth.token.staffDocId ||
+          manager(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu) ||
+          (collection == 'izinler' && member(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu)));
         allow write: if manager(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu) ||
           (active() && collection == 'bildirimler' && (id == request.auth.token.staffDocId || member(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu)));
       }
@@ -26,9 +32,9 @@ service cloud.firestore {
     match /kurumlar/{org} {
       allow read: if member(org);
       allow create, delete: if platform();
-      // License dates feed billing; only platform admins (or the backend) change them.
+      // License dates, plan and limits feed billing; only platform admins (or the backend) change them.
       allow update: if platform() || (manager(org) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['bitisTarihi', 'baslangicTarihi', 'kurumkodu', 'kayitTipi']));
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['bitisTarihi', 'baslangicTarihi', 'kurumkodu', 'kayitTipi', 'paket', 'aiBitisTarihi', 'limitler']));
       match /rezervasyonlar/{id} {
         allow read: if member(org);
         allow create, delete: if permission(org, 'can_create_reservation');

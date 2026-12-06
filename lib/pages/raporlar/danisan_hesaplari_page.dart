@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -63,7 +64,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     final isAdmin = isManagerUser(_user.data);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Danışan Hesapları'),
+        title: Text('${Terms.one} Hesapları'),
         actions: [
           if (isAdmin) ...[
             IconButton(
@@ -83,7 +84,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'Danışan Hesapları',
+            '${Terms.one} Hesapları',
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w700,
             ),
@@ -119,7 +120,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
                 .snapshots(),
             builder: (context, studentSnapshot) {
               if (studentSnapshot.hasError) {
-                return const Text('Danışanlar yüklenemedi.');
+                return Text('${Terms.many} yüklenemedi.');
               }
               if (!studentSnapshot.hasData) {
                 return const AppLoadingList();
@@ -217,9 +218,9 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
                           ),
                           const SizedBox(height: 12),
                           if (accounts.isEmpty)
-                            const Center(
+                            Center(
                               child: Text(
-                                'Filtrelere uygun danışan bulunamadı.',
+                                'Filtrelere uygun ${Terms.lower} bulunamadı.',
                               ),
                             )
                           else
@@ -268,7 +269,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
   ) {
     final totals = <String, double>{};
     for (final doc in docs) {
-      final instId = doc.reference.parent.parent?.parent?.parent?.id ?? '';
+      final instId = doc.reference.parent.parent?.parent.parent?.id ?? '';
       if (instId != institutionId) {
         continue;
       }
@@ -390,7 +391,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
           children: [
             Expanded(
               child: Text(
-                'Danışan: $count',
+                '${Terms.one}: $count',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
@@ -481,8 +482,8 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     ExportUtils.shareExcel(
       context: context,
       fileBaseName: 'danisan_hesaplari',
-      headers: const [
-        'Danışan',
+      headers: [
+        Terms.one,
         'Bakiye (TL)',
         'Borç (TL)',
         'Ödeme (TL)',
@@ -505,8 +506,8 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
   void _exportPdf(BuildContext context) {
     ExportUtils.sharePdf(
       context: context,
-      title: 'Danışan Hesapları',
-      headers: const ['Danışan', 'Bakiye', 'Borç', 'Ödeme', 'Seans'],
+      title: '${Terms.one} Hesapları',
+      headers: [Terms.one, 'Bakiye', 'Borç', 'Ödeme', 'Seans'],
       rows: _cachedAccounts
           .map(
             (e) => [
@@ -543,17 +544,12 @@ class _StudentAccountEntry {
 }
 
 class _PackageSummary {
-  _PackageSummary({
-    this.hasUnlimited = false,
-    this.totalSessions = 0,
-    this.remainingSessions = 0,
-    this.activePackageCount = 0,
-  });
+  _PackageSummary();
 
-  bool hasUnlimited;
-  int totalSessions;
-  int remainingSessions;
-  int activePackageCount;
+  bool hasUnlimited = false;
+  int totalSessions = 0;
+  int remainingSessions = 0;
+  int activePackageCount = 0;
 
   bool get hasActivePackage => activePackageCount > 0;
 }

@@ -4,7 +4,9 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
+import 'ai_platform_settings_page.dart';
 import 'islemler_page.dart';
+import 'kurum_tercihleri_page.dart';
 import 'konum_ayarlari_page.dart';
 import 'rehber_ayarlari_page.dart';
 import 'mekanlar_page.dart';
@@ -64,6 +66,11 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                     'Hesabım ve Paketler',
                     () => Navigator.of(context).pushNamed('/hesabim'),
                   ),
+                  (
+                    Icons.groups_outlined,
+                    'Hizmet Grubu ve Terimler',
+                    () => _push(const KurumTercihleriPage()),
+                  ),
                   (Icons.meeting_room_outlined, 'Mekanlar', _openMekanlarPage),
                   (Icons.schedule_outlined, 'Saatler', _openSaatlerPage),
                   (Icons.category_outlined, 'İşlemler', _openIslemlerPage),
@@ -77,6 +84,11 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                     Icons.event_available_outlined,
                     'Online Randevu',
                     _openOnlineBookingSettingsPage,
+                  ),
+                  (
+                    Icons.psychology_outlined,
+                    'AI Asistan Talimatları',
+                    () => _push(const AiPlatformSettingsPage()),
                   ),
                   (Icons.inventory_2_outlined, 'Paketler', _openPaketlerPage),
                   (Icons.location_on_outlined, 'Konum', _openKonumAyarlariPage),
@@ -132,6 +144,12 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
               },
             ),
     );
+  }
+
+  Future<void> _push(Widget page) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+    // Terim değişmiş olabilir; bu ekran da yeni kelimeyle çizilsin.
+    if (mounted) setState(() {});
   }
 
   void _openMekanlarPage() {

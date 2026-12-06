@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -243,8 +244,8 @@ class _HesabimPageState extends State<HesabimPage> {
           'Etkin değil',
         ),
         const SizedBox(height: 8),
-        const Text(
-          'AI paketiyle müşteri bildirimleri kurumunuzun WhatsApp numarasından otomatik gönderilir. Paket yokken mesajlar hazır şablonla WhatsApp üzerinden elle gönderilir.',
+        Text(
+          'AI paketiyle ${Terms.lower} bildirimleri kurumunuzun WhatsApp numarasından otomatik gönderilir. Paket yokken mesajlar hazır şablonla WhatsApp üzerinden elle gönderilir.',
         ),
         const SizedBox(height: 12),
         for (final item in catalog.where((i) => i['kind'] == 'ai'))

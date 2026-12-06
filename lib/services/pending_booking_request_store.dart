@@ -19,7 +19,7 @@ class PendingBookingRequestStore {
     final id = const Uuid().v4();
     if (!await preferences.setString(key, id)) {
       throw StateError(
-        'Rezervasyon isteği güvenli tekrar deneme için saklanamadı.',
+        'Randevu isteği güvenli tekrar deneme için saklanamadı.',
       );
     }
     return id;

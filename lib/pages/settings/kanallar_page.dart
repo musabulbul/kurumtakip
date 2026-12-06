@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 
 import '../../services/billing_service.dart';
 import 'package:kurum_takip/core/theme/app_tokens.dart';
@@ -165,7 +166,7 @@ class _KanallarPageState extends State<KanallarPage> {
                                 Text(
                                   'Mebs AI eklentisiyle kurumunuzun WhatsApp Business numarası ve Instagram hesabı bağlanır. '
                                   'Randevu bildirimleri ve hatırlatmalar otomatik gönderilir, AI asistan gelen mesajları yanıtlar. '
-                                  'Eklenti olmadan da müşterilerinize hazır şablonla WhatsApp mesajı gönderebilirsiniz.',
+                                  'Eklenti olmadan da ${Terms.yourManyDativeLower} hazır şablonla WhatsApp mesajı gönderebilirsiniz.',
                                 ),
                                 const SizedBox(height: 12),
                                 if (_error != null)

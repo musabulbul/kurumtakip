@@ -59,6 +59,8 @@ export function describeChannels(stored) {
   };
 }
 
+const latest = (...dates) => dates.filter(Boolean).sort((a, b) => b - a)[0] || null;
+
 /** Normalizes the stored account (may be missing) into the shape the client shows. */
 export function describeAccount(stored, org, now) {
   const data = stored || {};
@@ -68,7 +70,7 @@ export function describeAccount(stored, org, now) {
       active: !!planEnd && planEnd > now, source: 'subscription' }
     : { code: null, name: 'Mevcut kullanım', endsAt: legacyEnd?.toISOString() || null,
       active: !!legacyEnd && legacyEnd > now, source: 'legacy' };
-  const aiEnd = toDate(data.aiAddon?.endsAt);
+  const aiEnd = latest(toDate(data.aiAddon?.endsAt), parseLegacyEnd(org?.aiBitisTarihi));
   const aiActive = !!aiEnd && aiEnd > now;
   const period = usagePeriod(now);
   const used = data.usage?.period === period ? Number(data.usage.whatsappUsed || 0) : 0;
@@ -95,15 +97,18 @@ export function purchasePatch(stored, org, item, now) {
     const legacyEnd = data.plan?.code ? null : parseLegacyEnd(org?.bitisTarihi);
     const base = [currentEnd, legacyEnd, now].filter((d) => d && d >= now).sort((a, b) => b - a)[0];
     const endsAt = addMonths(base, item.months);
+    // The organization document mirrors the plan so every staff client and the
+    // platform admin's institution form see the same state.
     return { account: { plan: { code: item.plan, endsAt, updatedAt: now } },
-      org: { bitisTarihi: formatLegacyDate(endsAt) } };
+      org: { bitisTarihi: formatLegacyDate(endsAt), paket: item.plan } };
   }
   if (item.kind === 'ai') {
     const description = describeAccount(data, org, now);
     if (!description.plan.active) throw new Error('plan_required');
-    const currentEnd = toDate(data.aiAddon?.endsAt);
+    const currentEnd = latest(toDate(data.aiAddon?.endsAt), parseLegacyEnd(org?.aiBitisTarihi));
     const base = currentEnd && currentEnd > now ? currentEnd : now;
-    return { account: { aiAddon: { endsAt: addMonths(base, item.months), updatedAt: now } }, org: null };
+    const endsAt = addMonths(base, item.months);
+    return { account: { aiAddon: { endsAt, updatedAt: now } }, org: { aiBitisTarihi: formatLegacyDate(endsAt) } };
   }
   throw new Error('invalid_request');
 }

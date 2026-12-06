@@ -10,7 +10,7 @@ Backend: `npm ci` ve `npm start`. Üretimde kimlik doğrulaması Application Def
 
 ## Yapılandırma
 
-Flutter derleme tanımları: `SMS_SERVICE_URL`, `BOOKING_API_BASE_URL`, `NOTIFICATION_URL`. Aynı güncel backend adresini göstermelidir. Gemini anahtarı Flutter'a verilmez; `.env` asset olarak paketlenmez.
+Flutter derleme tanımları: `SMS_SERVICE_URL`, `BOOKING_API_BASE_URL`, `NOTIFICATION_URL`. Aynı güncel backend adresini göstermelidir; verilmeyenler `SMS_SERVICE_URL` (varsayılan Cloud Run adresi) ile aynı backend'i kullanır. Gemini anahtarı Flutter'a verilmez; `.env` asset olarak paketlenmez.
 
 Sunucu değişkenleri: `GEMINI_API_KEY`, isteğe bağlı `GEMINI_TEXT_MODEL`, `GEMINI_TTS_MODEL`, `DEFAULT_TIME_ZONE=Europe/Istanbul`; platform yöneticileri için virgülle ayrılmış `PLATFORM_ADMIN_UIDS`; zamanlayıcı için `JOBS_OIDC_AUDIENCE` ve `JOBS_SERVICE_ACCOUNT_EMAIL`. Gemini/SMS sırları ayrıca yalnız sunucunun eriştiği `serverSecrets` belgelerinde saklanabilir.
 
@@ -27,6 +27,6 @@ Hesap ve paket ödemeleri (iyzico Checkout Form): `IYZICO_API_KEY`, `IYZICO_SECR
 
 Backend, uygulama ve kurallar birlikte ele alınmalıdır. Yeni kuralları tek başına dağıtmayın. Ayrıntılı geçiş sırası ve doğrulama sınırları [geçiş belgesinde](docs/guvenlik_gecis_durumu.md) bulunur.
 
-Mevcut verileri hazırlamak için `node scripts/migrate_security_data.mjs --project=PROJECT_ID` salt okunur önizleme yapar. `--apply` kurum alanlarını doldurur, UID eşleştirmelerini/claim'leri hazırlar ve eski servis sırlarını özel alana taşır. Script gerçek proje için bu çalışma sırasında çalıştırılmadı.
+Mevcut verileri hazırlamak için `node scripts/migrate_security_data.mjs --project=PROJECT_ID` salt okunur önizleme yapar. `--apply` kurum alanlarını doldurur, UID eşleştirmelerini/claim'leri hazırlar, eski servis sırlarını özel alana ve personel maaşlarını `kullanicilar/{id}/ozel/maas` kaydına taşır. Script gerçek proje için bu çalışma sırasında çalıştırılmadı.
 
 [İlk inceleme raporu](docs/uygulama_inceleme_raporu_2026-11-14.md) ilk bulguları; [geliştirme durumu](docs/gelistirme_durumu_2026-11-15.md) uygulanan değişiklikleri ve kalan işleri gösterir.

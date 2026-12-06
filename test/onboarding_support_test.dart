@@ -88,9 +88,9 @@ void main() {
   );
 
   test(
-    'support binds app tenant session and fresh token without provider credentials',
+    'support opens a tenant session, sends fresh tokens and keeps only safe actions',
     () async {
-      var jwt = 'jwt-first';
+      var jwt = 'h.first.s';
       final requests = <http.Request>[];
       final service = SupportGatewayService(
         orgId: 'org1',
@@ -99,37 +99,171 @@ void main() {
         client: MockClient((r) async {
           requests.add(r);
           final body = jsonDecode(r.body) as Map<String, dynamic>;
-          expect(body['appId'], 'mebs-kurum-takip');
-          if (r.url.path.endsWith('sessions')) {
-            expect(body['tenantId'], 'org1');
-            expect(body['agent'], 'support');
+          expect(r.headers['X-Firebase-Token'], jwt);
+          if (r.url.path == '/v1/support/sessions') {
+            expect(body, {'tenantId': 'org1', 'appId': 'mebs-kurum-takip'});
             return http.Response(
               jsonEncode({
                 'sessionId': 'a' * 64,
                 'sessionToken': 'b' * 64,
-                'appId': 'mebs-kurum-takip',
-                'agent': 'support',
-                'mode': 'approved-guide',
+                'mode': 'openai',
                 'expiresAt': DateTime.now().millisecondsSinceEpoch + 60000,
               }),
               201,
             );
           }
+          expect(r.url.path, '/v1/support/messages');
           expect(r.headers['Authorization'], 'Bearer ${'b' * 64}');
-          expect(r.headers['X-Firebase-Token'], jwt);
           expect(body['sessionId'], 'a' * 64);
-          return http.Response(
-            '{"message":{"role":"assistant","text":"Guide response"},"source":"approved-guide"}',
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'message': {
+                  'role': 'assistant',
+                  'text': 'Yarın 3 randevu var.',
+                },
+                'cached': false,
+                'actions': [
+                  {
+                    'type': 'open_screen',
+                    'screen': 'saatler',
+                    'label': 'Saatler',
+                  },
+                  {'type': 'open_screen', 'screen': '../x', 'label': 'Bad'},
+                  {
+                    'type': 'open_screen',
+                    'screen': 'danisan_profili',
+                    'label': 'Profil',
+                    'danisanId': 'd1',
+                  },
+                ],
+              }),
+            ),
             200,
           );
         }),
       );
-      await service.send('Çalışma saatleri');
-      jwt = 'jwt-refreshed';
+      final reply = await service.send('Yarın kimler var?');
+      expect(reply.text, 'Yarın 3 randevu var.');
+      expect(reply.simulated, isFalse);
+      expect(reply.actions.map((a) => a.screen), [
+        'saatler',
+        'danisan_profili',
+      ]);
+      expect(reply.actions.last.danisanId, 'd1');
+      jwt = 'h.refreshed.s';
       await service.send('Personel ekleme');
       expect(requests.length, 3);
       expect(requests.where((r) => r.url.path.endsWith('sessions')).length, 1);
-      expect(requests.last.body, isNot(contains('apiKey')));
+      service.dispose();
+    },
+  );
+
+  test(
+    'platform admin model choice opens a new session with that model',
+    () async {
+      final sessions = <Map<String, dynamic>>[];
+      final service = SupportGatewayService(
+        orgId: 'org1',
+        baseUrl: 'http://localhost:8080',
+        token: () async => 'h.t.s',
+        client: MockClient((r) async {
+          final body = jsonDecode(r.body) as Map<String, dynamic>;
+          if (r.url.path.endsWith('sessions')) {
+            sessions.add(body);
+            return http.Response(
+              jsonEncode({
+                'sessionId': '${sessions.length}' * 64,
+                'sessionToken': 'e' * 64,
+                'mode': 'openai',
+                'model': body['modelId'] ?? 'openai-sales',
+                'expiresAt': DateTime.now().millisecondsSinceEpoch + 60000,
+                'models': [
+                  {'id': 'openai-sales', 'label': 'gpt-5-mini'},
+                  {
+                    'id': 'claude-claude-haiku-5-5',
+                    'label': 'claude-haiku-5-5',
+                  },
+                  {'id': '../bad', 'label': 'x'},
+                ],
+              }),
+              201,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'message': {'role': 'assistant', 'text': 'ok'},
+              'cached': false,
+              'actions': [],
+              'model': 'claude-claude-haiku-5-5',
+              'durationMs': 2300,
+            }),
+            200,
+          );
+        }),
+      );
+      final models = await service.loadModels();
+      expect(models.map((m) => m.id), [
+        'openai-sales',
+        'claude-claude-haiku-5-5',
+      ]);
+      expect(service.activeModel, 'openai-sales');
+      service.selectModel('claude-claude-haiku-5-5');
+      final reply = await service.send('Merhaba');
+      expect(sessions.length, 2);
+      expect(sessions.last['modelId'], 'claude-claude-haiku-5-5');
+      expect(reply.model, 'claude-claude-haiku-5-5');
+      expect(reply.duration, const Duration(milliseconds: 2300));
+      service.dispose();
+    },
+  );
+
+  test(
+    'expired platform session is replaced once; limits become readable errors',
+    () async {
+      var messages = 0;
+      final service = SupportGatewayService(
+        orgId: 'org1',
+        baseUrl: 'http://localhost:8080',
+        token: () async => 'h.t.s',
+        client: MockClient((r) async {
+          if (r.url.path.endsWith('sessions')) {
+            return http.Response(
+              jsonEncode({
+                'sessionId': 'c' * 64,
+                'sessionToken': 'd' * 64,
+                'mode': 'mock',
+                'expiresAt': DateTime.now().millisecondsSinceEpoch + 60000,
+              }),
+              201,
+            );
+          }
+          messages++;
+          if (messages == 1) {
+            return http.Response('{"error":{"code":"session_closed"}}', 401);
+          }
+          if (messages == 2) {
+            return http.Response(
+              '{"message":{"role":"assistant","text":"Tamam"},"cached":false,"actions":[]}',
+              200,
+            );
+          }
+          return http.Response('{"error":{"code":"tenant_daily_limit"}}', 429);
+        }),
+      );
+      final reply = await service.send('Merhaba');
+      expect(reply.text, 'Tamam');
+      expect(reply.simulated, isTrue);
+      await expectLater(
+        service.send('Tekrar'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('kullanım sınırı'),
+          ),
+        ),
+      );
       service.dispose();
     },
   );
@@ -153,11 +287,25 @@ void main() {
         find.widgetWithText(TextFormField, 'Şehir'),
         'Antalya',
       );
+      // Service group and client term are required before saving.
+      await tester.ensureVisible(find.text('Kaydet ve devam et').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kaydet ve devam et').first);
+      await tester.pumpAndSettle();
+      expect(fixture.saved, isEmpty);
+      expect(find.textContaining('Hizmet verdiğiniz grubu'), findsOneWidget);
+      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Erkek'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Erkek'));
+      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Müşteri'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Müşteri'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Kaydet ve devam et').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Kaydet ve devam et').first);
       await tester.pumpAndSettle();
       expect(fixture.saved, ['profile']);
+      expect(fixture.state['profile']['hizmetGrubu'], 'erkek');
+      expect(fixture.state['profile']['danisanTerimi'], 'musteri');
       expect(find.text('Pazartesi'), findsOneWidget);
       await tester.ensureVisible(find.text('Kaydet ve devam et').first);
       await tester.pumpAndSettle();

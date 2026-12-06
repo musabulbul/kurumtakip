@@ -47,3 +47,73 @@ test('platform admin comes from the protected staff field or the optional env li
   assert.equal(isPlatformAdmin({ rol: 'YÖNETİCİ' }, 'u1', { PLATFORM_ADMIN_UIDS: 'u0, u1' }), true);
   assert.equal(isPlatformAdmin({ ustyonetici: '' }, 'u1', { PLATFORM_ADMIN_UIDS: '' }), false);
 });
+
+test('account deletion needs a fresh sign-in, keeps the record anonymized and protects the last manager', async () => {
+  const rows = new Map([
+    ['kullanicilar/m1', { uid: 'u-m1', kurumkodu: 'o', rol: 'YÖNETİCİ', durum: 'aktif', email: 'm1@x.co', telefon: '+905' }],
+    ['kullanicilar/s1', { uid: 'u-s1', kurumkodu: 'o', rol: 'ÇALIŞAN', durum: 'aktif', email: 's1@x.co' }],
+  ]);
+  const snap = (path) => ({ id: path.split('/').pop(), ref: ref(path), exists: rows.has(path), data: () => rows.get(path) });
+  const ref = (path) => ({ path, id: path.split('/').pop() });
+  const query = (filters) => ({
+    where(field, _op, value) { return query([...filters, [field, value]]); },
+    limit() { return this; },
+    async get() {
+      const docs = [...rows.keys()].filter((p) => p.startsWith('kullanicilar/') &&
+        filters.every(([f, v]) => rows.get(p)[f] === v)).map(snap);
+      return { docs, size: docs.length, empty: !docs.length };
+    },
+  });
+  const db = {
+    collection: () => query([]),
+    async runTransaction(fn) {
+      return fn({
+        get: (target) => (target.path ? snap(target.path) : target.get()),
+        update(target, patch) {
+          const next = { ...rows.get(target.path) };
+          for (const [k, v] of Object.entries(patch)) {
+            if (v && v.constructor?.name?.includes('Delete')) delete next[k]; else next[k] = v;
+          }
+          rows.set(target.path, next);
+        },
+      });
+    },
+  };
+  const deleted = [];
+  let authTime = Math.floor(Date.now() / 1000);
+  const routes = new Map();
+  installSecureRoutes({ post: (path, handler) => routes.set(path, handler) }, {
+    db: () => db,
+    auth: () => ({
+      verifyIdToken: async (token) => ({ uid: token, auth_time: authTime }),
+      deleteUser: async (uid) => { deleted.push(uid); },
+    }),
+  });
+  const call = async (uid) => {
+    let status = 200, body;
+    await routes.get('/account/delete')({ headers: { authorization: `Bearer ${uid}` }, body: {} }, {
+      status(v) { status = v; return this; }, json(v) { body = v; return this; },
+    });
+    return { status, body };
+  };
+  assert.equal((await call('u-m1')).body.error, 'last_manager');
+  authTime -= 3600;
+  assert.equal((await call('u-s1')).body.error, 'reauth_required');
+  authTime = Math.floor(Date.now() / 1000);
+  assert.equal((await call('u-s1')).status, 200);
+  assert.deepEqual(deleted, ['u-s1']);
+  const s1 = rows.get('kullanicilar/s1');
+  assert.equal(s1.durum, 'ayrildi');
+  assert.equal(s1.email, undefined);
+  assert.equal(s1.uid, undefined);
+  // With no other active staff left, the last manager may delete their own account.
+  assert.equal((await call('u-m1')).status, 200);
+});
+
+test('online cancellation closes the configured hours before the start', async () => {
+  const { cancellationCutoffMs } = await import('../server/secure_routes.js');
+  assert.equal(cancellationCutoffMs({}), 2 * 3600000, 'default is two hours');
+  assert.equal(cancellationCutoffMs({ cancelHoursBefore: 24 }), 24 * 3600000);
+  assert.equal(cancellationCutoffMs({ cancelHoursBefore: 0 }), 0, 'zero allows cancelling until the start');
+  assert.equal(cancellationCutoffMs({ cancelHoursBefore: -5 }), 2 * 3600000);
+});

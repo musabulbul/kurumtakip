@@ -534,7 +534,7 @@ class _PaymentReportEntry {
   ) {
     final data = snapshot.data();
     final institutionId =
-        snapshot.reference.parent.parent?.parent?.parent?.id ?? '';
+        snapshot.reference.parent.parent?.parent.parent?.id ?? '';
     final type = (data['type'] ?? '').toString().trim();
     return _PaymentReportEntry(
       id: snapshot.id,

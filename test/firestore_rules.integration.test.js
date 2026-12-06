@@ -34,3 +34,22 @@ test('private data is isolated by institution and user cannot elevate privileges
   assert.equal((await read('serverSecrets/ai', token('uid-b', 'b'))).status, 403);
   assert.equal((await write('kurumlar/org-a/rezervasyonlar/x', { customerId: 'fake' }, '')).status, 403);
 });
+
+test('salary records are private and staff edit only their own contact fields', { skip: !enabled }, async () => {
+  await write('kullanicilar/m', { uid: 'uid-m', kurumkodu: 'org-p', rol: 'YÖNETİCİ', durum: 'aktif', yetkiler: [] });
+  await write('kullanicilar/s', { uid: 'uid-s', kurumkodu: 'org-p', rol: 'ÇALIŞAN', durum: 'aktif', yetkiler: [] });
+  await write('kullanicilar/t', { uid: 'uid-t', kurumkodu: 'org-p', rol: 'ÇALIŞAN', durum: 'aktif', yetkiler: [] });
+  await write('kullanicilar/s/ozel/maas', { not: 'private' });
+  await write('kullanicilar/s/izinler/i1', { tur: 'yillik' });
+  const m = token('uid-m', 'm'), s = token('uid-s', 's'), t = token('uid-t', 't');
+  assert.equal((await read('kullanicilar/s/ozel/maas', m)).status, 200);
+  assert.equal((await read('kullanicilar/s/ozel/maas', s)).status, 200);
+  assert.equal((await read('kullanicilar/s/ozel/maas', t)).status, 403);
+  assert.equal((await read('kullanicilar/s/izinler/i1', t)).status, 200);
+  assert.equal((await fetch(`${base}/kullanicilar/s?updateMask.fieldPaths=telefon`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s}` },
+    body: JSON.stringify({ fields: { telefon: { stringValue: '+905' } } }) })).status, 200);
+  assert.equal((await fetch(`${base}/kullanicilar/t?updateMask.fieldPaths=uid`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${m}` },
+    body: JSON.stringify({ fields: { uid: { stringValue: 'someone-else' } } }) })).status, 403);
+});

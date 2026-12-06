@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
@@ -95,7 +96,7 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Danışan telefon rehberine eklenirken ismin başına veya sonuna eklenecek metni belirleyin.',
+                          '${Terms.one} telefon rehberine eklenirken ismin başına veya sonuna eklenecek metni belirleyin.',
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: context.colors.onSurfaceVariant,
                               ),
@@ -112,9 +113,9 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                         const SizedBox(height: 12),
                         TextField(
                           controller: _suffixController,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Sonek',
-                            hintText: 'örn:  (Danışan)',
+                            hintText: 'örn:  (${Terms.one})',
                             border: OutlineInputBorder(),
                           ),
                         ),
@@ -170,8 +171,8 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                               ? TextStyle(color: context.colors.onSurfaceVariant)
                               : null,
                         ),
-                        subtitle: const Text(
-                            'Telefon rehberindeki kişileri danışan olarak aktar'),
+                        subtitle: Text(
+                            'Telefon rehberindeki kişileri ${Terms.lower} olarak aktar'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: kIsWeb
                             ? null
@@ -354,6 +355,7 @@ class _ContactImportPageState extends State<_ContactImportPage> {
           'soyadi': lastName,
           'telefon': normalized,
           'adres': '',
+          if (Terms.defaultGender != null) 'cinsiyet': Terms.defaultGender,
           'kurumkodu': kurumKodu,
           if (ekleyenAdi.isNotEmpty) 'ekleyen': ekleyenAdi,
           'kayittarihi': DateFormat('yyyy-MM-dd').format(DateTime.now()),
@@ -374,7 +376,7 @@ class _ContactImportPageState extends State<_ContactImportPage> {
       builder: (_) => AlertDialog(
         title: const Text('Aktarım Tamamlandı'),
         content: Text([
-          '$added danışan eklendi',
+          '$added ${Terms.lower} eklendi',
           if (skipped > 0) '$skipped kişi zaten kayıtlıydı, atlandı',
           if (failed > 0) '$failed kişi aktarılamadı',
         ].join('\n')),

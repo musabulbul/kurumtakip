@@ -19,7 +19,7 @@ class BookingApiService {
   }) : _client = client,
        _baseUrl =
            baseUrl ?? const String.fromEnvironment('BOOKING_API_BASE_URL'),
-       _notifUrl = notifUrl ?? const String.fromEnvironment('NOTIFICATION_URL');
+       _notifUrl = notifUrl ?? backendBaseUrl;
 
   final http.Client? _client;
   final String _baseUrl;
@@ -53,6 +53,10 @@ class BookingApiService {
       },
       body: jsonEncode({'orgId': orgId, 'reservationId': reservationId}),
     ).timeout(const Duration(seconds: 15));
+    if (response.statusCode == 409)
+      throw Exception(
+        'Online iptal süresi geçti. Randevuyu iptal etmek için kurumu arayın.',
+      );
     if (response.statusCode != 200)
       throw Exception('Randevu iptal edilemedi. Kurumla iletişime geçin.');
   }
@@ -87,7 +91,7 @@ class BookingApiService {
   // Session-level cache: key = "{orgId}_{serviceId}_{yyyy-MM-dd}"
   final Map<String, List<BookingSlot>> _cache = {};
 
-  /// Rezervasyon oluşturulduktan sonra ilgili günün cache'ini temizler.
+  /// Randevu oluşturulduktan sonra ilgili günün cache'ini temizler.
   void invalidateCacheForDate(String orgId, DateTime date) {
     final dateStr =
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
@@ -126,7 +130,7 @@ class BookingApiService {
         _customerSessionBaseUrl ?? (_baseUrl.isNotEmpty ? _baseUrl : _notifUrl);
     if (bookingUrl.isEmpty) {
       throw Exception(
-        'Rezervasyon servisi yapılandırılmamış. Kurumla iletişime geçin.',
+        'Randevu servisi yapılandırılmamış. Kurumla iletişime geçin.',
       );
     }
     final endpoint =
@@ -149,9 +153,7 @@ class BookingApiService {
         body: jsonEncode({...payload, 'requestId': requestId}),
       ).timeout(const Duration(seconds: 20));
     } catch (_) {
-      throw Exception(
-        'Rezervasyon servisine ulaşılamadı. Lütfen tekrar deneyin.',
-      );
+      throw Exception('Randevu servisine ulaşılamadı. Lütfen tekrar deneyin.');
     }
 
     Map<String, dynamic> decoded = const {};
@@ -178,7 +180,7 @@ class BookingApiService {
         'Paket bu hizmet veya tarih için kullanılamıyor; kalan seansınızı kontrol edin.',
       ),
       'service_unavailable' => Exception(
-        'Seçilen hizmet artık online rezervasyona açık değil.',
+        'Seçilen hizmet artık online randevuya açık değil.',
       ),
       'invalid_duration' => Exception(
         'Hizmet süresi değişmiş. Lütfen saati yeniden seçin.',
@@ -190,7 +192,7 @@ class BookingApiService {
         'Seçilen saat kurumun çalışma saatleri dışında.',
       ),
       'request_conflict' => Exception(
-        'Rezervasyon isteği değişmiş. Bilgilerinizi kontrol edip tekrar deneyin.',
+        'Randevu isteği değişmiş. Bilgilerinizi kontrol edip tekrar deneyin.',
       ),
       'session_expired_or_invalid' => Exception(
         'Oturumunuz geçersiz veya süresi dolmuş. Telefonunuzu tekrar doğrulayın.',
@@ -199,17 +201,15 @@ class BookingApiService {
         'Seçtiğiniz saat artık uygun değil. Lütfen farklı bir saat seçin.',
       ),
       'too_close_to_now' => Exception(
-        'Bu saat için minimum bekleme süresi nedeniyle rezervasyon alınamıyor.',
+        'Bu saat için minimum bekleme süresi nedeniyle randevu alınamıyor.',
       ),
       'too_far_in_future' => Exception(
         'Seçilen tarih kurumun izin verdiği aralığın dışında.',
       ),
-      'booking_closed' => Exception('Online rezervasyon şu anda kapalı.'),
+      'booking_closed' => Exception('Online randevu şu anda kapalı.'),
       'org_not_found' => Exception('Kurum bilgisi bulunamadı.'),
-      'invalid_request' => Exception(
-        'Rezervasyon bilgileri eksik veya hatalı.',
-      ),
-      _ => Exception('Rezervasyon doğrulanamadı. Lütfen tekrar deneyin.'),
+      'invalid_request' => Exception('Randevu bilgileri eksik veya hatalı.'),
+      _ => Exception('Randevu doğrulanamadı. Lütfen tekrar deneyin.'),
     };
   }
 
@@ -259,7 +259,7 @@ class BookingApiService {
     throw StateError('Telefon doğrulaması gerekiyor.');
   }
 
-  /// Danışanın geçmiş rezervasyonlarını getirir (en yeni 10 tanesi).
+  /// Danışanın geçmiş randevularını getirir (en yeni 10 tanesi).
   Future<List<Map<String, dynamic>>> fetchPastReservations({
     required String orgId,
     required String customerId,

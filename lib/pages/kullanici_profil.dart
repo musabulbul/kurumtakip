@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:kurum_takip/utils/org_terms.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,6 +9,10 @@ import 'package:intl/intl.dart';
 import 'package:kurum_takip/firebase_options.dart';
 import 'package:get/get.dart';
 import 'package:kurum_takip/controllers/user_controller.dart';
+import 'package:kurum_takip/controllers/institution_controller.dart';
+import 'package:kurum_takip/services/user_limit_service.dart';
+import 'package:kurum_takip/services/account_service.dart';
+import 'package:kurum_takip/utils/membership.dart';
 import 'package:kurum_takip/utils/permission_utils.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
 
@@ -82,19 +87,19 @@ class _UserProfilePageState extends State<UserProfilePage> {
     kPermissionReceiveAssignedReservationNotifications,
   ];
 
-  static const Map<String, String> _permissionLabels = {
+  static Map<String, String> get _permissionLabels => {
     kPermissionViewPrice: 'Fiyat bilgilerini görme',
     kPermissionUpdatePrice: 'Fiyat değiştirme',
-    kPermissionCreateReservation: 'Rezervasyon alma',
-    kPermissionUpdateReservation: 'Rezervasyon güncelleme',
+    kPermissionCreateReservation: 'Randevu alma',
+    kPermissionUpdateReservation: 'Randevu güncelleme',
     kPermissionTakePayment: 'Ödeme alma',
-    kPermissionViewAllReservations: 'Tüm rezervasyonları görme',
-    kPermissionViewContactInfo: 'Müşteri iletişim bilgilerini görme',
-    kPermissionSearchStudents: 'Danışan arama',
-    kPermissionUpdateStudent: 'Danışan güncelleme',
+    kPermissionViewAllReservations: 'Tüm randevuları görme',
+    kPermissionViewContactInfo: '${Terms.one} iletişim bilgilerini görme',
+    kPermissionSearchStudents: '${Terms.one} arama',
+    kPermissionUpdateStudent: '${Terms.one} güncelleme',
     kPermissionMakeSale: 'Satış yapma',
     kPermissionManagePackages: 'Paket ekleme / oluşturma',
-    kPermissionAddToContacts: 'Danışanı telefon rehberine ekleme',
+    kPermissionAddToContacts: '${Terms.accusative} telefon rehberine ekleme',
     kPermissionReceiveAllReservationNotifications: 'Tüm randevu bildirimlerini al',
     kPermissionReceiveAssignedReservationNotifications:
         'Sadece kendine atanan görev bildirimlerini al',
@@ -127,13 +132,25 @@ class _UserProfilePageState extends State<UserProfilePage> {
           .collection('kullanicilar')
           .doc(widget.userDocId)
           .get();
+      final data = snapshot.data();
+      if (data != null) {
+        // Salary lives in a private sub-record readable only by managers and
+        // the person; the legacy field on the staff record is the fallback.
+        try {
+          final private = await _salaryRef.get();
+          final salary = private.data()?['aylikMaas'];
+          if (salary is num) data['aylikMaas'] = salary;
+        } catch (_) {
+          data.remove('aylikMaas');
+        }
+      }
 
       if (!mounted) {
         return;
       }
 
       setState(() {
-        _userData = snapshot.data();
+        _userData = data;
         _isLoading = false;
       });
 
@@ -240,8 +257,23 @@ class _UserProfilePageState extends State<UserProfilePage> {
     );
   }
 
+  /// Managers edit staff records; everyone edits only their own basic
+  /// contact fields (the same set the Firestore rules allow).
   bool _isEditableField(String field) {
-    return _fieldLabels.containsKey(field);
+    if (!_fieldLabels.containsKey(field)) return false;
+    if (_viewerIsManager) return !(_viewingSelf && field == 'rol');
+    return _viewingSelf && _selfEditable.contains(field);
+  }
+
+  static const _selfEditable = {'adi', 'soyadi', 'kisaad', 'telefon', 'adres'};
+
+  bool get _viewerIsManager =>
+      Get.isRegistered<UserController>() &&
+      isManagerUser(Get.find<UserController>().data);
+
+  bool get _viewingSelf {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    return uid != null && _userData?['uid'] == uid;
   }
 
   Set<String> _readPermissions() {
@@ -249,7 +281,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     if (raw is Iterable) {
       return raw
           .map((item) => item?.toString().trim())
-          .where((item) => item != null && item!.isNotEmpty)
+          .where((item) => item != null && item.isNotEmpty)
           .cast<String>()
           .toSet();
     }
@@ -384,7 +416,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Rezervasyonlarda kullanılacak rengi seçin.',
+              'Randevularda kullanılacak rengi seçin.',
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -633,8 +665,40 @@ class _UserProfilePageState extends State<UserProfilePage> {
     if (result != true) return;
     final val = double.tryParse(ctrl.text.trim().replaceAll(',', '.'));
     if (val == null) return;
-    await updateUserField('aylikMaas', val);
+    try {
+      final batch = FirebaseFirestore.instance.batch()
+        ..set(_salaryRef, {
+          'aylikMaas': val,
+          'guncellenmeZamani': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      if (data.containsKey('aylikMaas')) {
+        batch.update(
+          FirebaseFirestore.instance
+              .collection('kullanicilar')
+              .doc(widget.userDocId),
+          {'aylikMaas': FieldValue.delete()},
+        );
+      }
+      await batch.commit();
+      await fetchUserData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Aylık maaş güncellendi.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Maaş kaydedilemedi: ${friendlyError(e)}')),
+      );
+    }
   }
+
+  DocumentReference<Map<String, dynamic>> get _salaryRef =>
+      FirebaseFirestore.instance
+          .collection('kullanicilar')
+          .doc(widget.userDocId)
+          .collection('ozel')
+          .doc('maas');
 
   Future<void> _showIsBaslamaDialog(Map<String, dynamic> data) async {
     final isBaslama = data['isBaslamaTarihi'];
@@ -661,7 +725,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
   Widget _buildHesapOlusturCard(Map<String, dynamic> data) {
     final uid = (data['uid'] ?? '').toString().trim();
-    if (uid.isNotEmpty) return const SizedBox.shrink();
+    if (uid.isNotEmpty || !_viewerIsManager) return const SizedBox.shrink();
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -890,6 +954,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
     );
   }
 
+  bool get _staffManagement =>
+      !Get.isRegistered<InstitutionController>() ||
+      Membership.of(Get.find<InstitutionController>().data).staffManagement;
+
   Widget _buildPirimCard(Map<String, dynamic> data) {
     final kurumKodu = (data['kurumkodu'] ?? '').toString();
     final adi = (data['adi'] ?? '').toString().trim();
@@ -949,11 +1017,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
   @override
   Widget build(BuildContext context) {
     final data = _userData;
-    final String? userEmail = data?['email']?.toString();
-    final currentUserEmail =
-        FirebaseAuth.instance.currentUser?.email?.toLowerCase();
-    final bool isSelf =
-        data != null && currentUserEmail == userEmail?.toLowerCase();
+    final bool isSelf = data != null && _viewingSelf;
 
     return Scaffold(
       appBar: AppBar(
@@ -978,12 +1042,17 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       _buildProfileItem('Ek Bilgiler', 'ekBilgiler', data['ekBilgiler']),
                       const SizedBox(height: 8),
                       _buildHesapOlusturCard(data),
-                      _buildDurumCard(),
-                      _buildUserColorCard(),
-                      _buildPermissionsCard(),
-                      _buildMaasCard(data),
-                      _buildPersonelDetayCard(data),
-                      _buildPirimCard(data),
+                      if (_viewerIsManager) _buildDurumCard(),
+                      if (_viewerIsManager || _viewingSelf)
+                        _buildUserColorCard(),
+                      if (_viewerIsManager) _buildPermissionsCard(),
+                      // Mini plans have no personnel management unless enabled.
+                      if (_staffManagement &&
+                          (_viewerIsManager || _viewingSelf)) ...[
+                        _buildMaasCard(data),
+                        _buildPersonelDetayCard(data),
+                        _buildPirimCard(data),
+                      ],
                       if (isSelf) ...[
                         const SizedBox(height: 24),
                         ElevatedButton.icon(
@@ -1063,13 +1132,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
         password: password,
       );
       await user.reauthenticateWithCredential(credential);
-
-      await FirebaseFirestore.instance
-          .collection('kullanicilar')
-          .doc(widget.userDocId)
-          .delete();
-
-      await user.delete();
+      // The server keeps the staff record for history (anonymized) and
+      // deletes the sign-in account.
+      await deleteOwnAccount();
+      await FirebaseAuth.instance.signOut();
 
       navigator
         ..pop()
@@ -1083,6 +1149,8 @@ class _UserProfilePageState extends State<UserProfilePage> {
         message = 'Şifreniz doğrulanamadı. Lütfen tekrar deneyin.';
       }
       messenger.showSnackBar(SnackBar(content: Text(message)));
+    } on AccountDeletionException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(content: Text('Hesap silme başarısız: ${friendlyError(e)}')),
@@ -1094,10 +1162,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     final data = _userData;
     if (data == null) return const SizedBox.shrink();
 
-    final String? userEmail = data['email']?.toString();
-    final currentUserEmail = FirebaseAuth.instance.currentUser?.email?.toLowerCase();
-    final bool isSelf = currentUserEmail != null && currentUserEmail == userEmail?.toLowerCase();
-    if (isSelf) return const SizedBox.shrink();
+    if (_viewingSelf) return const SizedBox.shrink();
 
     final durum = (data['durum'] ?? 'aktif').toString();
     final bool isAyrildi = durum == 'ayrildi';
@@ -1242,6 +1307,19 @@ class _UserProfilePageState extends State<UserProfilePage> {
   Future<void> _toggleDurum(String currentDurum) async {
     final newDurum = currentDurum == 'pasif' ? 'aktif' : 'pasif';
     try {
+      if (newDurum == 'aktif' && Get.isRegistered<InstitutionController>()) {
+        final kurum = Get.find<InstitutionController>();
+        final limit = await userLimitMessage(
+          (kurum.data['kurumkodu'] ?? '').toString(),
+          kurum.data,
+        );
+        if (limit != null) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(limit)));
+          return;
+        }
+      }
       await FirebaseFirestore.instance
           .collection('kullanicilar')
           .doc(widget.userDocId)
@@ -1407,6 +1485,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
         'izinler',
         'personelOdemeleri',
         'personelHakedisleri',
+        'ozel',
       ];
       for (final sub in subCollections) {
         await _deleteSubCollection(sub);

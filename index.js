@@ -1,4 +1,6 @@
 import { installOnboardingRoutes } from './server/onboarding.js';
+import { installServiceCatalogRoutes } from './server/service_catalog.js';
+import { installAiToolRoutes } from './server/ai_tools.js';
 import { installBillingRoutes } from './server/billing.js';
 import { createIyzicoClient, iyzicoConfigFromEnv } from './server/iyzico.js';
 import express from 'express';
@@ -14,8 +16,12 @@ import { reservationConflicts, localBookingTime, fitsWorkingHours, staffCanWork,
 import { OAuth2Client } from 'google-auth-library';
 import { jobAuthorization } from './server/job_authorization.js';
 import { installSecureRoutes, publicServices, normalizeRole } from './server/secure_routes.js';
+import { membership } from './server/membership.js';
 
 const app = express();
+// Cloud Run's front end appends the caller address to X-Forwarded-For; trust
+// exactly that hop so req.ip (rate limits) is the real client, not the proxy.
+app.set('trust proxy', 1);
 app.use(
   cors({
     origin: true,
@@ -376,6 +382,14 @@ function asMap(value) {
  * Flutter'ın OrgPublicService ile aynı mantık.
  * @returns {{ snap: FirebaseFirestore.DocumentSnapshot, ref: FirebaseFirestore.DocumentReference, bookingEnabled: boolean, settings: object } | null}
  */
+async function orgMembership(db, orgId, kurumData) {
+  const [org, account] = await Promise.all([
+    kurumData ? null : db.collection('kurumlar').doc(orgId).get(),
+    db.collection('kurumHesaplari').doc(orgId).get(),
+  ]);
+  return membership(kurumData || org?.data() || {}, account.data() || {});
+}
+
 async function resolveOrgData(db, orgId) {
   if (!orgId) return null;
 
@@ -383,10 +397,13 @@ async function resolveOrgData(db, orgId) {
   const orgsSnap = await db.collection(BOOKING_ORGS_COLLECTION).doc(orgId).get();
   if (orgsSnap.exists) {
     const raw = orgsSnap.data() || {};
+    const access = await orgMembership(db, orgId);
     return {
       snap: orgsSnap,
       ref: orgsSnap.ref,
-      bookingEnabled: raw.bookingEnabled === true,
+      membership: access,
+      // An expired membership closes online booking (manual use continues).
+      bookingEnabled: raw.bookingEnabled === true && access.onlineBooking,
       settings: asMap(raw.bookingSettings),
       workingHours: asMap(raw.workingHours),
     };
@@ -418,10 +435,12 @@ async function resolveOrgData(db, orgId) {
     }
   }
 
+  const access = await orgMembership(db, orgId, raw);
   return {
     snap: legacySnap,
     ref: legacySnap.ref,
-    bookingEnabled,
+    membership: access,
+    bookingEnabled: bookingEnabled && access.onlineBooking,
     settings,
     workingHours,
   };
@@ -981,6 +1000,9 @@ app.post('/sms/otp', async (req, res) => {
 
     const kurum = await getKurumData(kurumId);
     const kurumData = kurum.data || {};
+    if (!(await orgMembership(getFirestore(), kurumId, kurumData)).onlineBooking) {
+      return res.status(403).json({ error: 'booking_closed' });
+    }
     orgName = String(kurumData.kurumadi || kurumData.name || 'Online Randevu');
 
     const providerId = String(
@@ -1222,6 +1244,7 @@ app.post('/jobs/reminders/send', authorizeScheduledJob, async (req, res) => {
       const kurumData = (await getKurumData(kurumDoc.id)).data;
       const providerId = String(kurumData[SMS_PROVIDER_FIELD] || kurumData.smsProviderId || '').trim();
       if (!providerId) continue;
+      if ((await orgMembership(getFirestore(), kurumDoc.id, kurumData)).locked) continue;
       const timeZone = resolveTimeZone(kurumData);
 
       const settings = asMap(asMap(kurumData.settings).messageSettings);
@@ -1247,7 +1270,7 @@ app.post('/jobs/reminders/send', authorizeScheduledJob, async (req, res) => {
       for (const reservationDoc of reservationsSnap.docs) {
         const reservation = reservationDoc.data() || {};
         const reservationDate = reservation.date?.toDate ? reservation.date.toDate() : null;
-        if (!reservationDate) {
+        if (!reservationDate || ['iptal', 'cancelled', 'blocked'].includes(String(reservation.status || ''))) {
           skipped += 1;
           continue;
         }
@@ -1281,6 +1304,10 @@ app.post('/jobs/reminders/send', authorizeScheduledJob, async (req, res) => {
           }
           student = studentDoc.data() || {};
           studentCache.set(customerId, student);
+        }
+        if (student.arsivlendi === true) {
+          skipped += 1;
+          continue;
         }
 
         const phone = normalizePhone(student.telefon || student.ogrencitel || '');
@@ -1369,6 +1396,10 @@ app.post('/jobs/birthdays/send', authorizeScheduledJob, async (req, res) => {
         results.push({ ...result, reason: 'sms_provider_missing', skipReasons });
         continue;
       }
+      if ((await orgMembership(getFirestore(), kurumDoc.id, kurumData)).locked) {
+        results.push({ ...result, reason: 'membership_locked', skipReasons });
+        continue;
+      }
 
       const settings = asMap(asMap(kurumData.settings).messageSettings);
       const birthday = asMap(settings.birthday);
@@ -1394,7 +1425,7 @@ app.post('/jobs/birthdays/send', authorizeScheduledJob, async (req, res) => {
       for (const studentDoc of studentsSnap.docs) {
         const student = studentDoc.data() || {};
         const birth = parseBirthDate(student.dogumtarihi, timeZone);
-        if (!birth || birth.month !== today.month || birth.day !== today.day) {
+        if (student.arsivlendi === true || !birth || birth.month !== today.month || birth.day !== today.day) {
           result.skipped += 1;
           skipReasons.notBirthday = (skipReasons.notBirthday || 0) + 1;
           continue;
@@ -1829,6 +1860,12 @@ app.post('/booking/create', async (req, res) => {
     const minHoursBefore = Number(settings.minHoursBefore ?? 2);
     const minAllowed = new Date(Date.now() + minHoursBefore * 3600000);
     if (startTime < minAllowed) {
+      return res.status(422).json({ ok: false, error: 'too_close_to_now' });
+    }
+    // Same rule as /booking/availability.
+    const nowLocal = new Date();
+    if (settings.allowSameDay === false &&
+        localBookingTime(nowLocal, nowLocal, DEFAULT_TIME_ZONE).dayKey === localTime.dayKey) {
       return res.status(422).json({ ok: false, error: 'too_close_to_now' });
     }
 
@@ -2356,7 +2393,7 @@ async function sendBookingNotificationToManagers({
     kurumkodu: orgId,
     ...(customerId ? { danisanId: customerId } : {}),
   };
-  const baslik = 'Yeni Online Rezervasyon';
+  const baslik = 'Yeni Online Randevu';
   const mesaj = `${customerName} — ${dateStr}`;
   const assignedLabel = String(assignedUserName || assignedUserId || '').trim();
   const writes = [];
@@ -2425,6 +2462,18 @@ installSecureRoutes(app, { db: getFirestore, auth: () => {
 }, resolveOrgData, authorizedStaff, verifiedBookingSession, sessionTokenHash });
 
 installOnboardingRoutes(app, { db: getFirestore, auth: () => {
+  if (getApps().length === 0) initializeApp();
+  return getAuth();
+} });
+
+// Setup wizard service catalog; platform admins edit it without an app release.
+installServiceCatalogRoutes(app, { db: getFirestore, auth: () => {
+  if (getApps().length === 0) initializeApp();
+  return getAuth();
+} });
+
+// Read-only tools for the Mebs AI support assistant; the user's own token and permissions apply.
+installAiToolRoutes(app, { db: getFirestore, auth: () => {
   if (getApps().length === 0) initializeApp();
   return getAuth();
 } });

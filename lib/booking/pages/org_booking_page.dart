@@ -127,7 +127,7 @@ class _OrgBookingPageState extends State<OrgBookingPage> {
           ),
           body: Stack(
             children: [
-              // ── Ana içerik: klasik rezervasyon formu ──────────────────────
+              // ── Ana içerik: klasik randevu formu ──────────────────────
               formBody,
 
               // ── Yüzen AI sohbet paneli (yalnızca AI açıksa) ───────────────
@@ -989,12 +989,14 @@ class _CustomerStepState extends State<_CustomerStep> {
   final _nameController = TextEditingController();
   final _addressController = TextEditingController();
   DateTime? _birthDate;
-  String _gender = 'BELİRTİLMEDİ';
+  String? _gender;
 
   @override
   void initState() {
     super.initState();
     _birthDate = widget.controller.inputBirthDate;
+    // Tek cinsiyete hizmet veren kurumda ön tanımlı, karma kurumda "Seçiniz".
+    _gender = widget.controller.org?.serviceGroup.defaultGender;
   }
 
   @override
@@ -1034,6 +1036,7 @@ class _CustomerStepState extends State<_CustomerStep> {
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: _gender,
+              hint: const Text('Seçiniz'),
               decoration: const InputDecoration(
                 labelText: 'Cinsiyet',
                 prefixIcon: Icon(Icons.wc_rounded),
@@ -2322,7 +2325,7 @@ class _ConfirmStepState extends State<_ConfirmStep> {
                       ),
                     )
                   : const Text(
-                      'Rezervasyonu oluştur',
+                      'Randevuyu oluştur',
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),
             ),
@@ -2418,7 +2421,7 @@ class _SuccessStep extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: controller.goToServiceStep,
                 icon: const Icon(Icons.history_rounded),
-                label: const Text('Rezervasyonlarımı Gör'),
+                label: const Text('Randevularımı Gör'),
               ),
             ),
           ],
@@ -2715,6 +2718,17 @@ class _PastReservationsSection extends StatefulWidget {
 class _PastReservationsSectionState extends State<_PastReservationsSection> {
   bool _expanded = false;
 
+  /// Online cancellation closes [BookingSettings.cancelHoursBefore] hours
+  /// before the start (the server enforces the same rule).
+  bool _canCancel(Timestamp date) {
+    final hours =
+        widget.controller.org?.bookingSettings.cancelHoursBefore ??
+        defaultCancelHoursBefore;
+    return date
+        .toDate()
+        .isAfter(DateTime.now().add(Duration(hours: hours)));
+  }
+
   String _pad(int n) => n.toString().padLeft(2, '0');
 
   String _formatResDate(dynamic value) {
@@ -2813,7 +2827,14 @@ class _PastReservationsSectionState extends State<_PastReservationsSection> {
                     timeStr.isNotEmpty ? '$dateStr  $timeStr' : dateStr,
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                   ),
-                  if (!isCancelled && r['id'] != null && r['date'] is Timestamp && (r['date'] as Timestamp).toDate().isAfter(DateTime.now()))
+                  if (!isCancelled && r['id'] != null && r['date'] is Timestamp &&
+                      (r['date'] as Timestamp).toDate().isAfter(DateTime.now()) &&
+                      !_canCancel(r['date'] as Timestamp))
+                    Tooltip(
+                      message: 'Online iptal süresi geçti. İptal için kurumu arayın.',
+                      child: Icon(Icons.lock_clock_outlined, size: 18, color: cs.onSurfaceVariant),
+                    ),
+                  if (!isCancelled && r['id'] != null && r['date'] is Timestamp && _canCancel(r['date'] as Timestamp))
                     IconButton(tooltip: 'Randevuyu iptal et', icon: const Icon(Icons.event_busy_outlined), onPressed: () async {
                       final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
                         title: const Text('Randevu iptal edilsin mi?'), content: Text('$opName • $dateStr $timeStr'),
@@ -2821,7 +2842,7 @@ class _PastReservationsSectionState extends State<_PastReservationsSection> {
                           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('İptal et'))]));
                       if (confirmed != true) return;
                       try { await widget.controller.cancelReservation(r['id'] as String); }
-                      catch (error) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString()))); }
+                      catch (error) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString().replaceFirst('Exception: ', '')))); }
                     }),
                 ],
               ),

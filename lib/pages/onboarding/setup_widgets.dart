@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 
 /// Explanation box shown at the top of setup wizard steps.
 class SetupHint extends StatelessWidget {
@@ -38,8 +39,8 @@ class SetupChannelsContent extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const SetupHint(
-        'Müşterilerinize randevu bilgisi, hatırlatma ve doğum günü mesajlarını WhatsApp ile gönderirsiniz. Mebs AI eklentisi yoksa mesaj hazır şablonla WhatsApp\'ta açılır, gönder tuşuna siz basarsınız.',
+      SetupHint(
+        '${Terms.yourManyDative} randevu bilgisi, hatırlatma ve doğum günü mesajlarını WhatsApp ile gönderirsiniz. Mebs AI eklentisi yoksa mesaj hazır şablonla WhatsApp\'ta açılır, gönder tuşuna siz basarsınız.',
         icon: Icons.chat_outlined,
       ),
       const SetupHint(

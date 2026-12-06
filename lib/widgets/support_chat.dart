@@ -7,55 +7,113 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../controllers/institution_controller.dart';
 import '../controllers/user_controller.dart';
+import '../pages/danisan_profil.dart';
+import '../pages/raporlar/raporlar_page.dart';
+import '../pages/settings/ai_platform_settings_page.dart';
 import '../pages/settings/islemler_page.dart';
+import '../pages/settings/kurum_tercihleri_page.dart';
+import '../pages/settings/mekanlar_page.dart';
+import '../pages/settings/paketler_page.dart';
 import '../pages/settings/online_booking_settings_page.dart';
 import '../pages/settings/saatler_page.dart';
 import '../services/support_gateway_service.dart';
 import '../support/support_guide.dart';
+import '../utils/membership.dart';
 import '../utils/permission_utils.dart';
 import 'mebs_logo.dart';
 
 const supportWhatsAppUri = 'https://wa.me/905062397898';
 
-/// Opens the screen a support article points to. Only managers may open
-/// settings screens; returns false when nothing was opened.
-Future<bool> openSupportAction(NavigatorState navigator, String action) async {
+/// Opens the screen a support article or the AI assistant points to.
+///
+/// Settings and reports open only for managers (not while impersonating);
+/// a customer profile opens for any signed-in staff member, and the profile
+/// itself applies the usual permissions. Returns false when nothing opened.
+Future<bool> openSupportAction(
+  NavigatorState navigator,
+  String action, {
+  String? danisanId,
+}) async {
   final user = Get.isRegistered<UserController>()
       ? Get.find<UserController>()
       : null;
-  if (user == null || user.isImpersonating || !isManagerUser(user.data)) {
-    return false;
+  if (user == null) return false;
+  Future<bool> push(Widget page) async {
+    await navigator.push(MaterialPageRoute<void>(builder: (_) => page));
+    return true;
   }
+
+  if (action == 'danisan_profili') {
+    if (danisanId == null || !RegExp(r'^[\w-]{1,128}$').hasMatch(danisanId)) {
+      return false;
+    }
+    return push(DanisanProfil(id: danisanId));
+  }
+  if (user.isImpersonating || !isManagerUser(user.data)) return false;
   switch (action) {
-    case 'setup':
+    case 'setup' || 'kurulum':
       await navigator.pushNamed('/kurulum');
-    case 'team':
+    case 'team' || 'personel':
       await navigator.pushNamed('/kullanicilar');
-    case 'account':
+    case 'account' || 'hesabim':
       await navigator.pushNamed('/hesabim');
-    case 'channels':
+    case 'channels' || 'kanallar':
       await navigator.pushNamed('/kanallar');
-    case 'templates':
+    case 'templates' || 'whatsapp_sablonlari':
       await navigator.pushNamed('/whatsapp-sablonlari');
-    case 'hours':
-      await navigator.push(
-        MaterialPageRoute<void>(builder: (_) => const SaatlerPage()),
-      );
-    case 'services':
-      await navigator.push(
-        MaterialPageRoute<void>(builder: (_) => const IslemlerPage()),
-      );
+    case 'hours' || 'saatler':
+      return push(const SaatlerPage());
+    case 'services' || 'islemler':
+      return push(const IslemlerPage());
+    case 'paketler':
+      return push(const PaketlerPage());
+    case 'mekanlar':
+      return push(const MekanlarPage());
+    case 'ai_talimatlari':
+      return push(const AiPlatformSettingsPage());
+    case 'hizmet_grubu':
+      return push(const KurumTercihleriPage());
+    case 'raporlar':
+      return push(const RaporlarPage());
+    case 'booking-settings' || 'online_randevu':
+      return push(const OnlineBookingSettingsPage());
     default:
-      await navigator.push(
-        MaterialPageRoute<void>(
-          builder: (_) => const OnlineBookingSettingsPage(),
-        ),
-      );
+      return false;
   }
   return true;
 }
 
+/// The signed-in staff member's institution, resolved like the rest of the
+/// app: the loaded institution, its `kurumkodu`, then the user's own record.
+String supportOrgId() {
+  final kurum = Get.isRegistered<InstitutionController>()
+      ? Get.find<InstitutionController>()
+      : null;
+  final user = Get.isRegistered<UserController>()
+      ? Get.find<UserController>()
+      : null;
+  for (final candidate in [
+    kurum?.currentInstitutionId,
+    kurum?.data['kurumkodu'],
+    user?.data['kurumkodu'],
+  ]) {
+    final id = (candidate ?? '').toString().trim();
+    if (RegExp(r'^[\w-]{1,128}$').hasMatch(id)) return id;
+  }
+  return '';
+}
+
 /// App bar button placed next to the notification bell.
+/// Support closes when the organization's membership has ended.
+bool supportAvailable() {
+  if (!Get.isRegistered<InstitutionController>()) return true;
+  return Membership.of(Get.find<InstitutionController>().data).onlineFeatures;
+}
+
+const supportClosedMessage =
+    'Üyelik süreniz dolduğu için destek hizmeti kapalıdır. '
+    'Desteğe yeniden erişmek için üyeliğinizi yenileyin.';
+
 class SupportChatButton extends StatelessWidget {
   const SupportChatButton({super.key});
   @override
@@ -66,13 +124,36 @@ class SupportChatButton extends StatelessWidget {
   );
 }
 
+/// [initialQuestion] is asked as soon as the chat opens (e.g. the setup
+/// wizard's "Yardım al" sends a question about the current step).
 Future<void> showSupportChat(
   BuildContext context, {
   SupportGatewayService? gateway,
+  String? initialQuestion,
 }) {
   final navigator = Navigator.of(context);
+  if (!supportAvailable()) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.support_agent_outlined),
+        title: const Text('Destek kapalı'),
+        content: const Text(supportClosedMessage),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Tamam'),
+          ),
+        ],
+      ),
+    );
+  }
   final size = MediaQuery.sizeOf(context);
-  final panel = SupportChatPanel(navigator: navigator, gateway: gateway);
+  final panel = SupportChatPanel(
+    navigator: navigator,
+    gateway: gateway,
+    initialQuestion: initialQuestion,
+  );
   if (size.width >= 720) {
     return showDialog<void>(
       context: context,
@@ -123,9 +204,15 @@ class _ChatMessage {
 }
 
 class SupportChatPanel extends StatefulWidget {
-  const SupportChatPanel({super.key, required this.navigator, this.gateway});
+  const SupportChatPanel({
+    super.key,
+    required this.navigator,
+    this.gateway,
+    this.initialQuestion,
+  });
   final NavigatorState navigator;
   final SupportGatewayService? gateway;
+  final String? initialQuestion;
   @override
   State<SupportChatPanel> createState() => _SupportChatPanelState();
 }
@@ -137,6 +224,69 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
   SupportGatewayService? _gateway;
   bool _ownsGateway = false, _busy = false;
 
+  /// Mebs platform admins can pick the model to compare answers.
+  bool get _platformAdmin =>
+      Get.isRegistered<UserController>() &&
+      Get.find<UserController>().data['ustyonetici']
+              ?.toString()
+              .toLowerCase() ==
+          'admin';
+  List<SupportModelOption> _models = const [];
+  String? _selectedModel;
+
+  Future<void> _loadModels() async {
+    final gateway = _gateway;
+    if (gateway == null || !_platformAdmin) return;
+    final models = await gateway.loadModels();
+    if (!mounted || models.isEmpty) return;
+    setState(() {
+      _models = models;
+      _selectedModel ??= gateway.activeModel;
+    });
+  }
+
+  void _chooseModel(String? id) {
+    final gateway = _gateway;
+    if (gateway == null || id == null || id == _selectedModel) return;
+    gateway.selectModel(id);
+    final label = _models
+        .firstWhere((m) => m.id == id, orElse: () => SupportModelOption(id, id))
+        .label;
+    setState(() {
+      _selectedModel = id;
+      _messages.add(
+        _ChatMessage(
+          fromUser: false,
+          text:
+              'Model değiştirildi: $label. Sonraki sorular bu modelle yanıtlanır.',
+          source: 'Test',
+        ),
+      );
+    });
+    _scrollToEnd();
+  }
+
+  String _replySource(SupportReply reply) {
+    if (reply.simulated) return 'Simülasyon (gerçek AI değil)';
+    if (!_platformAdmin) return 'Mebs AI asistanı';
+    final model =
+        _models
+            .where((m) => m.id == reply.model)
+            .map((m) => m.label)
+            .firstOrNull ??
+        reply.model;
+    final seconds = reply.duration == null
+        ? null
+        : (reply.duration!.inMilliseconds / 1000)
+              .toStringAsFixed(1)
+              .replaceAll('.', ',');
+    return [
+      'Mebs AI asistanı',
+      if (model != null) model,
+      if (seconds != null) '$seconds sn',
+    ].join(' · ');
+  }
+
   bool get _manager =>
       Get.isRegistered<UserController>() &&
       !Get.find<UserController>().isImpersonating &&
@@ -146,11 +296,12 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
   void initState() {
     super.initState();
     _gateway = widget.gateway ?? _createGateway();
+    _loadModels();
     _messages.add(
       _ChatMessage(
         fromUser: false,
         text:
-            'Merhaba! Ben Mebs destek asistanıyım. Uygulamada takıldığınız konuyu yazın ya da aşağıdan bir konu seçin.',
+            'Merhaba! Ben Mebs destek asistanıyım. Uygulamanın kullanımını anlatabilir, ilgili ekranı açabilir; bağlantı açıksa randevu, danışan, paket ve hizmet bilgilerinize bakabilirim. Bu aşamada kayıt değiştirmem.',
         actions: _suggestions(const [
           'setup',
           'booking',
@@ -160,15 +311,29 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
         ]),
       ),
     );
+    final question = widget.initialQuestion?.trim();
+    if (question != null && question.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ask(question);
+      });
+    }
   }
+
+  /// Why the AI connection is unavailable; shown under the title.
+  String? _offlineReason;
 
   SupportGatewayService? _createGateway() {
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid;
-      final org = Get.isRegistered<InstitutionController>()
-          ? Get.find<InstitutionController>().currentInstitutionId ?? ''
-          : '';
-      if (uid == null || org.isEmpty) return null;
+      final org = supportOrgId();
+      if (uid == null) {
+        _offlineReason = 'Oturum bulunamadı';
+        return null;
+      }
+      if (org.isEmpty) {
+        _offlineReason = 'Kurum bilgisi yüklenmedi';
+        return null;
+      }
       final gateway = SupportGatewayService(
         orgId: org,
         token: () async => FirebaseAuth.instance.currentUser?.uid == uid
@@ -177,11 +342,14 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
       );
       if (!gateway.configured) {
         gateway.dispose();
+        _offlineReason = 'AI bağlantısı bu sürümde yok';
         return null;
       }
       _ownsGateway = true;
+      _offlineReason = null;
       return gateway;
     } catch (_) {
+      _offlineReason = 'AI bağlantısı başlatılamadı';
       return null; // The local guide works without Firebase.
     }
   }
@@ -210,6 +378,16 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
         Navigator.of(context).pop();
         await openSupportAction(nav, article.action!);
       }),
+  ];
+
+  List<_ChatAction> _screenActions(List<SupportScreenAction> actions) => [
+    for (final a in actions)
+      if (a.screen == 'danisan_profili' || _manager)
+        _ChatAction(a.label, Icons.open_in_new, () async {
+          final nav = widget.navigator;
+          Navigator.of(context).pop();
+          await openSupportAction(nav, a.screen, danisanId: a.danisanId);
+        }),
   ];
 
   _ChatAction get _humanSupport =>
@@ -271,6 +449,11 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
       _scrollToEnd();
       return;
     }
+    // Session or institution data may finish loading after the panel opened.
+    if (_gateway == null && widget.gateway == null) {
+      _gateway = _createGateway();
+      if (_gateway != null) _loadModels();
+    }
     final gateway = _gateway;
     if (gateway == null) {
       setState(() => _messages.add(_localAnswer(question)));
@@ -280,30 +463,30 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
     setState(() => _busy = true);
     _scrollToEnd();
     try {
-      final response = await gateway.send(question);
-      final answer = response['message'];
-      if (answer is! Map || answer['text'] is! String)
-        throw StateError('invalid');
+      final reply = await gateway.send(question);
       if (!mounted) return;
       setState(
         () => _messages.add(
           _ChatMessage(
             fromUser: false,
-            text: answer['text'] as String,
-            source: 'Destek asistanı',
+            text: reply.text,
+            source: _replySource(reply),
+            actions: _screenActions(reply.actions),
           ),
         ),
       );
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       // Never present the local guide as a live AI answer.
       final local = _localAnswer(question);
+      final reason = e is StateError
+          ? e.message.toString()
+          : 'Destek asistanına şu an ulaşılamadı.';
       setState(
         () => _messages.add(
           _ChatMessage(
             fromUser: false,
-            text:
-                'Destek asistanına şu an ulaşılamadı; kullanım rehberinden yanıtlıyorum.\n\n${local.text}',
+            text: '$reason Kullanım rehberinden yanıtlıyorum.\n\n${local.text}',
             source: local.source,
             actions: local.actions,
           ),
@@ -395,7 +578,9 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
               leading: const MebsLogo(size: 40),
               title: const Text('Destek asistanı'),
               subtitle: Text(
-                _gateway == null ? 'Kullanım rehberi' : 'Mebs destek',
+                _gateway != null
+                    ? 'Mebs AI destek'
+                    : 'Kullanım rehberi${_offlineReason == null ? '' : ' · $_offlineReason'}',
               ),
               trailing: IconButton(
                 tooltip: 'Kapat',
@@ -403,6 +588,30 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
                 onPressed: () => Navigator.of(context).pop(),
               ),
             ),
+            if (_models.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Row(
+                  children: [
+                    const Text('Model (test):'),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButton<String>(
+                        isExpanded: true,
+                        value: _models.any((m) => m.id == _selectedModel)
+                            ? _selectedModel
+                            : null,
+                        hint: const Text('Asistan ayarındaki model'),
+                        items: [
+                          for (final m in _models)
+                            DropdownMenuItem(value: m.id, child: Text(m.label)),
+                        ],
+                        onChanged: _busy ? null : _chooseModel,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const Divider(height: 1),
             Expanded(
               child: ListView(
@@ -428,7 +637,7 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
-                'Şifre, doğrulama kodu veya müşteri bilgisi paylaşmayın.',
+                'Şifre, doğrulama kodu, kimlik veya sağlık bilgisi paylaşmayın.',
                 style: theme.textTheme.labelSmall,
               ),
             ),

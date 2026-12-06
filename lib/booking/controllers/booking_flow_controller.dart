@@ -455,7 +455,7 @@ class BookingFlowController extends ChangeNotifier {
   }
 
   /// Başarı ekranından hizmet seçim adımına döner.
-  /// Müşteri bilgileri ve geçmiş rezervasyonlar korunur.
+  /// Müşteri bilgileri ve geçmiş randevular korunur.
   void goToServiceStep() {
     selectedSlot = null;
     selectedDate = DateTime.now();

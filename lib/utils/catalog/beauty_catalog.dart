@@ -1,0 +1,278 @@
+/// Service catalog for hair, barber, beauty and nail businesses.
+/// (category, [(service, typical minutes)]). Prices are left to the salon.
+library;
+
+typedef CatalogCategory = (String, List<(String, int)>);
+
+const womenHairCatalog = <CatalogCategory>[
+  (
+    'Saç kesimi ve şekillendirme',
+    [
+      ('Saç kesimi', 45),
+      ('Uç alma', 20),
+      ('Kâkül kesimi', 10),
+      ('Çocuk saç kesimi', 30),
+      ('Saç yıkama', 15),
+      ('Fön (kısa saç)', 30),
+      ('Fön (uzun saç)', 45),
+      ('Maşa', 45),
+      ('Dalga / bukle', 60),
+      ('Saç düzleştirme (plaka)', 45),
+      ('Topuz', 60),
+      ('Örgü', 45),
+      ('Perma', 120),
+    ],
+  ),
+  (
+    'Saç boyama',
+    [
+      ('Dip boya', 90),
+      ('Tüm saç boya', 120),
+      ('Beyaz kapatma', 75),
+      ('Röfle', 150),
+      ('Balyaj', 180),
+      ('Ombre', 180),
+      ('Sombre', 180),
+      ('Highlight', 150),
+      ('Renk açma', 150),
+      ('Renk düzeltme', 180),
+      ('Bitkisel boya', 120),
+      ('Kına', 90),
+    ],
+  ),
+  (
+    'Saç bakımı',
+    [
+      ('Keratin bakım', 150),
+      ('Brezilya fönü', 150),
+      ('Saç botoksu', 120),
+      ('Kolajen bakım', 90),
+      ('Olaplex bakım', 60),
+      ('Saç maskesi', 30),
+      ('Saç spa', 60),
+      ('Saç derisi / kepek bakımı', 45),
+      ('Mikro kaynak', 180),
+      ('Kaynak bakımı', 60),
+    ],
+  ),
+  (
+    'Gelin ve özel gün',
+    [
+      ('Gelin saçı', 120),
+      ('Gelin makyajı', 90),
+      ('Gelin paketi (saç + makyaj)', 240),
+      ('Gelin provası', 90),
+      ('Nişan saçı', 90),
+      ('Kına gecesi saçı', 90),
+      ('Abiye saç', 60),
+    ],
+  ),
+  (
+    'Makyaj',
+    [
+      ('Günlük makyaj', 45),
+      ('Gece makyajı', 60),
+      ('Profesyonel makyaj', 75),
+      ('Takma kirpik uygulama', 20),
+    ],
+  ),
+  (
+    'Kaş ve yüz (iplik)',
+    [
+      ('Kaş alma', 15),
+      ('Kaş şekillendirme', 20),
+      ('Kaş boyama', 20),
+      ('Bıyık alma', 10),
+      ('Yüz alma', 20),
+    ],
+  ),
+  (
+    'El ve ayak',
+    [('Manikür', 45), ('Pedikür', 60), ('Kalıcı oje', 60), ('Oje sürme', 15)],
+  ),
+];
+
+const barberCatalog = <CatalogCategory>[
+  (
+    'Erkek saç',
+    [
+      ('Saç kesimi', 30),
+      ('Makine ile kesim', 20),
+      ('Skin fade', 40),
+      ('Çocuk saç kesimi', 20),
+      ('Saç yıkama', 10),
+      ('Fön / şekillendirme', 15),
+      ('Saç boyama', 45),
+      ('Beyaz kapatma', 30),
+      ('Perma', 90),
+      ('Keratin bakım', 90),
+      ('Saç dökülmesi bakımı', 45),
+    ],
+  ),
+  (
+    'Sakal',
+    [
+      ('Sakal tıraşı', 20),
+      ('Sakal kesimi ve şekillendirme', 20),
+      ('Ustura tıraşı', 30),
+      ('Sakal boyama', 20),
+    ],
+  ),
+  (
+    'Erkek bakım',
+    [
+      ('Yüz bakımı', 30),
+      ('Cilt temizliği', 45),
+      ('Siyah maske', 20),
+      ('Buhar bakımı', 20),
+      ('Kulak / burun ağda', 10),
+      ('Yüz ağda', 15),
+      ('Kaş düzeltme', 10),
+      ('Baş - boyun masajı', 15),
+      ('Erkek manikür', 30),
+      ('Erkek pedikür', 45),
+    ],
+  ),
+  (
+    'Erkek paketler',
+    [
+      ('Saç + sakal', 45),
+      ('Saç + sakal + yüz bakımı', 75),
+      ('Damat tıraşı', 90),
+      ('Damat paketi', 120),
+    ],
+  ),
+];
+
+const beautyCatalog = <CatalogCategory>[
+  (
+    'Cilt bakımı',
+    [
+      ('Klasik cilt bakımı', 60),
+      ('Hydrafacial', 60),
+      ('Derin temizlik', 75),
+      ('Akne bakımı', 60),
+      ('Leke bakımı', 60),
+      ('Yaşlanma karşıtı bakım', 75),
+      ('Oksijen bakımı', 60),
+      ('Altın maske', 60),
+      ('Göz çevresi bakımı', 30),
+      ('Dermapen', 60),
+      ('Kimyasal peeling', 45),
+      ('Karbon peeling', 45),
+      ('Somon DNA', 45),
+      ('Mezoterapi', 45),
+    ],
+  ),
+  (
+    'Lazer epilasyon',
+    [
+      ('Tüm vücut', 120),
+      ('Tüm bacak', 60),
+      ('Yarım bacak', 40),
+      ('Koltuk altı', 15),
+      ('Genital bölge', 30),
+      ('Bikini bölgesi', 20),
+      ('Kol', 30),
+      ('Sırt', 30),
+      ('Göğüs / karın', 30),
+      ('Tüm yüz', 20),
+      ('Bıyık', 10),
+      ('Çene', 10),
+      ('Ense', 15),
+    ],
+  ),
+  (
+    'Ağda',
+    [
+      ('Tüm vücut ağda', 90),
+      ('Tüm bacak ağda', 45),
+      ('Yarım bacak ağda', 30),
+      ('Koltuk altı ağda', 10),
+      ('Kol ağda', 25),
+      ('Genital bölge ağda', 30),
+      ('Bikini ağda', 20),
+      ('Yüz ağda', 15),
+      ('Bıyık ağda', 10),
+      ('Sir ağda', 15),
+    ],
+  ),
+  (
+    'Kaş, kirpik ve kalıcı makyaj',
+    [
+      ('Kaş tasarımı', 20),
+      ('Kaş laminasyonu', 45),
+      ('Microblading', 120),
+      ('Kalıcı kaş', 120),
+      ('Kalıcı eyeliner', 90),
+      ('Dudak renklendirme', 120),
+      ('Kirpik lifting', 60),
+      ('İpek kirpik', 120),
+      ('İpek kirpik dolgu', 60),
+      ('Kirpik boyama', 20),
+    ],
+  ),
+  (
+    'Vücut ve incelme',
+    [
+      ('G5 masajı', 30),
+      ('Lenf drenaj', 45),
+      ('Selülit bakımı', 45),
+      ('Bölgesel incelme', 45),
+      ('Kavitasyon', 45),
+      ('Radyofrekans', 45),
+      ('EMS', 30),
+      ('Vakum terapi', 30),
+      ('Soğuk lipoliz', 60),
+      ('Vücut sarma', 60),
+    ],
+  ),
+  (
+    'Masaj',
+    [
+      ('Klasik masaj', 60),
+      ('Aromaterapi masajı', 60),
+      ('Sıcak taş masajı', 75),
+      ('İsveç masajı', 60),
+      ('Bali masajı', 60),
+      ('Medikal masaj', 50),
+      ('Refleksoloji', 45),
+      ('Baş - boyun - omuz masajı', 30),
+      ('Hamile masajı', 60),
+    ],
+  ),
+];
+
+const nailCatalog = <CatalogCategory>[
+  (
+    'El bakımı ve tırnak',
+    [
+      ('Manikür', 45),
+      ('Islak manikür', 45),
+      ('Spa manikür', 60),
+      ('Kalıcı oje', 60),
+      ('Manikür + kalıcı oje', 75),
+      ('Kalıcı oje çıkarma', 20),
+      ('Protez tırnak (jel)', 120),
+      ('Protez tırnak (akrilik)', 120),
+      ('Protez tırnak dolgu', 90),
+      ('Protez tırnak çıkarma', 30),
+      ('Tırnak güçlendirme', 60),
+      ('French', 30),
+      ('Nail art (tırnak başı)', 10),
+      ('Tırnak onarımı', 15),
+    ],
+  ),
+  (
+    'Ayak bakımı',
+    [
+      ('Pedikür', 60),
+      ('Medikal pedikür', 75),
+      ('Spa pedikür', 75),
+      ('Ayak kalıcı oje', 45),
+      ('Batık tırnak bakımı', 45),
+      ('Topuk bakımı', 30),
+      ('Nasır bakımı', 30),
+    ],
+  ),
+];

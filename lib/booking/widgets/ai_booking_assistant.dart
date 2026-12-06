@@ -13,7 +13,7 @@ import '../../models/org_service.dart';
 import '../../services/booking_api_service.dart';
 import '../../services/gemini_service.dart';
 
-/// AI rezervasyon asistanı.
+/// AI randevu asistanı.
 /// Mod seçimi olmadan doğrudan sohbet ekranı açılır.
 /// Metin girişi ve sesli konuşma aynı ekranda yan yana çalışır.
 /// Danışan doğrulaması sohbet akışı içinde Gemini araçları üzerinden yapılır.

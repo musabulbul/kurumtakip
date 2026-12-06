@@ -1,8 +1,8 @@
 import '../services/admin_reservation_service.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'dart:async';
 import 'dart:io' show exit;
 
-import 'package:characters/characters.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -27,10 +27,12 @@ import '../services/notification_service.dart';
 import '../utils/phone_utils.dart';
 import '../utils/student_utils.dart';
 import '../utils/permission_utils.dart';
+import '../utils/membership.dart';
 import '../utils/text_utils.dart';
 import 'settings/admin_settings_page.dart';
 import 'settings/ai_platform_settings_page.dart';
 import 'settings/gizlilik_politikasi_page.dart';
+import 'settings/hizmet_katalogu_page.dart';
 import 'package:kurum_takip/widgets/support_chat.dart';
 import 'package:kurum_takip/widgets/mebs_logo.dart';
 import 'package:kurum_takip/widgets/appearance_sheet.dart';
@@ -336,7 +338,8 @@ class _SearchPageState extends State<SearchPage> {
                   );
                 },
               ),
-              if (isManagerUser(user.data))
+              if (isManagerUser(user.data) &&
+                  Membership.of(kurum.data).userManagement)
                 ListTile(
                   title: const Text("Personel Yönetimi"),
                   onTap: () {
@@ -356,6 +359,19 @@ class _SearchPageState extends State<SearchPage> {
                       context,
                       MaterialPageRoute(
                         builder: (context) => const KurumlarPage(),
+                      ),
+                    );
+                  },
+                ),
+              if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
+                ListTile(
+                  title: const Text('Hizmet Kataloğu (kurulum)'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const HizmetKataloguPage(),
                       ),
                     );
                   },
@@ -394,8 +410,8 @@ class _SearchPageState extends State<SearchPage> {
                     );
                   },
                 ),
-              // AI platform ayarları — yalnızca üst yönetici (admin) görebilir
-              if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
+              // Kuruma özel AI talimatları — kurum yöneticileri düzenler
+              if (isManagerUser(user.data))
                 ListTile(
                   leading: const Icon(Icons.smart_toy_outlined),
                   title: const Text('AI Platform Ayarları'),
@@ -513,7 +529,6 @@ class _SearchPageState extends State<SearchPage> {
     }
     if (GetPlatform.isIOS || GetPlatform.isMacOS) {
       exit(0);
-      return;
     }
     SystemNavigator.pop();
   }
@@ -613,18 +628,9 @@ class _SearchPageState extends State<SearchPage> {
       }
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Danışan kaydedildi.')));
+      ).showSnackBar(SnackBar(content: Text('${Terms.one} kaydedildi.')));
     }
     return newStudentId;
-  }
-
-  void _showInstitutionMissingSnackBar() {
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Kurum bilgisi bulunamadı.')));
   }
 
   bool get _isManager => isManagerUser(user.data);
@@ -639,10 +645,6 @@ class _SearchPageState extends State<SearchPage> {
 
   String _currentUserId() {
     return (user.data['email'] ?? user.data['uid'] ?? '').toString();
-  }
-
-  String _currentInstitutionId() {
-    return (kurum.data['kurumkodu'] ?? '').toString();
   }
 
   void _updateSelectedDay(DateTime day) {
@@ -795,7 +797,7 @@ class _SearchPageState extends State<SearchPage> {
           builder: (context, setDialogState) {
             final filtered = filterStudents();
             return AlertDialog(
-              title: const Text('Rezervasyon Giriş'),
+              title: const Text('Randevu Giriş'),
               content: SizedBox(
                 width: 520,
                 height: 420,
@@ -815,8 +817,8 @@ class _SearchPageState extends State<SearchPage> {
                           query = value;
                         });
                       },
-                      decoration: const InputDecoration(
-                        labelText: 'Danışan ara',
+                      decoration: InputDecoration(
+                        labelText: '${Terms.one} ara',
                         prefixIcon: Icon(Icons.search),
                       ),
                     ),
@@ -844,11 +846,11 @@ class _SearchPageState extends State<SearchPage> {
                     const SizedBox(height: 8),
                     Expanded(
                       child: filtered.isEmpty
-                          ? const AppEmptyState(
+                          ? AppEmptyState(
                               icon: Icons.person_search_outlined,
-                              title: 'Danışan bulunamadı',
+                              title: '${Terms.one} bulunamadı',
                               message:
-                                  'Aramanızı değiştirin veya yeni danışan ekleyin.',
+                                  'Aramanızı değiştirin veya yeni ${Terms.lower} ekleyin.',
                               compact: true,
                             )
                           : ListView.separated(
@@ -933,7 +935,7 @@ class _SearchPageState extends State<SearchPage> {
     }
     if (reservation.customerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Müşteri bilgisi bulunamadı.')),
+        SnackBar(content: Text('${Terms.one} bilgisi bulunamadı.')),
       );
       return;
     }
@@ -948,7 +950,7 @@ class _SearchPageState extends State<SearchPage> {
   Widget _buildReservationSection() {
     final kurumkodu = (kurum.data["kurumkodu"] ?? '').toString();
     if (kurumkodu.isEmpty) {
-      return const Center(child: Text('Rezervasyon tablosu yüklenemedi.'));
+      return const Center(child: Text('Randevu tablosu yüklenemedi.'));
     }
     final sessionHours = _asMap(_asMap(kurum.data['settings'])['sessionHours']);
     final sessionConfig = _resolveSessionHours(sessionHours, _selectedDay);
@@ -1054,7 +1056,7 @@ class _SearchPageState extends State<SearchPage> {
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
                     return const Center(
-                      child: Text('Rezervasyonlar yüklenemedi.'),
+                      child: Text('Randevular yüklenemedi.'),
                     );
                   }
                   if (!snapshot.hasData) {
@@ -1366,7 +1368,7 @@ class _SearchPageState extends State<SearchPage> {
                   },
                 ),
         ),
-        hintText: 'Danışan ara',
+        hintText: '${Terms.one} ara',
       ),
     );
     if (!_isManager) return searchField;
@@ -1388,7 +1390,7 @@ class _SearchPageState extends State<SearchPage> {
             const SizedBox(width: 12),
             if (constraints.maxWidth < 480)
               IconButton.filled(
-                tooltip: 'Danışan ekle',
+                tooltip: '${Terms.one} ekle',
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: () => _openDanisanEklePage(
                   initialFullName: _aramaController.text.trim(),
@@ -1408,7 +1410,7 @@ class _SearchPageState extends State<SearchPage> {
       onPressed: () =>
           _openDanisanEklePage(initialFullName: _aramaController.text.trim()),
       icon: const Icon(Icons.person_add_alt_1_outlined),
-      label: const Text('Danışan ekle'),
+      label: Text('${Terms.one} ekle'),
     );
   }
 
@@ -1449,7 +1451,7 @@ class _SearchPageState extends State<SearchPage> {
             ),
             title: Text(
               "$adi $soyadi".trim().isEmpty
-                  ? 'İsimsiz Danışan'
+                  ? 'İsimsiz ${Terms.one}'
                   : "$adi $soyadi",
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
@@ -1457,7 +1459,7 @@ class _SearchPageState extends State<SearchPage> {
             trailing: phone.isEmpty
                 ? null
                 : IconButton(
-                    tooltip: 'Danışanı ara',
+                    tooltip: '${Terms.accusative} ara',
                     icon: const Icon(Icons.call_outlined),
                     onPressed: () => _launchDialer(phone),
                   ),
@@ -1526,7 +1528,7 @@ class _SearchPageState extends State<SearchPage> {
     required String format,
   }) {
     if (format == 'full') {
-      return fullName.trim().isNotEmpty ? fullName.trim() : 'Danışan';
+      return fullName.trim().isNotEmpty ? fullName.trim() : Terms.one;
     }
     final parts = fullName
         .trim()
@@ -1534,7 +1536,7 @@ class _SearchPageState extends State<SearchPage> {
         .where((e) => e.isNotEmpty)
         .toList();
     if (parts.isNotEmpty) return parts.first;
-    return 'Danışan';
+    return Terms.one;
   }
 
   Future<Map<String, dynamic>> _loadMessageTemplate({
@@ -1599,7 +1601,7 @@ class _SearchPageState extends State<SearchPage> {
   }) async {
     if (reservation.customerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Danışan bilgisi bulunamadı.')),
+        SnackBar(content: Text('${Terms.one} bilgisi bulunamadı.')),
       );
       return;
     }
@@ -1617,8 +1619,8 @@ class _SearchPageState extends State<SearchPage> {
       if (phone.isEmpty) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Danışanın telefon numarası kayıtlı değil.'),
+          SnackBar(
+            content: Text('${Terms.genitive} telefon numarası kayıtlı değil.'),
           ),
         );
         return;
@@ -2613,7 +2615,7 @@ class _ReservationGridState extends State<ReservationGrid> {
           // For isStart reserved cells, count how many consecutive slots this
           // reservation spans so we can center the label over the full height.
           int spanCount = 1;
-          if (isStart && reservation != null && !reservation.isBlocked) {
+          if (isStart && !reservation.isBlocked) {
             var checkMinutes = nextSlotStart;
             while (true) {
               final nextRes =

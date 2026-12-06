@@ -553,7 +553,7 @@ class _OperationReportEntry {
   ) {
     final data = snapshot.data();
     final institutionId =
-        snapshot.reference.parent.parent?.parent?.parent?.id ?? '';
+        snapshot.reference.parent.parent?.parent.parent?.id ?? '';
     final entryType = (data['entryType'] ?? '').toString().trim();
     return _OperationReportEntry(
       id: snapshot.id,
@@ -576,7 +576,7 @@ class _OperationReportEntry {
       case 'operation':
         return 'İşlem';
       case 'reservation':
-        return 'Rezervasyon';
+        return 'Randevu';
       default:
         return 'İşlem';
     }

@@ -1,4 +1,5 @@
 import '../services/platform_secret_service.dart';
+import '../utils/membership.dart';
   import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -71,6 +72,9 @@ class _KurumlarPageState extends State<KurumlarPage> {
           'kurumturu': data['kurumturu'] ?? '',
           'baslangicTarihi': data['baslangicTarihi'] ?? '',
           'bitisTarihi': data['bitisTarihi'] ?? '',
+          'paket': data['paket'] ?? '',
+          'aiBitisTarihi': data['aiBitisTarihi'] ?? '',
+          'limitler': data['limitler'] is Map ? data['limitler'] : const {},
           'ilgiliKisiAdi': data['ilgiliKisiAdi'] ?? '',
           'ilgiliKisiTelefon': data['ilgiliKisiTelefon'] ?? '',
           'adres': data['adres'] ?? '',
@@ -241,6 +245,29 @@ class _KurumlarPageState extends State<KurumlarPage> {
     final TextEditingController smsApiBaslikController =
         TextEditingController(text: institution?['smsApiBaslik'] ?? '');
 
+    final TextEditingController aiBitisController =
+        TextEditingController(text: institution?['aiBitisTarihi'] ?? '');
+    final Map limits = institution?['limitler'] is Map
+        ? institution!['limitler'] as Map
+        : const {};
+    final TextEditingController maxUsersController = TextEditingController(
+      text: limits['maxKullanici'] is int ? '${limits['maxKullanici']}' : '',
+    );
+    var selectedPlan = Membership.plans.containsKey(institution?['paket'])
+        ? institution!['paket'] as String
+        : '';
+    // '' = plan default, 'acik' / 'kapali' = override.
+    var staffManagement = limits['personelYonetimi'] == true
+        ? 'acik'
+        : limits['personelYonetimi'] == false
+        ? 'kapali'
+        : '';
+    String? dateError(String? value) {
+      final text = (value ?? '').trim();
+      if (text.isEmpty) return null;
+      return Membership.parseEnd(text) == null ? 'GG.AA.YYYY biçiminde girin' : null;
+    }
+
     String selectedProviderId = smsProviderIdController.text.trim();
     var bookingEnabled = institution?['bookingEnabled'] == true;
     var slugManuallyEdited = slugController.text.trim().isNotEmpty;
@@ -340,7 +367,73 @@ class _KurumlarPageState extends State<KurumlarPage> {
                     label: 'Bitiş Tarihi',
                     controller: bitisController,
                     hintText: 'Örn: 30.06.2024',
+                    validator: dateError,
                   ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Paket ve limitler',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedPlan,
+                    decoration: const InputDecoration(
+                      labelText: 'Paket',
+                      border: OutlineInputBorder(),
+                      helperText: 'Belirtilmezse tüm özellikler açıktır.',
+                    ),
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('Belirtilmemiş')),
+                      for (final entry in Membership.plans.entries)
+                        DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+                    ],
+                    onChanged: (value) =>
+                        setLocalState(() => selectedPlan = value ?? ''),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildTextField(
+                    label: 'AI Paketi Bitiş Tarihi',
+                    controller: aiBitisController,
+                    hintText: 'Boş: AI paketi yok. Örn: 30.06.2027',
+                    validator: dateError,
+                  ),
+                  _buildTextField(
+                    label: 'Kullanıcı Sayısı Sınırı',
+                    controller: maxUsersController,
+                    hintText: selectedPlan == 'mini'
+                        ? 'Boş: paket varsayılanı (1)'
+                        : 'Boş: paket varsayılanı (sınırsız)',
+                    keyboardType: TextInputType.number,
+                    validator: (value) {
+                      final text = (value ?? '').trim();
+                      if (text.isEmpty) return null;
+                      final n = int.tryParse(text);
+                      return n == null || n < 1 ? 'Pozitif bir sayı girin' : null;
+                    },
+                  ),
+                  DropdownButtonFormField<String>(
+                    initialValue: staffManagement,
+                    decoration: const InputDecoration(
+                      labelText: 'Personel Yönetimi',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: '',
+                        child: Text(
+                          'Paket varsayılanı (${selectedPlan == 'mini' ? 'kapalı' : 'açık'})',
+                        ),
+                      ),
+                      const DropdownMenuItem(value: 'acik', child: Text('Açık')),
+                      const DropdownMenuItem(value: 'kapali', child: Text('Kapalı')),
+                    ],
+                    onChanged: (value) =>
+                        setLocalState(() => staffManagement = value ?? ''),
+                  ),
+                  const SizedBox(height: 12),
                   _buildTextField(
                     label: 'İlgili Kişi Adı',
                     controller: ilgiliKisiAdiController,
@@ -458,6 +551,20 @@ class _KurumlarPageState extends State<KurumlarPage> {
                       'kurumturu': kurumTuruController.text.trim(),
                       'baslangicTarihi': baslangicController.text.trim(),
                       'bitisTarihi': bitisController.text.trim(),
+                      'paket': selectedPlan.isEmpty
+                          ? FieldValue.delete()
+                          : selectedPlan,
+                      'aiBitisTarihi': aiBitisController.text.trim().isEmpty
+                          ? FieldValue.delete()
+                          : aiBitisController.text.trim(),
+                      'limitler': {
+                        'maxKullanici':
+                            int.tryParse(maxUsersController.text.trim()) ??
+                            FieldValue.delete(),
+                        'personelYonetimi': staffManagement == ''
+                            ? FieldValue.delete()
+                            : staffManagement == 'acik',
+                      },
                       'ilgiliKisiAdi': ilgiliKisiAdiController.text.trim(),
                       'ilgiliKisiTelefon': ilgiliKisiTelefonController.text.trim(),
                       'adres': adresController.text.trim(),

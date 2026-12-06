@@ -1,6 +1,7 @@
-import { activeAccount, normalizeRole } from './secure_routes.js';
+import { activeAccount, isPlatformAdmin, normalizeRole } from './secure_routes.js';
 import { assertLiveManager, resolveStaff } from './staff_actor.js';
 import { fingerprint, normalizedProgress, setupSteps, validateSetup } from './onboarding_validation.js';
+import { membership } from './membership.js';
 
 export function createOnboardingService({ db, auth }) {
   const actor = (req, orgId, manager = false) => resolveStaff({ db, auth }, req, orgId, { manager });
@@ -18,6 +19,7 @@ export function createOnboardingService({ db, auth }) {
     }
     const staff = await read(database.collection('kullanicilar').where('kurumkodu', '==', orgId).limit(100));
     return { rooms: rooms.docs.map((r) => ({ id: r.id, name: String(r.data().adi || '') })),
+      categories: categories.docs.map((c) => ({ id: c.id, name: String(c.data().adi || '') })),
       services, staffCount: staff.docs.filter((s) => activeAccount(s.data())).length };
   }
 
@@ -27,7 +29,8 @@ export function createOnboardingService({ db, auth }) {
     if (!doc.exists) throw new Error('not_found');
     const d = doc.data();
     return { ok: true, orgId, progress: normalizedProgress(d),
-      profile: Object.fromEntries(['kurumadi', 'kurumturu', 'il', 'ilce'].map((k) => [k, String(d[k] || '')])),
+      profile: Object.fromEntries(['kurumadi', 'kurumturu', 'il', 'ilce', 'hizmetGrubu', 'danisanTerimi']
+        .map((k) => [k, String(d[k] || '')])),
       workingHours: d.workingHours || {}, bookingEnabled: d.bookingEnabled === true,
       ...await inventory(database, orgId) };
   }
@@ -66,18 +69,33 @@ export function createOnboardingService({ db, auth }) {
       if (input.step === 'services') {
         const items = input.payload.items;
         if (!items.length && !existing.services.length) throw new Error('services_required');
-        const category = org.collection('islemKategorileri').doc('setup-services');
         const roomIds = new Map(existing.rooms.map((r) => [r.name.toLocaleLowerCase('tr-TR'), r.id]));
-        if (items.length) tx.set(category, { adi: 'Hizmetler', setupManaged: true }, { merge: true });
+        const categoryIds = new Map(existing.categories.map((c) => [c.name.toLocaleLowerCase('tr-TR'), c.id]));
+        const categoryFor = (name) => {
+          const label = name || 'Hizmetler', key = label.toLocaleLowerCase('tr-TR');
+          if (!categoryIds.has(key)) {
+            // Deterministic id: a repeated import reuses the category it created.
+            const id = name ? `setup-cat-${fingerprint(key).slice(0, 20)}` : 'setup-services';
+            tx.set(org.collection('islemKategorileri').doc(id), { adi: label, setupManaged: true }, { merge: true });
+            categoryIds.set(key, id);
+          }
+          return org.collection('islemKategorileri').doc(categoryIds.get(key));
+        };
+        let created = 0;
         items.forEach((s, i) => {
-          const roomKey = s.room.toLocaleLowerCase('tr-TR'), knownRoom = roomIds.get(roomKey);
-          const roomId = knownRoom || `setup-${input.requestId}-${i}`;
-          if (!knownRoom) tx.create(org.collection('mekanlar').doc(roomId), {
-            adi: s.room, siraNo: existing.rooms.length + i + 1, createdAt: new Date() });
-          roomIds.set(roomKey, roomId);
-          tx.create(category.collection('islemler').doc(`${input.requestId}-${i}`), {
+          const mekanIds = s.rooms.map((room) => {
+            const key = room.toLocaleLowerCase('tr-TR');
+            if (!roomIds.has(key)) {
+              const id = `setup-${input.requestId}-${i}-${created}`;
+              tx.create(org.collection('mekanlar').doc(id), {
+                adi: room, siraNo: existing.rooms.length + ++created, createdAt: new Date() });
+              roomIds.set(key, id);
+            }
+            return roomIds.get(key);
+          });
+          tx.create(categoryFor(s.category).collection('islemler').doc(`${input.requestId}-${i}`), {
             adi: s.name, fiyat: s.price, sureDakika: s.durationMinutes, seansSayisi: 1,
-            onlineAktif: false, mekanIds: [roomId], personelIds: [], createdAt: new Date() });
+            onlineAktif: false, mekanIds: [...new Set(mekanIds)], personelIds: [], createdAt: new Date() });
         });
       }
       if (input.step === 'complete') {
@@ -94,13 +112,23 @@ export function createOnboardingService({ db, auth }) {
     return state(req, input.orgId);
   }
 
+  async function orgAccess(orgId, orgData) {
+    const account = await db().collection('kurumHesaplari').doc(orgId).get();
+    const m = membership(orgData, account.data() || {});
+    return { planActive: m.planActive, aiActive: m.aiActive, support: m.support, locked: m.locked };
+  }
+
   async function identity(req, orgId) {
     const a = await actor(req, orgId);
     const org = await db().collection('kurumlar').doc(orgId).get();
     if (!org.exists) throw new Error('forbidden');
     return { userId: a.identity.uid, tenantId: orgId, active: true,
       role: normalizeRole(a.data.rol), permissions: Array.isArray(a.data.yetkiler)
-        ? a.data.yetkiler.filter((p) => typeof p === 'string') : [] };
+        ? a.data.yetkiler.filter((p) => typeof p === 'string') : [],
+      // Lets the AI platform offer model choice to Mebs staff when testing.
+      platformAdmin: isPlatformAdmin(a.data, a.identity.uid),
+      // Support and AI features close when the membership or the AI add-on ends.
+      membership: await orgAccess(orgId, org.data()) };
   }
   return { state, apply, identity };
 }

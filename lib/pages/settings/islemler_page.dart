@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
@@ -336,8 +337,8 @@ class _IslemlerPageState extends State<IslemlerPage> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Online randevuda aktif'),
-                    subtitle: const Text(
-                        'Danışanlar bu hizmeti online randevuda seçebilir'),
+                    subtitle: Text(
+                        '${Terms.many} bu hizmeti online randevuda seçebilir'),
                     value: onlineActive,
                     onChanged: (v) =>
                         setDialogState(() => onlineActive = v),

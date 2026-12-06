@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:kurum_takip/utils/org_terms.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -99,18 +100,18 @@ class AdminReservationService {
     throw StateError(switch (body['error']) {
       'package_unavailable' =>
         'Paketin kullanılabilir seansı yok veya diğer randevulara ayrılmış.',
-      'forbidden' => 'Bu kurumda rezervasyon kaydetme yetkiniz yok.',
+      'forbidden' => 'Bu kurumda randevu kaydetme yetkiniz yok.',
       'reservation_conflict' =>
-        'Rezervasyon değişmiş veya artık mevcut değil. Listeyi yenileyin.',
+        'Randevu değişmiş veya artık mevcut değil. Listeyi yenileyin.',
       'request_conflict' =>
         'İşlem isteği değişmiş. Bilgilerinizi kontrol edin.',
       'invalid_assignment' =>
-        'Danışan, mekan veya personel bilgileri geçersiz.',
+        '${Terms.one}, mekan veya personel bilgileri geçersiz.',
       'operation_completed' =>
         'Tamamlanmış işlemin malzemeleri değiştirilemez.',
       'invalid_material' =>
         'Seçilen malzeme artık mevcut değil. Listeyi yenileyin.',
-      _ => 'Rezervasyon sunucuda kaydedilemedi. Lütfen tekrar deneyin.',
+      _ => 'Randevu sunucuda kaydedilemedi. Lütfen tekrar deneyin.',
     });
   }
 }

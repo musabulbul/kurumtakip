@@ -1,6 +1,6 @@
 import 'dart:async';
+import 'package:kurum_takip/utils/org_terms.dart';
 
-import 'package:characters/characters.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -222,7 +222,7 @@ class _DetayliAraState extends State<DetayliAra> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Danışanlar'),
+        title: Text(Terms.many),
         actions: const [SupportChatButton(), HomeIconButton()],
       ),
       body: SingleChildScrollView(
@@ -255,7 +255,7 @@ class _DetayliAraState extends State<DetayliAra> {
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       value: _showArchived,
-                      title: const Text('Arşivlenmiş danışanlar'),
+                      title: Text('Arşivlenmiş ${Terms.manyLower}'),
                       onChanged: (value) {
                         _showArchived = value == true;
                         _applyFilters();
@@ -284,9 +284,9 @@ class _DetayliAraState extends State<DetayliAra> {
               ),
             const Divider(height: 1),
             if (_filteredDanisanlar.isEmpty)
-              const AppEmptyState(
+              AppEmptyState(
                 icon: Icons.person_search_outlined,
-                title: 'Eşleşen danışan bulunamadı',
+                title: 'Eşleşen ${Terms.lower} bulunamadı',
                 message:
                     'Arama metnini veya filtreleri değiştirerek tekrar deneyin.',
                 compact: true,
@@ -558,7 +558,7 @@ class _DetayliAraState extends State<DetayliAra> {
     final sortLabel = _sortMode == _sortByRegisterDate ? 'Kayıt' : 'Son İşlem';
     ExportUtils.sharePdf(
       context: context,
-      title: 'Danışan Listesi',
+      title: '${Terms.one} Listesi',
       headers: ['Ad Soyad', 'Telefon', 'Cinsiyet', sortLabel, 'Paket'],
       rows: _filteredDanisanlar.map((d) {
         final name =
@@ -620,7 +620,7 @@ class _DetayliAraState extends State<DetayliAra> {
           child: Text(initials),
         ),
         title: Text(
-          "$adi $soyadi".trim().isEmpty ? 'İsimsiz Danışan' : "$adi $soyadi",
+          "$adi $soyadi".trim().isEmpty ? 'İsimsiz ${Terms.one}' : "$adi $soyadi",
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         subtitle: Column(

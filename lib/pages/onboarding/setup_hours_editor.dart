@@ -42,6 +42,69 @@ class _SetupHoursEditorState extends State<SetupHoursEditor> {
     });
   }
 
+  /// One-tap starting points; every day can still be changed afterwards.
+  static const presets = <(String, List<(int, String, String)>)>[
+    (
+      'Hafta içi 09:00–18:00',
+      [
+        (1, '09:00', '18:00'),
+        (2, '09:00', '18:00'),
+        (3, '09:00', '18:00'),
+        (4, '09:00', '18:00'),
+        (5, '09:00', '18:00'),
+      ],
+    ),
+    (
+      'Hafta içi 09:00–19:00, Cumartesi 10:00–17:00',
+      [
+        (1, '09:00', '19:00'),
+        (2, '09:00', '19:00'),
+        (3, '09:00', '19:00'),
+        (4, '09:00', '19:00'),
+        (5, '09:00', '19:00'),
+        (6, '10:00', '17:00'),
+      ],
+    ),
+    (
+      'Pazar hariç her gün 10:00–20:00',
+      [
+        (1, '10:00', '20:00'),
+        (2, '10:00', '20:00'),
+        (3, '10:00', '20:00'),
+        (4, '10:00', '20:00'),
+        (5, '10:00', '20:00'),
+        (6, '10:00', '20:00'),
+      ],
+    ),
+    (
+      'Her gün 10:00–20:00',
+      [
+        (1, '10:00', '20:00'),
+        (2, '10:00', '20:00'),
+        (3, '10:00', '20:00'),
+        (4, '10:00', '20:00'),
+        (5, '10:00', '20:00'),
+        (6, '10:00', '20:00'),
+        (7, '10:00', '20:00'),
+      ],
+    ),
+  ];
+
+  void _apply(List<(int, String, String)> open) {
+    setState(() {
+      for (var i = 1; i <= 7; i++) {
+        final hit = open.where((o) => o.$1 == i).firstOrNull;
+        _days['$i'] = {
+          'isOpen': hit != null,
+          'windows': [
+            {'start': hit?.$2 ?? '09:00', 'end': hit?.$3 ?? '18:00'},
+          ],
+        };
+      }
+    });
+    widget.onChanged(_days);
+  }
+
   Future<void> _time(String day, String part) async {
     final windows = List<Map<String, dynamic>>.from(
       (_days[day]['windows'] as List).map((w) => Map<String, dynamic>.from(w)),
@@ -71,7 +134,24 @@ class _SetupHoursEditorState extends State<SetupHoursEditor> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const Text(
-        'Açık günleri ve saatleri kontrol edin. Mevcut kapalı tarihleriniz ve ek saat aralıklarınız korunur.',
+        'Hızlı seçim: size en yakın düzeni seçin, sonra gerekirse değiştirin.',
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (label, open) in presets)
+            ActionChip(
+              avatar: const Icon(Icons.bolt_outlined, size: 18),
+              label: Text(label),
+              onPressed: () => _apply(open),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Açık günleri ve saatleri kontrol edin. Mevcut kapalı tarihleriniz korunur.',
       ),
       const SizedBox(height: 12),
       for (var i = 1; i <= 7; i++)

@@ -1,7 +1,7 @@
 import { Firestore, FieldValue } from '@google-cloud/firestore';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { normalizeRole } from '../server/secure_routes.js';
+import { normalizeRole, isPlatformAdmin } from '../server/secure_routes.js';
 const projectId = process.argv.find((arg) => arg.startsWith('--project='))?.split('=')[1];
 if (!projectId) throw new Error('Explicit --project=PROJECT_ID is required. Default is dry run; --apply writes changes.');
 const apply = process.argv.includes('--apply');
@@ -42,6 +42,13 @@ if (ai.exists) {
   if (apply) await ai.ref.update(remove);
 }
 const users = await db.collection('kullanicilar').get();
+// Salaries move to a private sub-record that only managers and the person read.
+for (const doc of users.docs) {
+  const salary = doc.data().aylikMaas;
+  if (typeof salary !== 'number') continue;
+  await update(doc.ref.collection('ozel').doc('maas'), { aylikMaas: salary });
+  if (apply) await doc.ref.update({ aylikMaas: FieldValue.delete() });
+}
 const seen = new Set();
 for (const doc of users.docs) {
   const data = doc.data();
@@ -57,7 +64,7 @@ for (const doc of users.docs) {
       ...(normalizeRole(data.rol) === 'YONETICI' ? {rol: 'YÖNETİCİ'} : {}) });
     const user = await getAuth().getUser(uid);
     await getAuth().setCustomUserClaims(uid, { ...user.customClaims, staffDocId: doc.id,
-      platformAdmin: String(process.env.PLATFORM_ADMIN_UIDS || '').split(',').map((id) => id.trim()).includes(uid) });
+      platformAdmin: isPlatformAdmin(data, uid) });
   }
 }
 console.log(JSON.stringify({ mode: apply ? 'applied' : 'dry-run', documents: planned, linkedStaff: linked }));

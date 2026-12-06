@@ -1,7 +1,7 @@
 {
-  "name": "whatsapp-automation-service",
+  "name": "kurum-takip-backend",
   "version": "1.0.0",
-  "description": "WhatsApp automation service with Baileys on Cloud Run",
+  "description": "MEBS Kurum Takip backend: SMS/OTP, online booking, billing and admin APIs on Cloud Run",
   "type": "module",
   "main": "index.js",
   "scripts": {

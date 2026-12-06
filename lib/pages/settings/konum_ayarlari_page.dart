@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
@@ -300,7 +301,7 @@ class _KonumAyarlariPageState extends State<KonumAyarlariPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Haritadan konum seçerek danışanların kurumunuzu kolayca bulmasını sağlayabilirsiniz.',
+              'Haritadan konum seçerek ${Terms.manyGenitiveLower} kurumunuzu kolayca bulmasını sağlayabilirsiniz.',
               style: TextStyle(
                 fontSize: 13,
                 color: cs.onSurfaceVariant,

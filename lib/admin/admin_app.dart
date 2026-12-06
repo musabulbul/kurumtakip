@@ -229,28 +229,16 @@ class _CheckLoginPageState extends State<CheckLoginPage> {
       return;
     }
     _processedUserId = user.uid;
-    final email = user.email?.trim();
-    if (email == null || email.isEmpty) {
-      await FirebaseAuth.instance.signOut();
-      _processedUserId = null;
-      _navigateToLogin();
-      return;
-    }
 
     try {
-      await StaffSessionService.refresh();
-      final query = await _findUserByEmail(email);
-
-      if (query.docs.isEmpty) {
-        await FirebaseAuth.instance.signOut();
-        _processedUserId = null;
-        _navigateToLogin();
-        return;
-      }
-
-      final userDoc = query.docs.first;
+      // The server identifies the staff record from the verified sign-in.
+      final userDocId = await StaffSessionService.refresh();
+      final userDoc = await _firestore
+          .collection('kullanicilar')
+          .doc(userDocId)
+          .get();
       final userData = userDoc.data();
-      if (!isActiveStaffAccount(userData)) {
+      if (userData == null || !isActiveStaffAccount(userData)) {
         await FirebaseAuth.instance.signOut();
         _processedUserId = null;
         _navigateToLogin();
@@ -263,28 +251,6 @@ class _CheckLoginPageState extends State<CheckLoginPage> {
       _processedUserId = null;
       _navigateToLogin();
     }
-  }
-
-  Future<QuerySnapshot<Map<String, dynamic>>> _findUserByEmail(
-    String? email,
-  ) async {
-    final usersQuery = _firestore
-        .collection('kullanicilar')
-        .where('email', isEqualTo: email)
-        .limit(1);
-
-    try {
-      final cached = await usersQuery.get(
-        const GetOptions(source: Source.cache),
-      );
-      if (cached.docs.isNotEmpty) {
-        return cached;
-      }
-    } catch (_) {
-      // Cache hatasında network sorgusuna devam edilir.
-    }
-
-    return usersQuery.get();
   }
 
   void _navigateToLogin() {

@@ -57,7 +57,8 @@ function fixture() {
 test('identity derives active tenant and permissions; denies spoofing, duplicate membership and revoked JWT', async () => {
   const f = fixture();
   assert.deepEqual(await f.service.identity(f.req('u2'), 'org1'), {
-    userId: 'u2', tenantId: 'org1', active: true, role: 'PERSONEL', permissions: ['can_create_reservation'] });
+    userId: 'u2', tenantId: 'org1', active: true, role: 'PERSONEL', permissions: ['can_create_reservation'],
+    platformAdmin: false, membership: { planActive: true, aiActive: false, support: true, locked: false } });
   await assert.rejects(f.service.identity(f.req(), 'org2'), /forbidden/);
   await assert.rejects(f.service.state(f.req('u2'), 'org1'), /forbidden/);
   f.revoked.add('u1'); await assert.rejects(f.service.identity(f.req(), 'org1'), /unauthorized/);
@@ -112,4 +113,70 @@ test('invalid hours, incomplete setup, staff and inactive managers cannot change
   await assert.rejects(f.save('team', { confirmed: true }, 0), /forbidden/);
   assert.equal(f.rows.get('kurumlar/org1').onboarding, undefined);
   assert.throws(() => validateSetup({ orgId: '../other' }), /invalid_request/);
+});
+
+test('profile step stores service group and client term, rejects unknown values', async () => {
+  const f = fixture();
+  const p = { kurumadi: 'Salon', kurumturu: 'Kuaför', il: 'Antalya', ilce: '',
+    hizmetGrubu: 'erkek', danisanTerimi: 'musteri' };
+  const state = await f.save('profile', p, 0);
+  assert.equal(state.profile.hizmetGrubu, 'erkek');
+  assert.equal(state.profile.danisanTerimi, 'musteri');
+  const base = { orgId: 'org1', requestId: randomUUID(), expectedRevision: 1, step: 'profile' };
+  assert.throws(() => validateSetup({ ...base, payload: { ...p, hizmetGrubu: 'cocuk' } }), /invalid_request/);
+  assert.throws(() => validateSetup({ ...base, payload: { ...p, danisanTerimi: 'ogrenci' } }), /invalid_request/);
+  // Older clients that omit the fields keep the stored values.
+  const legacy = validateSetup({ ...base, payload: { kurumadi: 'Salon', kurumturu: 'Kuaför', il: 'Antalya' } });
+  assert.equal('hizmetGrubu' in legacy.payload, false);
+});
+
+test('identity reports platform admins from the protected staff field only', async () => {
+  const f = fixture();
+  assert.equal((await f.service.identity(f.req('u1'), 'org1')).platformAdmin, false);
+  f.rows.get('kullanicilar/admin').ustyonetici = 'admin';
+  assert.equal((await f.service.identity(f.req('u1'), 'org1')).platformAdmin, true);
+});
+
+test('imported price list keeps categories, reuses existing ones and fits 100 rows', async () => {
+  const f = fixture();
+  f.rows.set('kurumlar/org1/islemKategorileri/k1', { adi: 'Saç' });
+  const items = Array.from({ length: 100 }, (_, i) => ({ name: `Hizmet ${i}`, room: 'Ana salon',
+    price: i, durationMinutes: 30, category: i % 3 === 0 ? 'saç' : i % 3 === 1 ? 'Cilt bakımı' : '' }));
+  const state = await f.save('services', { items }, 0);
+  assert.equal(state.services.length, 100);
+  assert.equal(state.rooms.length, 1);
+  const byCategory = Object.groupBy(state.services, (s) => s.categoryId);
+  assert.equal(byCategory.k1.length, 34);
+  assert.equal(byCategory['setup-services'].length, 33);
+  const created = state.categories.find((c) => c.name === 'Cilt bakımı');
+  assert.match(created.id, /^setup-cat-[a-f0-9]{20}$/);
+  assert.equal(byCategory[created.id].length, 33);
+  // A second import reuses the same category instead of creating another.
+  const again = await f.save('services', { items: [{ ...items[1], name: 'Yeni' }] }, 1);
+  assert.equal(again.categories.filter((c) => c.name === 'Cilt bakımı').length, 1);
+  const base = { orgId: 'org1', requestId: randomUUID(), expectedRevision: 2, step: 'services' };
+  assert.throws(() => validateSetup({ ...base, payload: { items: [...items, items[0]] } }), /invalid_request/);
+  assert.throws(() => validateSetup({ ...base, payload: { items: [{ ...items[0], category: 'x'.repeat(81) }] } }),
+    /invalid_request/);
+  assert.throws(() => validateSetup({ ...base, payload: { items: [{ ...items[0], category: 5 }] } }), /invalid_request/);
+});
+
+test('a service can run in several rooms; old single-room clients still work', async () => {
+  const f = fixture();
+  const rooms = ['Koltuk 1', 'Koltuk 2', 'koltuk 1', 'Koltuk 3'];
+  const state = await f.save('services', { items: [
+    { name: 'Saç kesimi', rooms, price: 400, durationMinutes: 45 },
+    { name: 'Fön', rooms: ['Koltuk 2'], price: 200, durationMinutes: 30 },
+    { name: 'Boya', room: 'Boya odası', price: 900, durationMinutes: 120 },
+  ] }, 0);
+  assert.deepEqual(state.rooms.map((r) => r.name).sort(), ['Boya odası', 'Koltuk 1', 'Koltuk 2', 'Koltuk 3']);
+  const ids = Object.fromEntries(state.rooms.map((r) => [r.name, r.id]));
+  const service = (name) => [...f.rows.entries()].find(([p, d]) => p.includes('/islemler/') && d.adi === name)[1];
+  assert.deepEqual(service('Saç kesimi').mekanIds, [ids['Koltuk 1'], ids['Koltuk 2'], ids['Koltuk 3']]);
+  assert.deepEqual(service('Fön').mekanIds, [ids['Koltuk 2']]);
+  assert.deepEqual(service('Boya').mekanIds, [ids['Boya odası']]);
+  const base = { orgId: 'org1', requestId: randomUUID(), expectedRevision: 1, step: 'services' };
+  const item = { name: 'X', price: 1, durationMinutes: 30 };
+  for (const bad of [[], Array.from({ length: 21 }, (_, i) => `M${i}`), [''], 'Koltuk 1'])
+    assert.throws(() => validateSetup({ ...base, payload: { items: [{ ...item, rooms: bad }] } }), /invalid_request/);
 });

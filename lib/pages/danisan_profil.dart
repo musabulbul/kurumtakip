@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -87,25 +88,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
   final UserController user = Get.find<UserController>();
   final InstitutionController kurum = Get.find<InstitutionController>();
   Map<String, dynamic>? _danisanData;
-  Future<String?> _resolveStorageUrl({
-    required String storagePath,
-    required String fallbackUrl,
-  }) async {
-    final cleanedPath = storagePath.trim();
-    if (cleanedPath.isEmpty) {
-      return fallbackUrl.trim().isEmpty ? null : fallbackUrl;
-    }
-    try {
-      return await FirebaseStorage.instance.ref(cleanedPath).getDownloadURL();
-    } on FirebaseException catch (error) {
-      debugPrint('[Photo] resolve url failed path=$cleanedPath code=${error.code}');
-      return fallbackUrl.trim().isEmpty ? null : fallbackUrl;
-    } catch (error) {
-      debugPrint('[Photo] resolve url failed path=$cleanedPath error=$error');
-      return fallbackUrl.trim().isEmpty ? null : fallbackUrl;
-    }
-  }
-
   Future<_ResolvedStorageImage?> _resolveStorageImage({
     required String storagePath,
     required String fallbackUrl,
@@ -162,9 +144,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
           .doc(kurum.data['kurumkodu'])
           .collection('danisanlar')
           .doc(widget.id);
-
-  CollectionReference<Map<String, dynamic>> get _extraInfoCollection =>
-      _danisanDoc.collection('ekbilgiler');
 
   CollectionReference<Map<String, dynamic>> get _reservationCollection =>
       FirebaseFirestore.instance
@@ -295,7 +274,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final studentData = snapshot.data();
     if (studentData == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Danışan bilgisi bulunamadı.')),
+        SnackBar(content: Text('${Terms.one} bilgisi bulunamadı.')),
       );
       return;
     }
@@ -306,7 +285,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
     if (locations.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Rezervasyon için mekan bulunamadı.')),
+        const SnackBar(content: Text('Randevu için mekan bulunamadı.')),
       );
       return;
     }
@@ -327,9 +306,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
       orElse: () => locations.first,
     );
     final resolvedLocation = selectedLocation;
-    if (resolvedLocation == null) {
-      return;
-    }
 
     final day = DateUtils.dateOnly(prefill.day);
     final endMinutes = prefill.endMinutes > prefill.startMinutes
@@ -361,10 +337,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
           _confirmDeleteStudent();
         }
       },
-      itemBuilder: (context) => const [
+      itemBuilder: (context) => [
         PopupMenuItem(
           value: _ProfileMenuAction.delete,
-          child: Text('Danışanı Arşivle'),
+          child: Text('${Terms.accusative} Arşivle'),
         ),
       ],
       icon: const Icon(Icons.more_vert),
@@ -375,7 +351,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Danışan Profili'),
+        title: Text('${Terms.one} Profili'),
         actions: [
           if (_isManager) _buildAppBarMenu(),
           const HomeIconButton(),
@@ -385,13 +361,13 @@ class _DanisanProfilState extends State<DanisanProfil> {
         future: _profileFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(child: Text('Danışan bilgisi alınamadı: ${snapshot.error}'));
+            return Center(child: Text('${Terms.one} bilgisi alınamadı: ${snapshot.error}'));
           }
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
           if (!snapshot.hasData || !snapshot.data!.exists) {
-            return const Center(child: Text('Danışan bulunamadı.'));
+            return Center(child: Text('${Terms.one} bulunamadı.'));
           }
 
           final fetchedData = snapshot.data!.data() ?? {};
@@ -405,17 +381,22 @@ class _DanisanProfilState extends State<DanisanProfil> {
               _ensurePhotoInitialized(data);
             });
           }
-          return DefaultTabController(length: 4, child: Column(children: [
+          // Genel sekmesi: temel bilgiler, altında aktif paketler ve randevular.
+          return DefaultTabController(length: 2, child: Column(children: [
             Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _buildBalanceSection(data)),
-            const TabBar(isScrollable: true, tabs: [Tab(text: 'Genel'), Tab(text: 'Randevular'), Tab(text: 'Paketler'), Tab(text: 'İşlemler')]),
+            const TabBar(tabs: [Tab(text: 'Genel'), Tab(text: 'İşlemler')]),
             Expanded(child: TabBarView(children: [
-              ListView(padding: const EdgeInsets.all(16), children: [_buildPhotoHeader(data),
+              ListView(padding: const EdgeInsets.all(16), children: [
+                _buildPhotoHeader(data),
                 if (data['arsivlendi'] == true) FilledButton.icon(onPressed: () async {
                   await _danisanDoc.update({'arsivlendi': false});
                   if (mounted) setState(() => _danisanData = {...data, 'arsivlendi': false});
-                }, icon: const Icon(Icons.unarchive_outlined), label: const Text('Arşivden çıkar'))]),
-              ListView(padding: const EdgeInsets.all(16), children: [_buildReservationsSection(data)]),
-              ListView(padding: const EdgeInsets.all(16), children: [_buildPackagesSection(data)]),
+                }, icon: const Icon(Icons.unarchive_outlined), label: const Text('Arşivden çıkar')),
+                const SizedBox(height: 12),
+                _buildPackagesSection(data),
+                const SizedBox(height: 12),
+                _buildReservationsSection(data),
+              ]),
               ListView(padding: const EdgeInsets.all(16), children: [_buildCompletedOperationsSection()]),
             ])),
           ]));
@@ -540,41 +521,34 @@ class _DanisanProfilState extends State<DanisanProfil> {
           final theme = Theme.of(context);
 
           final photoAvatar = Stack(
+            clipBehavior: Clip.none,
             alignment: Alignment.center,
             children: [
               GestureDetector(
                 onTap: _photoUrl == null ? null : _showPhotoDialog,
                 child: Hero(
                   tag: 'danisan-photo-${widget.id}',
-                  child: _buildProfileAvatar(radius: isWide ? 84 : 56),
+                  child: _buildProfileAvatar(radius: isWide ? 48 : 36),
                 ),
               ),
               if (_canUpdateStudent)
                 Positioned(
-                  top: -6,
-                  left: -6,
+                  top: -10,
+                  left: -10,
                   child: _buildPhotoPickerButton(),
                 ),
             ],
           );
 
-          final photoColumn = Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              photoAvatar,
-            ],
-          );
-
-          final infoColumn = Column(
-            crossAxisAlignment: isWide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+          // Temel bilgiler: ad soyad, telefon ve iletişim ikonları.
+          final basics = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Text(
-                      fullName.isEmpty ? 'İsimsiz Danışan' : fullName,
-                      textAlign: isWide ? TextAlign.start : TextAlign.center,
+                      fullName.isEmpty ? 'İsimsiz ${Terms.one}' : fullName,
                       style: TextStyle(
                         fontSize: isWide ? 20 : 18,
                         fontWeight: FontWeight.w700,
@@ -584,118 +558,65 @@ class _DanisanProfilState extends State<DanisanProfil> {
                   ),
                   if (_canUpdateStudent)
                     IconButton(
-                      tooltip: 'Danışanı güncelle',
+                      tooltip: '${Terms.accusative} güncelle',
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: () => _showEditDetailsDialog(data),
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
               Text(
-                'Kayıt Tarihi: $formattedDate',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
+                canViewContactInfo
+                    ? (phone.isEmpty ? 'Telefon kayıtlı değil' : phone)
+                    : 'Telefon: -',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 12),
-              _buildInfoGrid(
-                context,
-                [
-                  MapEntry('Cinsiyet', gender.isEmpty ? '-' : gender),
-                  MapEntry('Doğum Tarihi', birthDateLabel),
-                  MapEntry('Son İşlem Tarihi', lastOperationLabel),
-                  if (canViewContactInfo)
-                    MapEntry('Adres', address.isEmpty ? '-' : address),
-                  MapEntry('Açıklama', note.isEmpty ? '-' : note),
-                ],
-              ),
-              const SizedBox(height: 8),
-              _buildPhoneInfoRow(phone),
+              if (canViewContactInfo && phone.isNotEmpty)
+                _buildContactActions(phone),
             ],
           );
 
-          if (isWide) {
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                photoColumn,
-                const SizedBox(width: 32),
-                Expanded(child: infoColumn),
-              ],
-            );
-          }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   photoAvatar,
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                fullName.isEmpty ? 'İsimsiz Danışan' : fullName,
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        if (_canUpdateStudent)
-                          IconButton(
-                            tooltip: 'Danışanı güncelle',
-                            icon: const Icon(Icons.edit_outlined),
-                            onPressed: () => _showEditDetailsDialog(data),
-                          ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Kayıt Tarihi: $formattedDate',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        _buildPhoneInfoRow(phone),
-                      ],
-                    ),
-                  ),
+                  SizedBox(width: isWide ? 24 : 12),
+                  Expanded(child: basics),
                 ],
               ),
-              const SizedBox(height: 8),
-              const SizedBox(height: 4),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(bottom: 4),
-                title: Text(
-                  'Detaylar',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+              // Diğer bilgiler yalnız "Detaylar" açılınca görünür.
+              Theme(
+                data: theme.copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 4),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  leading: const Icon(Icons.info_outline),
+                  title: Text(
+                    'Detaylar',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
+                  children: [
+                    _buildInfoGrid(
+                      context,
+                      [
+                        MapEntry('Kayıt Tarihi', formattedDate),
+                        MapEntry('Cinsiyet', gender.isEmpty ? '-' : gender),
+                        MapEntry('Doğum Tarihi', birthDateLabel),
+                        MapEntry('Son İşlem Tarihi', lastOperationLabel),
+                        if (canViewContactInfo)
+                          MapEntry('Adres', address.isEmpty ? '-' : address),
+                        MapEntry('Açıklama', note.isEmpty ? '-' : note),
+                      ],
+                    ),
+                  ],
                 ),
-                children: [
-                  _buildInfoGrid(
-                    context,
-                    [
-                      MapEntry('Cinsiyet', gender.isEmpty ? '-' : gender),
-                      MapEntry('Doğum Tarihi', birthDateLabel),
-                      MapEntry('Son İşlem Tarihi', lastOperationLabel),
-                      if (canViewContactInfo)
-                        MapEntry('Adres', address.isEmpty ? '-' : address),
-                      MapEntry('Açıklama', note.isEmpty ? '-' : note),
-                    ],
-                  ),
-                ],
               ),
             ],
           );
@@ -796,7 +717,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Paketler',
+                      _showPastPackages ? 'Geçmiş Paketler' : 'Aktif Paketler',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -829,11 +750,14 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 ],
               ),
               if (visibleItems.isEmpty) ...[
-                if (_showPastPackages)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: Text('Geçmiş paket bulunmuyor.'),
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    _showPastPackages
+                        ? 'Geçmiş paket bulunmuyor.'
+                        : 'Aktif paket bulunmuyor.',
                   ),
+                ),
               ] else ...[
                 const SizedBox(height: 12),
                 ListView.separated(
@@ -952,7 +876,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
-                  child: const Text('Rezervasyon Ekle'),
+                  child: const Text('Randevu Ekle'),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.tonal(
@@ -3695,7 +3619,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Rezervasyonlar',
+                      'Randevular',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -3737,14 +3661,14 @@ class _DanisanProfilState extends State<DanisanProfil> {
   ) {
     final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString();
     if (kurumkodu.isEmpty) {
-      return const Text('Rezervasyonlar yüklenemedi.');
+      return const Text('Randevular yüklenemedi.');
     }
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _reservationCollection.where('customerId', isEqualTo: widget.id).snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Text('Rezervasyonlar alınamadı.');
+          return const Text('Randevular alınamadı.');
         }
         if (!snapshot.hasData) {
           return const LinearProgressIndicator(minHeight: 2);
@@ -3770,8 +3694,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
         if (visibleEntries.isEmpty) {
           return Text(
             _showPastReservations
-                ? 'Geçmiş rezervasyon bulunmuyor.'
-                : 'Henüz rezervasyon bulunmuyor.',
+                ? 'Geçmiş randevu bulunmuyor.'
+                : 'Henüz randevu bulunmuyor.',
           );
         }
 
@@ -4482,7 +4406,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                       Text('Paket: $packageLabel'),
                     ],
                     const SizedBox(height: 6),
-                    Text('Rezervasyon: $locationLabel • $dateLabel'),
+                    Text('Randevu: $locationLabel • $dateLabel'),
                     const SizedBox(height: 12),
                     Text('Atanan: $assignedLabel'),
                     const SizedBox(height: 12),
@@ -4968,7 +4892,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
     if (locations.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Rezervasyon için mekan bulunamadı.')),
+        const SnackBar(content: Text('Randevu için mekan bulunamadı.')),
       );
       return null;
     }
@@ -5020,7 +4944,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Rezervasyon Tablosu',
+                              'Randevu Tablosu',
                               style: Theme.of(context)
                                   .textTheme
                                   .titleMedium
@@ -5041,7 +4965,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                         builder: (context, snapshot) {
                           if (snapshot.hasError) {
                             return const Center(
-                              child: Text('Rezervasyonlar yüklenemedi.'),
+                              child: Text('Randevular yüklenemedi.'),
                             );
                           }
                           if (!snapshot.hasData) {
@@ -5113,8 +5037,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
                                     final customerId = reservation.customerId;
                                     if (customerId.isEmpty) {
                                       ScaffoldMessenger.of(parentContext).showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Müşteri bilgisi bulunamadı.'),
+                                        SnackBar(
+                                          content: Text('${Terms.one} bilgisi bulunamadı.'),
                                         ),
                                       );
                                       return;
@@ -5161,7 +5085,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                                       '${_formatMinutes(selection.startMinutes)} - '
                                       '${_formatMinutes(selection.endMinutes)}';
                                 } else {
-                                  statusText = 'Rezervasyon için bir hücre seçin.';
+                                  statusText = 'Randevu için bir hücre seçin.';
                                 }
                                 return Container(
                                   decoration: BoxDecoration(
@@ -5959,7 +5883,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     if (widget.id.trim().isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Danışan kimliği bulunamadı.')),
+          SnackBar(content: Text('${Terms.one} kimliği bulunamadı.')),
         );
       }
       return;
@@ -6083,7 +6007,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     if (widget.id.trim().isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Danışan kimliği bulunamadı.')),
+          SnackBar(content: Text('${Terms.one} kimliği bulunamadı.')),
         );
       }
       return;
@@ -6277,7 +6201,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
             final timeLabel =
                 '${_formatMinutes(selection.startMinutes)} - ${_formatMinutes(selection.endMinutes)}';
             return AlertDialog(
-              title: const Text('Rezervasyon Kartı'),
+              title: const Text('Randevu Kartı'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -6434,10 +6358,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
                                 sendReservationInfo = value ?? true;
                               });
                             },
-                      title: const Text('Rezervasyon bilgisini WhatsApp ile gönder'),
+                      title: const Text('Randevu bilgisini WhatsApp ile gönder'),
                       subtitle: canSendReservationInfo
                           ? const Text('Kaydettikten sonra mesaj hazır metinle WhatsApp\'ta açılır.')
-                          : const Text('Danışanın telefon numarası kayıtlı değil'),
+                          : Text('${Terms.genitive} telefon numarası kayıtlı değil'),
                       controlAffinity: ListTileControlAffinity.leading,
                     ),
                   ],
@@ -6567,8 +6491,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rezervasyon Silinsin mi?'),
-        content: const Text('Bu rezervasyonu silmek istediğinize emin misiniz?'),
+        title: const Text('Randevu Silinsin mi?'),
+        content: const Text('Bu randevuyu silmek istediğinize emin misiniz?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -6590,13 +6514,13 @@ class _DanisanProfilState extends State<DanisanProfil> {
       await AdminReservationService().save(orgId: (kurum.data['kurumkodu'] ?? '').toString(), customerId: widget.id, reservationId: entry.id, update: true, payload: {}, action: 'remove');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Rezervasyon silindi.')),
+          const SnackBar(content: Text('Randevu silindi.')),
         );
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rezervasyon silinemedi: ${friendlyError(error)}')),
+          SnackBar(content: Text('Randevu silinemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -6614,7 +6538,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     if (entry.operations.any((op) => op.packageInstanceId?.isNotEmpty == true)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Paketli rezervasyonlar düzenlenemez.')),
+          const SnackBar(content: Text('Paketli randevular düzenlenemez.')),
         );
       }
       return;
@@ -6638,7 +6562,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
     if (locations.isEmpty || operations.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Rezervasyon bilgileri yüklenemedi.')),
+        const SnackBar(content: Text('Randevu bilgileri yüklenemedi.')),
       );
       return;
     }
@@ -6804,7 +6728,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text('Rezervasyonu Güncelle'),
+              title: const Text('Randevuyu Güncelle'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -7223,7 +7147,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         reservationId: docRef.id, update: false, payload: payload);
       _logReservation('save success', {'docId': docRef.id});
 
-      // Fire-and-forget — bildirim hataları rezervasyon kaydını etkilemez.
+      // Fire-and-forget — bildirim hataları randevu kaydını etkilemez.
       _sendReservationNotifications(
         docId: docRef.id,
         kurumkodu: kurumkodu,
@@ -7244,8 +7168,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
       }
       if (mounted) {
         final message = whatsAppError == null
-            ? 'Rezervasyon kaydedildi.'
-            : 'Rezervasyon kaydedildi ancak WhatsApp açılamadı: $whatsAppError';
+            ? 'Randevu kaydedildi.'
+            : 'Randevu kaydedildi ancak WhatsApp açılamadı: $whatsAppError';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(message)),
         );
@@ -7258,7 +7182,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rezervasyon kaydedilemedi: ${friendlyError(error)}')),
+          SnackBar(content: Text('Randevu kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -7298,7 +7222,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     try {
       await notif.sendBookingNotifications(
         kurumkodu: kurumkodu,
-        reservationTitle: 'Yeni Rezervasyon',
+        reservationTitle: 'Yeni Randevu',
         reservationMessage: '$customerName — $dateStr',
         assignmentTitle: 'Yeni İşlem Ataması',
         assignmentMessage:
@@ -7551,7 +7475,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
             userId: nextAssignedUserId,
             baslik: 'Yeni İşlem Ataması',
             mesaj:
-                '${studentName.isNotEmpty ? studentName : 'Danışan'} için $dateStr tarihli işlem $assignedLabel\'a atandı',
+                '${studentName.isNotEmpty ? studentName : Terms.one} için $dateStr tarihli işlem $assignedLabel\'a atandı',
             tip: 'atama',
             veri: {
               'rezervasyonId': entry.id,
@@ -7567,14 +7491,14 @@ class _DanisanProfilState extends State<DanisanProfil> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Rezervasyon güncellendi.')),
+          const SnackBar(content: Text('Randevu güncellendi.')),
         );
       }
       return true;
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rezervasyon güncellenemedi: ${friendlyError(error)}')),
+          SnackBar(content: Text('Randevu güncellenemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -7715,13 +7639,13 @@ class _DanisanProfilState extends State<DanisanProfil> {
     );
     DateTime? selectedBirthDate = birthDate;
     String? genderValue = (data['cinsiyet'] ?? '').toString().trim().isEmpty
-        ? null
+        ? Terms.defaultGender
         : (data['cinsiyet'] ?? '').toString().trim();
 
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Danışanı Güncelle'),
+        title: Text('${Terms.accusative} Güncelle'),
         content: SingleChildScrollView(
           child: Form(
             key: formKey,
@@ -7743,6 +7667,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   value: genderValue,
+                  hint: const Text('Seçiniz'),
                   decoration: const InputDecoration(labelText: 'Cinsiyet'),
                   items: const [
                     DropdownMenuItem(value: 'KADIN', child: Text('Kadın')),
@@ -7843,7 +7768,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       };
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Danışan bilgileri güncellendi.')),
+      SnackBar(content: Text('${Terms.one} bilgileri güncellendi.')),
     );
   }
 
@@ -7923,7 +7848,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         first = parts.first;
       }
     }
-    return first.isNotEmpty ? first : 'Danışan';
+    return first.isNotEmpty ? first : Terms.one;
   }
 
   String _buildReservationMessageFromTemplate({
@@ -7970,7 +7895,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final phone = (_danisanData?['telefon'] ?? '').toString().trim();
     if (phone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Danışanın telefon numarası kayıtlı değil.')),
+        SnackBar(content: Text('${Terms.genitive} telefon numarası kayıtlı değil.')),
       );
       return;
     }
@@ -8370,53 +8295,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
   }
 
-  Future<void> _deletePhoto({bool silent = false}) async {
-    final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString();
-    if (kurumkodu.isEmpty) {
-      return;
-    }
-    final ref = PhotoStorageService.studentProfileRef(kurumkodu, widget.id);
-    setState(() {
-      _photoLoading = true;
-    });
-    try {
-      debugPrint('[Photo] delete profile start path=${ref.fullPath}');
-      await ref.delete();
-      debugPrint('[Photo] delete profile done path=${ref.fullPath}');
-      _profilePhotoCache.remove(widget.id);
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _photoUrl = null;
-      });
-      if (!silent) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Fotoğraf silindi.')),
-        );
-      }
-    } on FirebaseException catch (error) {
-      if (!mounted) {
-        return;
-      }
-      if (!silent && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf silinemedi: ${error.message ?? 'Bilinmeyen hata'}')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _photoLoading = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _refreshPhoto(Map<String, dynamic> data) async {
-    await _loadPhoto(data);
-  }
-
   Future<void> _confirmDeleteStudent() async {
     if (_isDeletingStudent) {
       return;
@@ -8424,8 +8302,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Danışanı Arşivle'),
-        content: const Text('Danışan aktif listeden kaldırılacak. Hesap hareketleri ve randevu geçmişi korunacak.'),
+        title: Text('${Terms.accusative} Arşivle'),
+        content: Text('${Terms.one} aktif listeden kaldırılacak. Hesap hareketleri ve randevu geçmişi korunacak.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -8456,7 +8334,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       }
       Get.snackbar(
         'Başarılı',
-        'Danışan arşivlendi.',
+        '${Terms.one} arşivlendi.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: context.status.success,
         colorText: Colors.white,
@@ -8469,7 +8347,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       }
       Get.snackbar(
         'Hata',
-        'Danışan arşivlenemedi: ${friendlyError(error)}',
+        '${Terms.one} arşivlenemedi: ${friendlyError(error)}',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: context.colors.error,
         colorText: Colors.white,
@@ -8480,19 +8358,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
         setState(() => _isDeletingStudent = false);
       }
     }
-  }
-
-  Widget _buildPhoneInfoRow(String phone) {
-    if (!_canViewContactInfo) {
-      return _buildInfoRow('Telefon', '-');
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildInfoRow('Telefon', phone.isEmpty ? '-' : phone),
-        if (phone.isNotEmpty) _buildContactActions(phone),
-      ],
-    );
   }
 
   Widget _buildInfoRow(String label, String value) {
@@ -8605,7 +8470,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final surname = (data['soyadi'] ?? '').toString().trim();
     final fullName =
         [name, surname].where((part) => part.isNotEmpty).join(' ').trim();
-    return fullName.isEmpty ? 'İsimsiz Danışan' : fullName;
+    return fullName.isEmpty ? 'İsimsiz ${Terms.one}' : fullName;
   }
 
   DateTime? _parseDate(dynamic value) {
@@ -8646,18 +8511,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final hour = (normalizedMinutes ~/ 60).toString().padLeft(2, '0');
     final minute = (normalizedMinutes % 60).toString().padLeft(2, '0');
     return '$hour:$minute';
-  }
-
-  String _buildReservationTimeLabel(_ReservationEntry entry) {
-    final date = entry.date;
-    final dateLabel =
-        date != null ? DateFormat('dd.MM.yyyy').format(date) : 'Tarih belirtilmedi';
-    final startMinutes = entry.startMinutes;
-    final endMinutes = entry.endMinutes;
-    final timeLabel = startMinutes != null && endMinutes != null
-        ? '${_formatMinutes(startMinutes)} - ${_formatMinutes(endMinutes)}'
-        : 'Saat belirtilmedi';
-    return '$dateLabel $timeLabel';
   }
 
   String _buildReservationDateLabel(_ReservationEntry entry) {
@@ -8898,14 +8751,13 @@ class _AccountStatementEntry {
     required this.label,
     required this.debit,
     required this.credit,
-    this.balance = 0,
   });
 
   final DateTime? date;
   final String label;
   final double debit;
   final double credit;
-  double balance;
+  double balance = 0;
 }
 
 class _ReservationEntry {
@@ -9681,7 +9533,6 @@ String _buildShortNameFromFullName(String fullName) {
 
 class _ReservationTable extends StatefulWidget {
   const _ReservationTable({
-    super.key,
     required this.selectedDay,
     required this.locations,
     required this.reservations,

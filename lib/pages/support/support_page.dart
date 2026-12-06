@@ -3,7 +3,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../services/support_gateway_service.dart';
 import '../../support/support_guide.dart';
@@ -23,9 +22,7 @@ class _SupportPageState extends State<SupportPage> {
   StreamSubscription<User?>? _auth;
   bool _busy = false;
   String? _error;
-  String get _org => Get.isRegistered<InstitutionController>()
-      ? Get.find<InstitutionController>().currentInstitutionId ?? ''
-      : '';
+  String get _org => supportOrgId();
   bool get _manager =>
       Get.isRegistered<UserController>() &&
       !Get.find<UserController>().isImpersonating &&
@@ -37,7 +34,8 @@ class _SupportPageState extends State<SupportPage> {
     _search.addListener(() => setState(() {}));
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid;
-      if (uid != null && _org.isNotEmpty)
+      // The guide stays readable; the live chat closes with the membership.
+      if (supportAvailable() && uid != null && _org.isNotEmpty)
         _gateway = SupportGatewayService(
           orgId: _org,
           token: () async => FirebaseAuth.instance.currentUser?.uid == uid
@@ -85,21 +83,15 @@ class _SupportPageState extends State<SupportPage> {
       _messages.add((role: 'Siz', text: text, source: ''));
     });
     try {
-      final response = await gateway.send(text);
+      final reply = await gateway.send(text);
       if (!mounted || _gateway != gateway) return;
-      final answer = response['message'];
-      if (answer is! Map ||
-          answer['text'] is! String ||
-          response['source'] != 'approved-guide') {
-        throw StateError(
-          'Destek yanıtı doğrulanamadı. Kullanım rehberi ile devam edebilirsiniz.',
-        );
-      }
       setState(
         () => _messages.add((
           role: 'Destek',
-          text: answer['text'] as String,
-          source: 'Merkezi kullanım rehberi',
+          text: reply.text,
+          source: reply.simulated
+              ? 'Simülasyon (gerçek AI değil)'
+              : 'Mebs AI asistanı',
         )),
       );
     } catch (e) {
@@ -203,7 +195,9 @@ class _SupportPageState extends State<SupportPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  _gateway?.configured == true
+                  !supportAvailable()
+                      ? supportClosedMessage
+                      : _gateway?.configured == true
                       ? 'Merkezi kullanım rehberine soru sorabilirsiniz. Yanıtlar onaylı rehberden gelir; bu sürümde model üretimi ve işletme işlemleri yoktur.'
                       : 'Merkezi sohbet bu sürümde bağlı değil. Yukarıdaki kullanım rehberi ve iletişim bağlantısı kullanılabilir.',
                 ),

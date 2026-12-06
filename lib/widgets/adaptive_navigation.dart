@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 
 /// Keeps navigation reachable on phones and frees vertical space on larger screens.
 class AdaptiveNavigation extends StatelessWidget {
@@ -13,7 +14,7 @@ class AdaptiveNavigation extends StatelessWidget {
   final ValueChanged<int> onSelected;
   final Widget child;
 
-  static const labels = ['Takvim', 'Danışanlar', 'Raporlar'];
+  static List<String> get labels => ['Takvim', Terms.many, 'Raporlar'];
   static const icons = [
     Icons.calendar_month_outlined,
     Icons.manage_search_outlined,

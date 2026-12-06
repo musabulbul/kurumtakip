@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { FieldValue } from '@google-cloud/firestore';
 
 export const normalizeRole = (value) => String(value || '').trim().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i').toUpperCase();
 export const activeAccount = (data) => data && !['PASIF', 'AYRILDI'].includes(normalizeRole(data.durum));
@@ -10,6 +11,14 @@ export const jsonSafe = (value) => value?.toDate instanceof Function ? value.toD
 export const isPlatformAdmin = (staff, uid, env = process.env) =>
   normalizeRole(staff?.ustyonetici) === 'ADMIN' ||
   String(env.PLATFORM_ADMIN_UIDS || '').split(',').map((id) => id.trim()).filter(Boolean).includes(uid);
+
+export const DEFAULT_CANCEL_HOURS_BEFORE = 2;
+
+/** Customers cancel online until this long before the start (0 = until it starts). */
+export function cancellationCutoffMs(settings) {
+  const hours = Number(settings?.cancelHoursBefore ?? DEFAULT_CANCEL_HOURS_BEFORE);
+  return (Number.isFinite(hours) && hours >= 0 ? hours : DEFAULT_CANCEL_HOURS_BEFORE) * 3600000;
+}
 
 export async function publicServices(db, orgId) {
   const categories = await db.collection('kurumlar').doc(orgId).collection('islemKategorileri').get();
@@ -114,11 +123,14 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
       const org = await resolveOrgData(db, orgId);
       if (!org) return res.status(404).json({ ok: false });
       const raw = org.snap.data();
-      const settings = selectFields(org.settings, ['enabled', 'maxDaysAhead', 'minHoursBefore', 'slotMinutes',
+      const settings = selectFields(org.settings, ['enabled', 'maxDaysAhead', 'minHoursBefore', 'cancelHoursBefore', 'slotMinutes',
         'allowSameDay', 'weekendOpen', 'showServicePrices', 'showAccountStatement', 'publicInfoText', 'successText',
         'aiAssistantEnabled', 'aiExtraContext', 'bannerImages', 'allowStaffSelection']);
       settings.authMode = 'otp';
-      const profile = { id: orgId, ...selectFields(raw, ['slug', 'il', 'mapsLink', 'latitude', 'longitude']),
+      // The booking AI assistant is part of the Mebs AI add-on.
+      settings.aiAssistantEnabled = settings.aiAssistantEnabled === true && org.membership?.aiActive === true;
+      const profile = { id: orgId, ...selectFields(raw, ['slug', 'il', 'mapsLink', 'latitude', 'longitude',
+        'hizmetGrubu', 'danisanTerimi']),
         name: raw.name || raw.kurumadi || '', district: raw.district || raw.ilce || '',
         phone: raw.phone || raw.ilgiliKisiTelefon || '', address: raw.address || raw.adres || '',
         logoUrl: raw.logoUrl || raw.logo || '', bookingEnabled: org.bookingEnabled,
@@ -150,6 +162,8 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
       const session = await verifiedBookingSession(req, orgId);
       if (!session) throw new Error('unauthorized');
       const db = getDb(), ref = db.collection('kurumlar').doc(orgId).collection('rezervasyonlar').doc(reservationId);
+      const org = await resolveOrgData(db, orgId);
+      const cutoff = cancellationCutoffMs(org?.settings);
       await db.runTransaction(async (tx) => {
         const booking = await tx.get(ref);
         if (!booking.exists) throw new Error('forbidden');
@@ -157,18 +171,21 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
         const phone = String(customer.data()?.telefon || '').replace(/\D/g, '').replace(/^90(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
         if (!customer.exists || phone !== session.phone) throw new Error('forbidden');
         const completed = await tx.get(customer.ref.collection('islemler').where('reservationId', '==', reservationId));
-        if (!completed.empty || booking.data().date.toDate() <= new Date()) throw new Error('cancellation_closed');
+        if (!completed.empty || booking.data().date.toDate().getTime() - Date.now() < cutoff) throw new Error('cancellation_closed');
         tx.update(ref, { status: 'iptal', cancelledAt: new Date(), cancelledBy: 'customer' });
       });
       return res.json({ ok: true });
-    } catch (err) { return fail(res, err); }
+    } catch (err) {
+      if (err.message === 'cancellation_closed') return res.status(409).json({ ok: false, error: 'cancellation_closed' });
+      return fail(res, err);
+    }
   });
 
   app.post('/ai/generate', async (req, res) => {
     try {
       const orgId = String(req.body?.orgId || '');
       const org = await resolveOrgData(getDb(), orgId);
-      if (!org?.bookingEnabled || !org.settings.aiAssistantEnabled) throw new Error('forbidden');
+      if (!org?.bookingEnabled || !org.settings.aiAssistantEnabled || org.membership?.aiActive !== true) throw new Error('forbidden');
       const aiSecrets = await getDb().collection('serverSecrets').doc('ai').get();
       const key = process.env.GEMINI_API_KEY || aiSecrets.data()?.geminiApiKey;
       if (!key) return res.status(503).json({ error: { message: 'AI servisi yapılandırılmamış.' } });
@@ -219,6 +236,8 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
           if (!completed.empty) throw new Error('operation_completed');
           tx.update(ref, { status: 'iptal', cancelledAt: new Date(), cancelledBy: actor.id });
         } else {
+          // A block is always a new document; never overwrite a reservation.
+          if (existing.exists) throw new Error('forbidden');
           const date = new Date(raw.date);
           if (!Number.isFinite(date.getTime()) || !Number.isInteger(raw.startMinutes) || !Number.isInteger(raw.endMinutes) ||
               raw.startMinutes < 0 || raw.endMinutes > 1440 || raw.endMinutes <= raw.startMinutes) throw new Error('invalid_request');
@@ -229,6 +248,44 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
       });
       return res.json({ ok: true });
     } catch (err) { return fail(res, err); }
+  });
+
+  /**
+   * Self-service account deletion (required by the app stores). The staff record
+   * is kept for history (reservations, payments) but marked as departed and
+   * stripped of contact data; the sign-in account is deleted.
+   */
+  app.post('/account/delete', async (req, res) => {
+    const known = ['unauthorized', 'forbidden', 'reauth_required', 'last_manager'];
+    try {
+      const identity = await verify(req).catch(() => { throw new Error('unauthorized'); });
+      // The client re-authenticates with the password right before calling.
+      if (!(Date.now() / 1000 - Number(identity.auth_time || 0) < 300)) throw new Error('reauth_required');
+      const db = getDb();
+      const users = await db.collection('kullanicilar').where('uid', '==', identity.uid).limit(2).get();
+      if (users.size !== 1) throw new Error('forbidden');
+      const ref = users.docs[0].ref, myId = users.docs[0].id;
+      await db.runTransaction(async (tx) => {
+        const me = await tx.get(ref);
+        const data = me.data() || {};
+        if (data.uid !== identity.uid) throw new Error('forbidden');
+        if (normalizeRole(data.rol) === 'YONETICI' && activeAccount(data)) {
+          const staff = await tx.get(db.collection('kullanicilar').where('kurumkodu', '==', data.kurumkodu));
+          const others = staff.docs.filter((doc) => doc.id !== myId && activeAccount(doc.data()));
+          if (others.length && !others.some((doc) => normalizeRole(doc.data().rol) === 'YONETICI')) {
+            throw new Error('last_manager');
+          }
+        }
+        tx.update(ref, { durum: 'ayrildi', hesapSilindi: true, hesapSilinmeZamani: new Date(),
+          uid: FieldValue.delete(), email: FieldValue.delete(), telefon: FieldValue.delete(),
+          adres: FieldValue.delete(), fcmToken: FieldValue.delete() });
+      });
+      await getAuth().deleteUser(identity.uid);
+      return res.json({ ok: true });
+    } catch (err) {
+      const code = known.includes(err.message) ? err.message : 'request_failed';
+      return res.status(code === 'request_failed' ? 500 : code === 'last_manager' ? 409 : 403).json({ ok: false, error: code });
+    }
   });
 
   app.post('/admin/secrets', async (req, res) => {

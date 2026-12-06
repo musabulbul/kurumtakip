@@ -108,7 +108,9 @@ class AdminReservationService {
       'invalid_assignment' =>
         '${Terms.one}, mekan veya personel bilgileri geçersiz.',
       'operation_completed' =>
-        'Tamamlanmış işlemin malzemeleri değiştirilemez.',
+        'İşlemi tamamlanmış randevu değiştirilemez.',
+      'slot_taken' => 'Bu saatte o odada başka bir randevu veya kapalı saat var.',
+      'staff_busy' => 'Personelin bu saatte başka bir randevusu var.',
       'invalid_material' =>
         'Seçilen malzeme artık mevcut değil. Listeyi yenileyin.',
       _ => 'Randevu sunucuda kaydedilemedi. Lütfen tekrar deneyin.',

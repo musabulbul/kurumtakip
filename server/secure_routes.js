@@ -44,6 +44,75 @@ export async function publicServices(db, orgId) {
   return services;
 }
 
+const MOVE_ERRORS = ['slot_taken', 'staff_busy', 'operation_completed', 'reservation_conflict'];
+const DAY_MS = 24 * 3600 * 1000;
+
+/** Two reservations overlap in time on the same room or the same staff member. */
+export function moveConflict(item, target) {
+  if (['cancelled', 'iptal'].includes(String(item.status || ''))) return null;
+  const left = Number(item.startMinutes), right = Number(item.endMinutes);
+  if (!(right > left) || !(target.startMinutes < right && target.endMinutes > left)) return null;
+  const room = String(item.locationId || '') && target.locationId
+    ? String(item.locationId) === target.locationId
+    : String(item.locationName || '') === target.locationName;
+  if (room) return 'slot_taken';
+  const staff = String(item.assignedUserId || '');
+  if (target.staffId && staff === target.staffId && item.status !== 'blocked') return 'staff_busy';
+  return null;
+}
+
+/**
+ * Drag-and-drop move in the staff calendar: only the time and room change.
+ * The client sends the new start as `date` (local day + startMinutes), like
+ * every other admin write.
+ */
+async function moveReservation(db, orgId, reservationId, raw, actor) {
+  const date = new Date(raw.date);
+  const startMinutes = raw.startMinutes, endMinutes = raw.endMinutes;
+  const locationName = String(raw.locationName || '').trim();
+  if (!Number.isFinite(date.getTime()) || !Number.isInteger(startMinutes) || !Number.isInteger(endMinutes) ||
+      startMinutes < 0 || endMinutes > 1440 || endMinutes <= startMinutes || !locationName) {
+    throw new Error('invalid_request');
+  }
+  const locationId = String(raw.locationId || '').trim();
+  const org = db.collection('kurumlar').doc(orgId), ref = org.collection('rezervasyonlar').doc(reservationId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const current = snap.data();
+    if (!snap.exists || ['blocked', 'iptal', 'cancelled'].includes(String(current.status || '')) ||
+        current.customerId === '__blocked__') throw new Error('reservation_conflict');
+    // Same duration: a move never shortens or lengthens the appointment.
+    if (endMinutes - startMinutes !== Number(current.endMinutes) - Number(current.startMinutes)) {
+      throw new Error('invalid_request');
+    }
+    const done = await tx.get(org.collection('danisanlar').doc(String(current.customerId || '-'))
+      .collection('islemler').where('reservationId', '==', reservationId));
+    if (!done.empty) throw new Error('operation_completed');
+    // Reservations near the new start; the local day is matched by startMinutes overlap
+    // on the same calendar day (the stored date is the local start).
+    const dayStart = new Date(date.getTime() - startMinutes * 60000);
+    const nearby = await tx.get(org.collection('rezervasyonlar')
+      .where('date', '>=', new Date(dayStart.getTime() - 2 * 3600000))
+      .where('date', '<', new Date(dayStart.getTime() + DAY_MS + 2 * 3600000)));
+    const staffId = String(current.assignedUserId || '');
+    const target = { startMinutes, endMinutes, locationId, locationName, staffId };
+    for (const doc of nearby.docs) {
+      if (doc.id === reservationId) continue;
+      const item = doc.data();
+      const itemDate = item.date?.toDate?.() || new Date(item.date);
+      const itemDayStart = itemDate.getTime() - Number(item.startMinutes || 0) * 60000;
+      if (Math.abs(itemDayStart - dayStart.getTime()) > 3 * 3600000) continue;
+      const conflict = moveConflict(item, target);
+      if (conflict) throw new Error(conflict);
+    }
+    const actorName = [actor.data().adi, actor.data().soyadi].filter(Boolean).join(' ');
+    tx.update(ref, { date, startMinutes, endMinutes, locationName, locationId,
+      updatedAt: new Date(), updatedById: actor.id, updatedByName: actorName,
+      // A reminder sent for the old time no longer applies.
+      whatsappHatirlatma: FieldValue.delete(), reminderSms: FieldValue.delete() });
+  });
+}
+
 export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgData, authorizedStaff,
   verifiedBookingSession, sessionTokenHash, bookingLoginMethod }) {
   const verify = async (req) => {
@@ -222,10 +291,15 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
   app.post('/admin/reservations/action', async (req, res) => {
     try {
       const { orgId, reservationId, action } = req.body || {}, raw = req.body?.payload || {};
-      if (![orgId, reservationId].every((id) => typeof id === 'string' && id && !id.includes('/')) || !['block', 'remove'].includes(action)) throw new Error('invalid_request');
+      if (![orgId, reservationId].every((id) => typeof id === 'string' && id && !id.includes('/')) || !['block', 'remove', 'move'].includes(action)) throw new Error('invalid_request');
       const actor = await authorizedStaff(req, orgId);
       if (!actor) throw new Error('forbidden');
       const manager = normalizeRole(actor.data().rol) === 'YONETICI', permissions = actor.data().yetkiler || [];
+      if (action === 'move') {
+        if (!manager && !permissions.includes('can_update_reservation')) throw new Error('forbidden');
+        await moveReservation(getDb(), orgId, reservationId, raw, actor);
+        return res.json({ ok: true });
+      }
       if (!manager && !(permissions.includes(action === 'block' ? 'can_create_reservation' : 'can_update_reservation') ||
           action === 'remove' && permissions.includes('can_create_reservation'))) throw new Error('forbidden');
       const org = getDb().collection('kurumlar').doc(orgId), ref = org.collection('rezervasyonlar').doc(reservationId);
@@ -250,7 +324,10 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
         }
       });
       return res.json({ ok: true });
-    } catch (err) { return fail(res, err); }
+    } catch (err) {
+      if (MOVE_ERRORS.includes(err.message)) return res.status(409).json({ ok: false, error: err.message });
+      return fail(res, err);
+    }
   });
 
   /**

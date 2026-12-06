@@ -88,6 +88,12 @@ const supportArticles = <SupportArticle>[
     action: 'account',
   ),
   SupportArticle(
+    'move_reservation',
+    'Randevuyu sürükleyerek taşıma',
+    'Takvimde randevu kartına basılı tutup başka bir saate veya odaya sürükleyin. Bırakılabilecek hücreler yeşil, dolu hücreler kırmızı görünür. Bıraktıktan sonra onay penceresinde müşteriye WhatsApp ile bildirmeyi seçebilirsiniz; alttaki "Geri al" ile taşımayı geri alabilirsiniz. Taşıma için randevu düzenleme yetkisi gerekir; işlemi tamamlanmış randevular taşınamaz. Başka bir güne almak için randevuyu açıp düzenleyin.',
+    ['taşı', 'sürükle', 'saat değiştir', 'oda değiştir', 'randevu değiştir', 'ertele'],
+  ),
+  SupportArticle(
     'notifications',
     'Müşteriye WhatsApp bildirimi',
     'Randevu kartındaki WhatsApp düğmesi ve randevu kaydederken seçilen "Randevu bilgisini WhatsApp ile gönder" seçeneği, hazır mesajı WhatsApp\'ta açar; mesajı siz gönderirsiniz. Takvimin liste görünümünde hatırlatma gönderilen randevuda WhatsApp simgesinde yeşil tik görünür; isterseniz tekrar gönderebilirsiniz. Mesaj metinleri Ayarlar → Yönetici Ayarları → WhatsApp Şablonları ekranındadır. Otomatik hatırlatma ve doğum günü mesajları yalnızca kurumunuz için SMS gönderimi açıldıysa SMS ile gider.',

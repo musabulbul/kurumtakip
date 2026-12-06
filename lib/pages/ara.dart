@@ -643,6 +643,8 @@ class _SearchPageState extends State<SearchPage> {
 
   bool get _canViewAllReservations => canViewAllReservations(user.data);
 
+  bool get _canUpdateReservation => canUpdateReservation(user.data);
+
   String _currentUserId() {
     return (user.data['email'] ?? user.data['uid'] ?? '').toString();
   }
@@ -723,6 +725,144 @@ class _SearchPageState extends State<SearchPage> {
       _selectedLocationForCreate = null;
       _selectedStartMinutesForCreate.clear();
     });
+  }
+
+  Future<void> _saveMove(
+    String kurumkodu,
+    Reservation reservation,
+    String location,
+    int startMinutes,
+  ) async {
+    final day = DateUtils.dateOnly(reservation.date ?? _selectedDay);
+    final endMinutes =
+        startMinutes + (reservation.endMinutes - reservation.startMinutes);
+    final locationId = _locationNameToId[location];
+    await AdminReservationService().save(
+      orgId: kurumkodu,
+      customerId: reservation.customerId,
+      reservationId: reservation.id,
+      update: true,
+      action: 'move',
+      payload: {
+        'date': Timestamp.fromDate(day.add(Duration(minutes: startMinutes))),
+        'startMinutes': startMinutes,
+        'endMinutes': endMinutes,
+        'locationName': location,
+        if (locationId != null) 'locationId': locationId,
+      },
+    );
+  }
+
+  /// Takvimde sürükle-bırak ile randevu taşıma.
+  Future<void> _moveReservation(
+    Reservation reservation,
+    String location,
+    int startMinutes,
+  ) async {
+    final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString();
+    if (kurumkodu.isEmpty) return;
+    final endMinutes =
+        startMinutes + (reservation.endMinutes - reservation.startMinutes);
+    var notify = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Randevu taşınsın mı?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                reservation.customerName.isNotEmpty
+                    ? reservation.customerName
+                    : reservation.customerShortName,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${_formatMinutes(reservation.startMinutes)}-${_formatMinutes(reservation.endMinutes)}  ${reservation.location}',
+                style: const TextStyle(
+                  decoration: TextDecoration.lineThrough,
+                ),
+              ),
+              Text(
+                '${_formatMinutes(startMinutes)}-${_formatMinutes(endMinutes)}  $location',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: notify,
+                onChanged: (v) => setDialogState(() => notify = v ?? false),
+                title: Text('${Terms.dative} WhatsApp ile bildir'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Vazgeç'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Taşı'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await _saveMove(kurumkodu, reservation, location, startMinutes);
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            error is StateError ? error.message : friendlyError(error),
+          ),
+        ),
+      );
+      return;
+    }
+    messenger.showSnackBar(
+      SnackBar(
+        content: const Text('Randevu taşındı.'),
+        action: SnackBarAction(
+          label: 'Geri al',
+          onPressed: () async {
+            final moved = reservation.movedTo(
+              location: location,
+              startMinutes: startMinutes,
+            );
+            try {
+              await _saveMove(
+                kurumkodu,
+                moved,
+                reservation.location,
+                reservation.startMinutes,
+              );
+            } catch (error) {
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    error is StateError ? error.message : friendlyError(error),
+                  ),
+                ),
+              );
+            }
+          },
+        ),
+      ),
+    );
+    if (notify) {
+      await _sendReservationViaWhatsApp(
+        reservation.movedTo(location: location, startMinutes: startMinutes),
+        isReminder: false,
+        changed: true,
+      );
+    }
   }
 
   Future<void> _unblockReservation(Reservation reservation) async {
@@ -1108,6 +1248,9 @@ class _SearchPageState extends State<SearchPage> {
                         onEmptyCellTap: _toggleCreateSlot,
                         onReservationTap: _handleReservationTap,
                         canBlock: _canCreateReservation,
+                        onReservationMove: _canUpdateReservation
+                            ? _moveReservation
+                            : null,
                         blockedSelectionId: _blockedSelection?.id,
                         onBlockedCellTap: (reservation) {
                           setState(() {
@@ -1624,6 +1767,7 @@ class _SearchPageState extends State<SearchPage> {
     required String targetName,
     required bool isReminder,
     required Map<String, dynamic> template,
+    bool changed = false,
   }) {
     final salutation = (template['salutation'] ?? 'Sevgili').toString().trim();
     final includeOperation = template['includeOperation'] != false;
@@ -1648,7 +1792,13 @@ class _SearchPageState extends State<SearchPage> {
     final opPrefix = includeOperation && operationLabel.isNotEmpty
         ? '$operationLabel '
         : '';
-    lines.add('$dateLabel tarihinde saat $timeLabel için $opPrefix$body');
+    if (changed) {
+      lines.add(
+        '${opPrefix}randevunuz $dateLabel tarihinde saat $timeLabel olarak değiştirilmiştir.',
+      );
+    } else {
+      lines.add('$dateLabel tarihinde saat $timeLabel için $opPrefix$body');
+    }
     if (locationLabel.isNotEmpty) {
       lines.add('📍 $locationLabel');
     }
@@ -1658,6 +1808,7 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _sendReservationViaWhatsApp(
     Reservation reservation, {
     required bool isReminder,
+    bool changed = false,
   }) async {
     if (reservation.customerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1697,6 +1848,7 @@ class _SearchPageState extends State<SearchPage> {
         targetName: targetName,
         isReminder: isReminder,
         template: template,
+        changed: changed,
       );
 
       final cleanPhone = phone.replaceAll(RegExp(r'[^0-9]'), '');
@@ -2002,6 +2154,29 @@ class Reservation {
   final int reminderCount;
 
   bool get reminderSent => reminderSentAt != null;
+
+  /// Taşındıktan sonraki hali (WhatsApp bildirimi için).
+  Reservation movedTo({
+    required String location,
+    required int startMinutes,
+  }) {
+    return Reservation(
+      id: id,
+      customerId: customerId,
+      customerName: customerName,
+      location: location,
+      startMinutes: startMinutes,
+      endMinutes: startMinutes + (endMinutes - this.startMinutes),
+      customerShortName: customerShortName,
+      assignedUserId: assignedUserId,
+      assignedUserColor: assignedUserColor,
+      operations: operations,
+      date: date,
+      assignedUserName: assignedUserName,
+      isBlocked: isBlocked,
+      status: status,
+    );
+  }
 
   factory Reservation.fromSnapshot(
     QueryDocumentSnapshot<Map<String, dynamic>> snapshot,
@@ -2409,6 +2584,7 @@ class ReservationGrid extends StatefulWidget {
     this.canBlock = false,
     this.blockedSelectionId,
     this.onBlockedCellTap,
+    this.onReservationMove,
   });
 
   final DateTime selectedDay;
@@ -2425,6 +2601,14 @@ class ReservationGrid extends StatefulWidget {
   final String? blockedSelectionId;
   final ValueChanged<Reservation>? onBlockedCellTap;
 
+  /// Sürükle-bırak ile taşıma (randevu düzenleme yetkisi olanlara verilir).
+  final Future<void> Function(
+    Reservation reservation,
+    String location,
+    int startMinutes,
+  )?
+  onReservationMove;
+
   static const double _timeColumnWidth = 72;
   static const double _locationColumnWidth = 112;
   static const double _headerHeight = 44;
@@ -2437,6 +2621,98 @@ class ReservationGrid extends StatefulWidget {
 class _ReservationGridState extends State<ReservationGrid> {
   late final ScrollController _headerHorizontalController;
   late final ScrollController _bodyHorizontalController;
+  final ScrollController _bodyVerticalController = ScrollController();
+  final GlobalKey _viewportKey = GlobalKey();
+
+  // ── Sürükle-bırak ──────────────────────────────────────────────────────────
+  Reservation? _dragging;
+  Offset? _dragPointer;
+  Timer? _autoScrollTimer;
+  int _sessionStartMinutes = 0;
+  int _sessionEndMinutes = 24 * 60;
+
+  bool get _canMove => widget.onReservationMove != null;
+
+  void _onDragStarted(Reservation reservation) {
+    setState(() => _dragging = reservation);
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    _dragPointer = details.globalPosition;
+    _autoScrollTimer ??= Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) => _autoScrollTick(),
+    );
+  }
+
+  void _endDrag() {
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = null;
+    _dragPointer = null;
+    if (mounted && _dragging != null) setState(() => _dragging = null);
+  }
+
+  /// Sürüklerken kenara yaklaşınca takvimi kaydırır.
+  void _autoScrollTick() {
+    final pointer = _dragPointer;
+    final box = _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (pointer == null || box == null || !box.attached) return;
+    final local = box.globalToLocal(pointer);
+    const edge = 56.0, maxStep = 14.0;
+    double step(double position, double start, double end) {
+      if (position < start + edge) {
+        return -maxStep * ((start + edge - position) / edge).clamp(0.0, 1.0);
+      }
+      if (position > end - edge) {
+        return maxStep * ((position - (end - edge)) / edge).clamp(0.0, 1.0);
+      }
+      return 0;
+    }
+
+    void scroll(ScrollController controller, double delta) {
+      if (delta == 0 || !controller.hasClients) return;
+      final position = controller.position;
+      final target = (position.pixels + delta).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (target != position.pixels) controller.jumpTo(target);
+    }
+
+    scroll(_bodyVerticalController, step(local.dy, 0, box.size.height));
+    scroll(
+      _bodyHorizontalController,
+      step(local.dx, ReservationGrid._timeColumnWidth, box.size.width),
+    );
+  }
+
+  /// Randevu bu hücreye bırakılabilir mi? (Süre korunur.)
+  bool _canDrop(Reservation moving, String location, int startMinutes) {
+    final duration = moving.endMinutes - moving.startMinutes;
+    final endMinutes = startMinutes + duration;
+    if (startMinutes < _sessionStartMinutes || endMinutes > _sessionEndMinutes) {
+      return false;
+    }
+    if (location == moving.location && startMinutes == moving.startMinutes) {
+      return false;
+    }
+    for (final other in widget.reservations) {
+      if (other.id == moving.id) continue;
+      if (other.status == 'iptal' || other.status == 'cancelled') continue;
+      final overlaps =
+          startMinutes < other.endMinutes && endMinutes > other.startMinutes;
+      if (!overlaps) continue;
+      if (other.location == location) return false;
+      final staff = moving.assignedUserId;
+      if (!other.isBlocked &&
+          staff != null &&
+          staff.isNotEmpty &&
+          other.assignedUserId == staff) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   double _rowScale = 1.0;
   double _scaleAtGestureStart = 1.0;
@@ -2463,6 +2739,8 @@ class _ReservationGridState extends State<ReservationGrid> {
 
   @override
   void dispose() {
+    _autoScrollTimer?.cancel();
+    _bodyVerticalController.dispose();
     _bodyHorizontalController.removeListener(_syncHeaderScroll);
     _bodyHorizontalController.dispose();
     _headerHorizontalController.dispose();
@@ -2487,6 +2765,8 @@ class _ReservationGridState extends State<ReservationGrid> {
       endMinutes: sessionConfig.endMinutes,
       intervalMinutes: sessionConfig.intervalMinutes,
     );
+    _sessionStartMinutes = sessionConfig.startMinutes;
+    _sessionEndMinutes = sessionConfig.endMinutes;
     final theme = Theme.of(context);
     final reservationLookup = buildReservationLookup(
       widget.reservations,
@@ -2513,10 +2793,12 @@ class _ReservationGridState extends State<ReservationGrid> {
                     _buildHeaderRow(context, borderColor),
                     Divider(height: 1, thickness: 0.6, color: borderColor),
                     Expanded(
+                      key: _viewportKey,
                       child: GestureDetector(
                         onScaleStart: _onScaleStart,
                         onScaleUpdate: _onScaleUpdate,
                         child: SingleChildScrollView(
+                          controller: _bodyVerticalController,
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -2796,7 +3078,7 @@ class _ReservationGridState extends State<ReservationGrid> {
         ? EdgeInsets.zero
         : const EdgeInsets.symmetric(horizontal: 3, vertical: 1);
 
-    return SizedBox(
+    final cell = SizedBox(
       width: ReservationGrid._locationColumnWidth,
       height: _rowHeight,
       child: Material(
@@ -2942,6 +3224,144 @@ class _ReservationGridState extends State<ReservationGrid> {
                     ),
                   )
                 : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    if (!_canMove) return cell;
+
+    // Taşınan randevunun kartı soluk görünür.
+    final dimmed = isReserved && isStart && _dragging?.id == reservation.id
+        ? Opacity(opacity: 0.35, child: cell)
+        : cell;
+    final draggable = isReserved && !isCompleted
+        ? LongPressDraggable<_GridDrag>(
+            // Kartın tutulduğu satır: bırakınca kartın üst kenarı buna göre bulunur.
+            data: _GridDrag(
+              reservation,
+              slotStartMinutes - reservation.startMinutes,
+            ),
+            delay: const Duration(milliseconds: 350),
+            hapticFeedbackOnStart: true,
+            onDragStarted: () => _onDragStarted(reservation),
+            onDragUpdate: _onDragUpdate,
+            onDragEnd: (_) => _endDrag(),
+            onDraggableCanceled: (_, _) => _endDrag(),
+            feedback: _DragFeedback(
+              reservation: reservation,
+              color: reservationColor,
+              labelColor: labelColor,
+              width: ReservationGrid._locationColumnWidth - 6,
+              height:
+                  (reservation.endMinutes - reservation.startMinutes) /
+                  (_slotStepMinutes()) *
+                  _rowHeight,
+            ),
+            child: dimmed,
+          )
+        : dimmed;
+
+    return DragTarget<_GridDrag>(
+      onWillAcceptWithDetails: (_) => true,
+      onAcceptWithDetails: (details) {
+        _endDrag();
+        final drag = details.data;
+        final start = slotStartMinutes - drag.grabOffsetMinutes;
+        if (_canDrop(drag.reservation, location, start)) {
+          widget.onReservationMove!(drag.reservation, location, start);
+        }
+      },
+      builder: (context, candidates, _) {
+        final drag = candidates.isEmpty ? null : candidates.first;
+        if (drag == null) return draggable;
+        final start = slotStartMinutes - drag.grabOffsetMinutes;
+        final ok = _canDrop(drag.reservation, location, start);
+        final color = ok ? Colors.green : theme.colorScheme.error;
+        return Stack(
+          children: [
+            draggable,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.22),
+                    border: Border.all(color: color, width: 2),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _formatMinutes(start),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  int _slotStepMinutes() {
+    final interval = _resolveSessionHours(
+      widget.sessionHours,
+      widget.selectedDay,
+    ).intervalMinutes;
+    return interval > 0 ? interval : _slotDurationMinutes;
+  }
+}
+
+/// Sürüklenen randevu ve kartın tutulduğu yerin başlangıca uzaklığı (dakika).
+class _GridDrag {
+  const _GridDrag(this.reservation, this.grabOffsetMinutes);
+
+  final Reservation reservation;
+  final int grabOffsetMinutes;
+}
+
+/// Sürüklenen randevunun parmağı takip eden kartı.
+class _DragFeedback extends StatelessWidget {
+  const _DragFeedback({
+    required this.reservation,
+    required this.color,
+    required this.labelColor,
+    required this.width,
+    required this.height,
+  });
+
+  final Reservation reservation;
+  final Color color;
+  final Color labelColor;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = reservation.customerName.isNotEmpty
+        ? reservation.customerName
+        : reservation.customerShortName;
+    return Material(
+      elevation: 8,
+      color: color,
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
+        width: width,
+        height: height.clamp(28.0, 400.0),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: labelColor,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
         ),
       ),

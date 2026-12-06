@@ -1,6 +1,8 @@
+import 'staff_session_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../utils/account_status_utils.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -8,24 +10,29 @@ class AuthService {
   BuildContext? _loadingDialogContext;
 
   Future<void> loginWithEmail(
-      String email, String password, BuildContext context) async {
+    String email,
+    String password,
+    BuildContext context,
+  ) async {
+    email = email.trim().toLowerCase();
     _showLoadingDialog(context);
     try {
       // Önce Firebase Auth ile giriş yap, sonra Firestore'dan kullanıcı verisini çek.
-      UserCredential userCredential;
       try {
-        userCredential = await _auth.signInWithEmailAndPassword(
+        await _auth.signInWithEmailAndPassword(
           email: email,
           password: password,
         );
       } on FirebaseAuthException catch (e) {
         _dismissLoadingDialog();
+        if (!context.mounted) return;
         final messenger = ScaffoldMessenger.maybeOf(context);
         if (messenger == null) return;
         String message;
         if (e.code == 'user-not-found') {
           message = 'Bu e-posta ile kayıtlı bir hesap bulunamadı.';
-        } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        } else if (e.code == 'wrong-password' ||
+            e.code == 'invalid-credential') {
           message = 'E-posta veya şifre hatalı.';
         } else {
           message = 'Firebase giriş hatası: ${e.message}';
@@ -34,15 +41,16 @@ class AuthService {
         return;
       }
 
+      final userDocId = await StaffSessionService.refresh();
       // Auth başarılı — artık Firestore okunabilir.
-      final QuerySnapshot userQuery = await _firestore
+      final userDoc = await _firestore
           .collection('kullanicilar')
-          .where('email', isEqualTo: email)
-          .limit(1)
+          .doc(userDocId)
           .get();
 
-      if (userQuery.docs.isEmpty) {
+      if (!userDoc.exists) {
         _dismissLoadingDialog();
+        if (!context.mounted) return;
         final messenger = ScaffoldMessenger.maybeOf(context);
         messenger?.showSnackBar(
           const SnackBar(content: Text('Kullanıcı kaydı bulunamadı.')),
@@ -50,41 +58,35 @@ class AuthService {
         return;
       }
 
-      final userDoc = userQuery.docs.first;
       final userData = userDoc.data() as Map<String, dynamic>;
-      final uid = userData['uid'];
-      final durum = (userData['durum'] ?? 'aktif').toString();
+      final durum = (userData['durum'] ?? 'aktif')
+          .toString()
+          .trim()
+          .toLowerCase();
 
-      if (durum == 'pasif') {
+      if (!isActiveStaffAccount(userData)) {
         await _auth.signOut();
         _dismissLoadingDialog();
+        if (!context.mounted) return;
         final messenger = ScaffoldMessenger.maybeOf(context);
         messenger?.showSnackBar(
-          const SnackBar(content: Text('Hesabınız pasif durumda. Yöneticinizle iletişime geçin.')),
+          SnackBar(
+            content: Text(
+              durum == 'pasif'
+                  ? 'Hesabınız pasif durumda. Yöneticinizle iletişime geçin.'
+                  : 'Bu hesap artık aktif değil.',
+            ),
+          ),
         );
         return;
-      }
-
-      if (durum == 'ayrildi') {
-        await _auth.signOut();
-        _dismissLoadingDialog();
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        messenger?.showSnackBar(
-          const SnackBar(content: Text('Bu hesap artık aktif değil.')),
-        );
-        return;
-      }
-
-      if (uid == null || uid != userCredential.user!.uid) {
-        await _firestore.collection('kullanicilar').doc(userDoc.id).update({
-          'uid': userCredential.user!.uid,
-        });
       }
 
       _dismissLoadingDialog();
+      if (!context.mounted) return;
       _navigateToHome(context, userDoc.id, userData['kurumkodu']);
     } catch (e) {
       _dismissLoadingDialog();
+      if (!context.mounted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
       if (messenger == null) return;
       final errorMessage = e.toString().replaceFirst('Exception: ', '');
@@ -106,7 +108,7 @@ class AuthService {
           child: Container(
             padding: const EdgeInsets.all(20.0),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.surface,
               borderRadius: BorderRadius.circular(10.0),
             ),
             child: Column(
@@ -134,7 +136,11 @@ class AuthService {
     _loadingDialogContext = null;
   }
 
-  void _navigateToHome(BuildContext context, String userDocId, String userKurum) {
+  void _navigateToHome(
+    BuildContext context,
+    String userDocId,
+    String userKurum,
+  ) {
     final navigator = Navigator.maybeOf(context);
     if (navigator == null) {
       return;

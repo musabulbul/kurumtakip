@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import '../../models/pirim_model.dart';
 import '../../services/pirim_service.dart';
 import '../../widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class AylikPirimPage extends StatefulWidget {
   const AylikPirimPage({
@@ -62,7 +64,7 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
       debugPrint('PirimHesaplaHata: $e');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Hesaplama hatası: $e'),
+          content: Text('Hesaplama hatası: ${friendlyError(e)}'),
           duration: const Duration(seconds: 30),
           action: SnackBarAction(label: 'Kapat', onPressed: () {}),
         ),
@@ -85,7 +87,7 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Kaydetme hatası: $e')));
+          .showSnackBar(SnackBar(content: Text('Kaydetme hatası: ${friendlyError(e)}')));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -210,8 +212,8 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.calculate_outlined,
-                        size: 48, color: Colors.grey),
+                    Icon(Icons.calculate_outlined,
+                        size: 48, color: context.colors.onSurfaceVariant),
                     const SizedBox(height: 12),
                     const Text('Bu ay için kayıtlı pirim yok.'),
                     const SizedBox(height: 16),
@@ -256,11 +258,11 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
 
                   // Kategori detayları
                   if (pirim.kalemler.isEmpty)
-                    const Card(
+                    Card(
                       child: Padding(
                         padding: EdgeInsets.all(16),
                         child: Text('Bu ay için işlem kaydı bulunamadı.',
-                            style: TextStyle(color: Colors.grey)),
+                            style: TextStyle(color: context.colors.onSurfaceVariant)),
                       ),
                     )
                   else
@@ -286,13 +288,13 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
                   if (pirim.onaylayan != null) ...[
                     const SizedBox(height: 8),
                     Card(
-                      color: Colors.green.shade50,
+                      color: context.status.successContainer,
                       child: Padding(
                         padding: const EdgeInsets.all(12),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle,
-                                color: Colors.green, size: 18),
+                            Icon(Icons.check_circle,
+                                color: context.status.success, size: 18),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -327,7 +329,7 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
                 ? Icons.shopping_cart_outlined
                 : Icons.medical_services_outlined,
             size: 18,
-            color: k.isSatis ? Colors.blue : Colors.grey,
+            color: k.isSatis ? context.status.info : context.colors.onSurfaceVariant,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -338,7 +340,7 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
                     style: const TextStyle(fontWeight: FontWeight.w500)),
                 Text(
                   '${_currencyFmt.format(k.toplam)} × %${_fmtOran(k.oran)}',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  style: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant),
                 ),
               ],
             ),
@@ -347,7 +349,7 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
             _currencyFmt.format(k.pirim),
             style: TextStyle(
               fontWeight: FontWeight.w600,
-              color: Colors.green.shade700,
+              color: context.status.success,
             ),
           ),
         ],
@@ -357,9 +359,9 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
 
   Widget _buildDurumBadge(String durum) {
     final (label, color, icon) = switch (durum) {
-      'onaylandi' => ('Onaylandı', Colors.blue, Icons.thumb_up_outlined),
-      'odendi' => ('Ödendi', Colors.green, Icons.payments_outlined),
-      _ => ('Onay Bekliyor', Colors.orange, Icons.hourglass_empty),
+      'onaylandi' => ('Onaylandı', context.status.info, Icons.thumb_up_outlined),
+      'odendi' => ('Ödendi', context.status.success, Icons.payments_outlined),
+      _ => ('Onay Bekliyor', context.status.warning, Icons.hourglass_empty),
     };
     return Center(
       child: Chip(
@@ -402,7 +404,7 @@ class _AylikPirimPageState extends State<AylikPirimPage> {
           ),
         ] else ...[
           Text('Ödeme tamamlandı.',
-              style: TextStyle(color: Colors.green.shade700)),
+              style: TextStyle(color: context.status.success)),
         ],
       ],
     );

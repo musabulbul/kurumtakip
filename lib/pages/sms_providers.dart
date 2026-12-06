@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class SmsProvidersPage extends StatefulWidget {
   const SmsProvidersPage({super.key});
@@ -58,7 +60,7 @@ class _SmsProvidersPageState extends State<SmsProvidersPage> {
     } catch (e) {
       setState(() {
         _isLoading = false;
-        _errorMessage = 'SMS sağlayıcıları yüklenirken hata oluştu: $e';
+        _errorMessage = 'SMS sağlayıcıları yüklenirken hata oluştu: ${friendlyError(e)}';
       });
     }
   }
@@ -313,7 +315,7 @@ class _SmsProvidersPageState extends State<SmsProvidersPage> {
                 } catch (e) {
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Kaydedilirken hata oluştu: $e')),
+                      SnackBar(content: Text('Kaydedilirken hata oluştu: ${friendlyError(e)}')),
                     );
                   }
                 } finally {
@@ -344,7 +346,7 @@ class _SmsProvidersPageState extends State<SmsProvidersPage> {
             ),
             ElevatedButton(
               onPressed: () => Navigator.pop(context, true),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              style: ElevatedButton.styleFrom(backgroundColor: context.colors.error),
               child: const Text('Sil'),
             ),
           ],
@@ -365,7 +367,7 @@ class _SmsProvidersPageState extends State<SmsProvidersPage> {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Silinirken hata oluştu: $e')),
+          SnackBar(content: Text('Silinirken hata oluştu: ${friendlyError(e)}')),
         );
       }
     }
@@ -415,7 +417,7 @@ class _SmsProvidersPageState extends State<SmsProvidersPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ilk SMS eklenirken hata oluştu: $e')),
+        SnackBar(content: Text('Ilk SMS eklenirken hata oluştu: ${friendlyError(e)}')),
       );
     }
   }

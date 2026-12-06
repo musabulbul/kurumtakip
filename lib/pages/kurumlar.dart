@@ -1,8 +1,12 @@
+import '../services/platform_secret_service.dart';
+import '../utils/membership.dart';
   import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../controllers/user_controller.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class KurumlarPage extends StatefulWidget {
   const KurumlarPage({super.key, this.initialKurumkodu});
@@ -68,11 +72,15 @@ class _KurumlarPageState extends State<KurumlarPage> {
           'kurumturu': data['kurumturu'] ?? '',
           'baslangicTarihi': data['baslangicTarihi'] ?? '',
           'bitisTarihi': data['bitisTarihi'] ?? '',
+          'paket': data['paket'] ?? '',
+          'aiBitisTarihi': data['aiBitisTarihi'] ?? '',
+          'limitler': data['limitler'] is Map ? data['limitler'] : const {},
           'ilgiliKisiAdi': data['ilgiliKisiAdi'] ?? '',
           'ilgiliKisiTelefon': data['ilgiliKisiTelefon'] ?? '',
           'adres': data['adres'] ?? '',
           'ekBilgiler': data['ekBilgiler'] ?? '',
           'smsProviderId': data['smsProviderId'] ?? '',
+          'smsAktif': data['smsAktif'] == true,
           'smsApiKey': data['smsApiKey'] ?? '',
           'smsApiUsername': data['smsApiUsername'] ?? '',
           'smsApiPassword': data['smsApiPassword'] ?? '',
@@ -99,7 +107,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
     } catch (e) {
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Kurumlar yüklenirken hata oluştu: $e';
+        _errorMessage = 'Kurumlar yüklenirken hata oluştu: ${friendlyError(e)}';
       });
     }
   }
@@ -238,8 +246,32 @@ class _KurumlarPageState extends State<KurumlarPage> {
     final TextEditingController smsApiBaslikController =
         TextEditingController(text: institution?['smsApiBaslik'] ?? '');
 
+    final TextEditingController aiBitisController =
+        TextEditingController(text: institution?['aiBitisTarihi'] ?? '');
+    final Map limits = institution?['limitler'] is Map
+        ? institution!['limitler'] as Map
+        : const {};
+    final TextEditingController maxUsersController = TextEditingController(
+      text: limits['maxKullanici'] is int ? '${limits['maxKullanici']}' : '',
+    );
+    var selectedPlan = Membership.plans.containsKey(institution?['paket'])
+        ? institution!['paket'] as String
+        : '';
+    // '' = plan default, 'acik' / 'kapali' = override.
+    var staffManagement = limits['personelYonetimi'] == true
+        ? 'acik'
+        : limits['personelYonetimi'] == false
+        ? 'kapali'
+        : '';
+    String? dateError(String? value) {
+      final text = (value ?? '').trim();
+      if (text.isEmpty) return null;
+      return Membership.parseEnd(text) == null ? 'GG.AA.YYYY biçiminde girin' : null;
+    }
+
     String selectedProviderId = smsProviderIdController.text.trim();
     var bookingEnabled = institution?['bookingEnabled'] == true;
+    var smsEnabled = institution?['smsAktif'] == true;
     var slugManuallyEdited = slugController.text.trim().isNotEmpty;
     kurumAdiController.addListener(() {
       if (slugManuallyEdited) return;
@@ -337,7 +369,73 @@ class _KurumlarPageState extends State<KurumlarPage> {
                     label: 'Bitiş Tarihi',
                     controller: bitisController,
                     hintText: 'Örn: 30.06.2024',
+                    validator: dateError,
                   ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Paket ve limitler',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedPlan,
+                    decoration: const InputDecoration(
+                      labelText: 'Paket',
+                      border: OutlineInputBorder(),
+                      helperText: 'Belirtilmezse tüm özellikler açıktır.',
+                    ),
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('Belirtilmemiş')),
+                      for (final entry in Membership.plans.entries)
+                        DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+                    ],
+                    onChanged: (value) =>
+                        setLocalState(() => selectedPlan = value ?? ''),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildTextField(
+                    label: 'AI Paketi Bitiş Tarihi',
+                    controller: aiBitisController,
+                    hintText: 'Boş: AI paketi yok. Örn: 30.06.2027',
+                    validator: dateError,
+                  ),
+                  _buildTextField(
+                    label: 'Kullanıcı Sayısı Sınırı',
+                    controller: maxUsersController,
+                    hintText: selectedPlan == 'mini'
+                        ? 'Boş: paket varsayılanı (1)'
+                        : 'Boş: paket varsayılanı (sınırsız)',
+                    keyboardType: TextInputType.number,
+                    validator: (value) {
+                      final text = (value ?? '').trim();
+                      if (text.isEmpty) return null;
+                      final n = int.tryParse(text);
+                      return n == null || n < 1 ? 'Pozitif bir sayı girin' : null;
+                    },
+                  ),
+                  DropdownButtonFormField<String>(
+                    initialValue: staffManagement,
+                    decoration: const InputDecoration(
+                      labelText: 'Personel Yönetimi',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: '',
+                        child: Text(
+                          'Paket varsayılanı (${selectedPlan == 'mini' ? 'kapalı' : 'açık'})',
+                        ),
+                      ),
+                      const DropdownMenuItem(value: 'acik', child: Text('Açık')),
+                      const DropdownMenuItem(value: 'kapali', child: Text('Kapalı')),
+                    ],
+                    onChanged: (value) =>
+                        setLocalState(() => staffManagement = value ?? ''),
+                  ),
+                  const SizedBox(height: 12),
                   _buildTextField(
                     label: 'İlgili Kişi Adı',
                     controller: ilgiliKisiAdiController,
@@ -361,9 +459,21 @@ class _KurumlarPageState extends State<KurumlarPage> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'SMS API Bilgileri',
+                      'SMS',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('SMS gönderimi aktif'),
+                    subtitle: const Text(
+                      'Kapalıyken kurum SMS göndermez (hatırlatma, doğum günü). '
+                      'Online randevu girişinde SMS kullanılmaz. '
+                      'Kurumun kendi SMS başlığı ve kredisi varsa açın.',
+                    ),
+                    value: smsEnabled,
+                    onChanged: (value) =>
+                        setLocalState(() => smsEnabled = value),
                   ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
@@ -455,11 +565,26 @@ class _KurumlarPageState extends State<KurumlarPage> {
                       'kurumturu': kurumTuruController.text.trim(),
                       'baslangicTarihi': baslangicController.text.trim(),
                       'bitisTarihi': bitisController.text.trim(),
+                      'paket': selectedPlan.isEmpty
+                          ? FieldValue.delete()
+                          : selectedPlan,
+                      'aiBitisTarihi': aiBitisController.text.trim().isEmpty
+                          ? FieldValue.delete()
+                          : aiBitisController.text.trim(),
+                      'limitler': {
+                        'maxKullanici':
+                            int.tryParse(maxUsersController.text.trim()) ??
+                            FieldValue.delete(),
+                        'personelYonetimi': staffManagement == ''
+                            ? FieldValue.delete()
+                            : staffManagement == 'acik',
+                      },
                       'ilgiliKisiAdi': ilgiliKisiAdiController.text.trim(),
                       'ilgiliKisiTelefon': ilgiliKisiTelefonController.text.trim(),
                       'adres': adresController.text.trim(),
                       'ekBilgiler': ekBilgilerController.text.trim(),
                       'smsProviderId': smsProviderIdController.text.trim(),
+                      'smsAktif': smsEnabled,
                       'smsApiUsername': smsApiUsernameController.text.trim(),
                       'smsApiPassword': smsApiPasswordController.text.trim(),
                       'smsApiBaslik': smsApiBaslikController.text.trim(),
@@ -489,7 +614,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text('Kurum kaydedilirken hata oluştu: $e'),
+                            content: Text('Kurum kaydedilirken hata oluştu: ${friendlyError(e)}'),
                           ),
                         );
                       }
@@ -531,6 +656,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
     final payload = Map<String, dynamic>.from(data)
       ..['slug'] = uniqueSlug
       ..['updatedAt'] = FieldValue.serverTimestamp();
+    final smsPassword = payload.remove('smsApiPassword');
 
     final batch = _firestore.batch();
     final kurumRef = _firestore.collection('kurumlar').doc(targetDocId);
@@ -557,6 +683,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
     }
 
     await batch.commit();
+    if (smsPassword != null && smsPassword.toString().isNotEmpty) await PlatformSecretService.save({'type': 'sms', 'orgId': targetDocId, 'password': smsPassword});
   }
 
   Future<void> _deleteInstitution(Map<String, dynamic> institution) async {
@@ -576,7 +703,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
             ElevatedButton(
               onPressed: () => Navigator.pop(context, true),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
+                backgroundColor: context.colors.error,
               ),
               child: const Text('Sil'),
             ),
@@ -615,7 +742,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Kurum silinemedi: $e')),
+          SnackBar(content: Text('Kurum silinemedi: ${friendlyError(e)}')),
         );
       }
     }

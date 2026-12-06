@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class _CalismaGunu {
   bool aktif;
@@ -122,7 +124,7 @@ class _CalismaSaatleriPageState extends State<CalismaSaatleriPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Kayıt hatası: $e')),
+        SnackBar(content: Text('Kayıt hatası: ${friendlyError(e)}')),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -207,8 +209,8 @@ class _CalismaSaatleriPageState extends State<CalismaSaatleriPage> {
                           child: Text(_fmtTime(gun.bitis)),
                         ),
                       ] else
-                        const Text('Çalışmıyor',
-                            style: TextStyle(color: Colors.grey)),
+                        Text('Çalışmıyor',
+                            style: TextStyle(color: context.colors.onSurfaceVariant)),
                     ],
                   ),
                 );

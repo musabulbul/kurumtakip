@@ -1,3 +1,8 @@
+import { installOnboardingRoutes } from './server/onboarding.js';
+import { installServiceCatalogRoutes } from './server/service_catalog.js';
+import { installAiToolRoutes } from './server/ai_tools.js';
+import { installBillingRoutes } from './server/billing.js';
+import { createIyzicoClient, iyzicoConfigFromEnv } from './server/iyzico.js';
 import express from 'express';
 import crypto from 'crypto';
 import pino from 'pino';
@@ -5,8 +10,22 @@ import cors from 'cors';
 import { Firestore } from '@google-cloud/firestore';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
+import { getAuth } from 'firebase-admin/auth';
+import { newSessionToken, sessionTokenHash, sessionMatches, sessionOwnsCustomer } from './server/booking_session.js';
+import { reservationConflicts, localBookingTime, fitsWorkingHours, staffCanWork, packageAllowsBooking, reservedPackageSessions, requestedPackageGroups, consumeUnreservedPackageSession, patchOperationMaterials, dayStartInZone } from './server/booking_rules.js';
+import { OAuth2Client } from 'google-auth-library';
+import { jobAuthorization } from './server/job_authorization.js';
+import { installSecureRoutes, publicServices, normalizeRole } from './server/secure_routes.js';
+import { membership } from './server/membership.js';
+import { installBookingLoginRoutes, bookingLoginMethod } from './server/booking_login.js';
+import { installChannelAdminRoutes } from './server/channel_admin.js';
+import { orgWhatsApp, sendTemplate, sendReservationTemplate, TEMPLATES, reservationParams, birthdayParams, whatsappPhone, countSent, notifyReservation } from './server/whatsapp_messages.js';
+import { loadCatalog, loadCustomerHistory, serviceRule, hasRule, ruleNote, checkEligibility } from './server/service_eligibility.js';
 
 const app = express();
+// Cloud Run's front end appends the caller address to X-Forwarded-For; trust
+// exactly that hop so req.ip (rate limits) is the real client, not the proxy.
+app.set('trust proxy', 1);
 app.use(
   cors({
     origin: true,
@@ -16,6 +35,13 @@ app.use(
 );
 app.options('*', cors());
 app.use(express.json());
+
+const jobIdentityClient = new OAuth2Client();
+const authorizeScheduledJob = jobAuthorization({
+  audience: (process.env.JOBS_OIDC_AUDIENCE || '').trim(),
+  serviceAccountEmail: (process.env.JOBS_SERVICE_ACCOUNT_EMAIL || '').trim(),
+  verifyIdToken: (options) => jobIdentityClient.verifyIdToken(options),
+});
 
 if (!globalThis.crypto) {
   globalThis.crypto = crypto.webcrypto;
@@ -36,6 +62,25 @@ function getMessagingService() {
     messaging = getMessaging();
   }
   return messaging;
+}
+
+async function authorizedStaff(req, orgId) {
+  try {
+    const match = /^Bearer (\S+)$/i.exec(String(req.headers.authorization || ''));
+    if (!match || !orgId) return null;
+    if (getApps().length === 0) initializeApp();
+    const decoded = await getAuth().verifyIdToken(match[1]);
+    const users = await getFirestore().collection('kullanicilar')
+      .where('uid', '==', decoded.uid).limit(1).get();
+    if (users.empty) return null;
+    const data = users.docs[0].data() || {};
+    if (String(data.kurumkodu || '') !== orgId && decoded.platformAdmin !== true) return null;
+    const status = String(data.durum || 'aktif').trim().toLowerCase();
+    if (status === 'pasif' || status === 'ayrildi') return null;
+    return users.docs[0];
+  } catch (_) {
+    return null;
+  }
 }
 
 async function sendFcmToUser({ userId, title, body }) {
@@ -75,8 +120,293 @@ const BOOKING_ORGS_COLLECTION = process.env.BOOKING_ORGS_COLLECTION || 'orgs';
 const BOOKING_SERVICES_SUBCOLLECTION = process.env.BOOKING_SERVICES_SUBCOLLECTION || 'services';
 const BOOKINGS_COLLECTION = process.env.BOOKINGS_COLLECTION || 'bookings';
 const BOOKING_LOCKS_COLLECTION = process.env.BOOKING_LOCKS_COLLECTION || 'bookingLocks';
+const OTP_COLLECTION = 'otpChallenges';
+const OTP_LIFETIME_MS = 5 * 60 * 1000;
+
+app.use(['/booking/otp', '/booking/login', '/sms/registration-otp', '/registration/check'], async (req, res, next) => {
+  try {
+    const id = sessionTokenHash(`public:${req.ip}:${Math.floor(Date.now() / 600000)}`);
+    const ref = getFirestore().collection('apiRateLimits').doc(id);
+    const allowed = await getFirestore().runTransaction(async (tx) => {
+      const doc = await tx.get(ref), count = Number(doc.data()?.count || 0);
+      if (count >= 30) return false;
+      tx.set(ref, { count: count + 1, expiresAt: new Date(Date.now() + 3600000) });
+      return true;
+    });
+    if (!allowed) return res.status(429).json({ ok: false, error: 'rate_limited' });
+    return next();
+  } catch (_) { return res.status(503).json({ ok: false, error: 'temporarily_unavailable' }); }
+});
+
+async function reserveOtpSend(phone) {
+  const normalized = normalizePhone(phone);
+  if (normalized.length < 10 || normalized.length > 15) return false;
+  const id = crypto.createHash('sha256').update(normalized).digest('hex');
+  const ref = getFirestore().collection('otpRateLimits').doc(id);
+  return getFirestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const now = Date.now();
+    const data = snap.data() || {};
+    const dayStart = data.dayStart?.toDate?.().getTime() || 0;
+    const sameDay = now - dayStart < 24 * 60 * 60 * 1000;
+    const count = sameDay ? Number(data.count || 0) : 0;
+    const lastSent = data.lastSent?.toDate?.().getTime() || 0;
+    if (now - lastSent < 60 * 1000 || count >= 10) return false;
+    tx.set(ref, {
+      dayStart: new Date(sameDay ? dayStart : now),
+      lastSent: new Date(now), count: count + 1,
+    });
+    return true;
+  });
+}
+
+async function saveOtpChallenge({ phone, scope, code }) {
+  const id = crypto.randomUUID();
+  const salt = crypto.randomBytes(16).toString('hex');
+  const codeHash = crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex');
+  await getFirestore().collection(OTP_COLLECTION).doc(id).set({
+    phone: normalizePhone(phone), scope, salt, codeHash,
+    attempts: 0, expiresAt: new Date(Date.now() + OTP_LIFETIME_MS),
+  });
+  return id;
+}
+
+async function verifiedBookingSession(req, orgId) {
+  const token = /^Bearer ([0-9a-f]{64})$/i.exec(String(req.headers.authorization || ''))?.[1];
+  if (!token) return null;
+  const snap = await getFirestore().collection('verifiedPhoneSessions').doc(sessionTokenHash(token)).get();
+  const session = snap.data();
+  return sessionMatches(session, orgId) ? session : null;
+}
+
+app.post('/booking/customer/save', async (req, res) => {
+  const orgId = String(req.body?.orgId || '').trim();
+  const fullName = String(req.body?.fullName || '').trim();
+  if (!orgId || orgId.includes('/') || !fullName || fullName.length > 200) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const session = await verifiedBookingSession(req, orgId);
+    if (!session) return res.status(403).json({ ok: false, error: 'session_expired_or_invalid' });
+    const phone = session.phone;
+    const ref = getFirestore().collection('kurumlar').doc(orgId).collection('danisanlar');
+    // Deterministic ID protects concurrent first registrations for the same phone.
+    const newRef = ref.doc(`online_${sessionTokenHash(phone)}`);
+    const parts = fullName.split(/\s+/);
+    const surname = parts.length > 1 ? parts.pop() : '';
+    const payload = {
+      telefon: `+90${phone}`, adi: parts.join(' '), soyadi: surname,
+      kurumkodu: orgId, guncellenmeZamani: new Date(),
+    };
+    for (const [input, field, maxLength] of [['address', 'adres', 1000], ['gender', 'cinsiyet', 30]]) {
+      if (req.body[input] != null) {
+        if (typeof req.body[input] !== 'string' || req.body[input].length > maxLength) {
+          return res.status(400).json({ ok: false, error: 'invalid_request' });
+        }
+        payload[field] = req.body[input].trim();
+      }
+    }
+    if (session.birthDate) {
+      // Signed in with phone + birth date: the record keeps that birth date.
+      payload.dogumtarihi = session.birthDate;
+    } else if (req.body.birthDate != null) {
+      const date = String(req.body.birthDate);
+      const parsed = new Date(date);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) ||
+          parsed.toISOString().slice(0, 10) !== date || parsed > new Date()) {
+        return res.status(400).json({ ok: false, error: 'invalid_request' });
+      }
+      payload.dogumtarihi = date;
+    }
+    const customerId = await getFirestore().runTransaction(async (tx) => {
+      const existing = await tx.get(ref.where('telefon', 'in', [phone, `0${phone}`, `90${phone}`, `+90${phone}`]).limit(1));
+      const target = existing.empty ? newRef : existing.docs[0].ref;
+      const current = existing.empty ? await tx.get(newRef) : existing.docs[0];
+      if (current.data()?.arsivlendi === true) throw new Error('customer_archived');
+      tx.set(target, {
+        ...payload,
+        ...(!current.exists ? { id: target.id, ekleyen: 'Online',
+          kayittarihi: new Date().toISOString().slice(0, 10), olusturulmaZamani: new Date() } : {}),
+      }, { merge: true });
+      return target.id;
+    });
+    return res.json({ ok: true, customerId });
+  } catch (err) {
+    logger.error({ err }, '[booking] customer save failed');
+    return res.status(500).json({ ok: false, error: 'customer_save_failed' });
+  }
+});
+
+app.post('/sms/verify-otp', async (req, res) => {
+  const challengeId = String(req.body?.challengeId || '').trim();
+  const code = String(req.body?.code || '').trim();
+  const phone = normalizePhone(req.body?.phone || '');
+  const scope = String(req.body?.scope || '').trim();
+  if (!/^[0-9a-f-]{36}$/.test(challengeId) || !/^\d{6}$/.test(code) || !phone || !scope) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const ref = getFirestore().collection(OTP_COLLECTION).doc(challengeId);
+    const sessionToken = newSessionToken();
+    const verified = await getFirestore().runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return false;
+      const data = snap.data();
+      const hash = crypto.createHash('sha256').update(`${data.salt}:${code}`).digest('hex');
+      const match = data.codeHash.length === hash.length &&
+        crypto.timingSafeEqual(Buffer.from(data.codeHash, 'hex'), Buffer.from(hash, 'hex'));
+      if (data.phone !== phone || data.scope !== scope ||
+          data.expiresAt.toDate() <= new Date() || data.attempts >= 5) return false;
+      if (match) {
+        tx.delete(ref);
+        tx.set(getFirestore().collection('verifiedPhoneSessions').doc(sessionTokenHash(sessionToken)), {
+          phone, scope, expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+        });
+      }
+      else tx.update(ref, { attempts: data.attempts + 1 });
+      return match;
+    });
+    return res.status(verified ? 200 : 400).json({
+      ok: verified,
+      ...(verified ? { sessionToken } : {}),
+    });
+  } catch (err) {
+    logger.error({ err }, '[sms] verify otp error');
+    return res.status(500).json({ ok: false, error: 'verification_failed' });
+  }
+});
+
+app.post('/booking/customer', async (req, res) => {
+  const orgId = String(req.body?.orgId || '').trim();
+  const token = /^Bearer ([0-9a-f]{64})$/i.exec(String(req.headers.authorization || ''))?.[1];
+  if (!token || !orgId) return res.status(401).json({ ok: false, error: 'unauthorized' });
+  try {
+    const sessionDoc = await getFirestore().collection('verifiedPhoneSessions')
+      .doc(sessionTokenHash(token)).get();
+    const session = sessionDoc.data();
+    if (!sessionMatches(session, orgId)) {
+      return res.status(403).json({ ok: false, error: 'session_expired_or_invalid' });
+    }
+    const phone = session.phone;
+    const result = await getFirestore().collection('kurumlar').doc(orgId)
+      .collection('danisanlar').where('telefon', 'in', [phone, `0${phone}`, `90${phone}`, `+90${phone}`])
+      .limit(1).get();
+    const doc = result.docs[0];
+    const data = doc?.data() || {};
+    if (data.arsivlendi === true) return res.status(410).json({ ok: false, error: 'customer_archived' });
+    return res.json({ ok: true, customer: doc ? {
+      id: doc.id, orgId, phone,
+      fullName: [data.adi, data.soyadi].filter(Boolean).join(' '),
+      birthDate: data.dogumtarihi?.toDate?.().toISOString() || data.dogumtarihi || null,
+      gender: data.cinsiyet || null, address: data.adres || null,
+      bakiye: typeof data.bakiye === 'number' ? data.bakiye : 0,
+    } : null });
+  } catch (err) {
+    logger.error({ err }, '[booking] customer lookup failed');
+    return res.status(500).json({ ok: false, error: 'customer_lookup_failed' });
+  }
+});
+// Which online services the signed-in customer may book (shown after sign-in).
+app.post('/booking/eligibility', async (req, res) => {
+  const orgId = String(req.body?.orgId || '').trim();
+  const customerId = String(req.body?.customerId || '').trim();
+  if (!orgId || !customerId || orgId.includes('/') || customerId.includes('/')) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const db = getFirestore();
+    const session = await verifiedBookingSession(req, orgId);
+    const customer = await db.collection('kurumlar').doc(orgId).collection('danisanlar').doc(customerId).get();
+    if (!session || !customer.exists || !sessionOwnsCustomer(session, orgId, customer.data()?.telefon)) {
+      return res.status(403).json({ ok: false, error: 'session_expired_or_invalid' });
+    }
+    const catalog = await loadCatalog(db, orgId);
+    const history = await loadCustomerHistory(db, orgId, customerId, catalog);
+    const blocked = {};
+    for (const [id, { data }] of catalog.operations) {
+      if (data.onlineAktif !== true) continue;
+      const rule = serviceRule(data);
+      if (!hasRule(rule)) continue;
+      const verdict = checkEligibility(rule, history, id, ruleNote(rule, catalog));
+      if (!verdict.ok) blocked[id] = { reason: verdict.reason, message: verdict.message };
+    }
+    return res.json({ ok: true, blocked });
+  } catch (err) {
+    logger.error({ err }, '[booking] eligibility failed');
+    return res.status(500).json({ ok: false, error: 'eligibility_failed' });
+  }
+});
+
 const PERMISSION_RECEIVE_ALL_RESERVATION_NOTIFICATIONS =
   'can_receive_all_reservation_notifications';
+
+app.post('/booking/customer-records', async (req, res) => {
+  const orgId = String(req.body?.orgId || '').trim();
+  const customerId = String(req.body?.customerId || '').trim();
+  const kind = String(req.body?.kind || '');
+  const token = /^Bearer ([0-9a-f]{64})$/i.exec(String(req.headers.authorization || ''))?.[1];
+  if (!token) return res.status(401).json({ ok: false, error: 'unauthorized' });
+  if (!orgId || !customerId || orgId.includes('/') || customerId.includes('/') ||
+      !['packages', 'reservations', 'statement'].includes(kind)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const db = getFirestore();
+    const session = (await db.collection('verifiedPhoneSessions').doc(sessionTokenHash(token)).get()).data();
+    if (!sessionMatches(session, orgId)) {
+      return res.status(403).json({ ok: false, error: 'session_expired_or_invalid' });
+    }
+    const customerRef = db.collection('kurumlar').doc(orgId).collection('danisanlar').doc(customerId);
+    const customer = await customerRef.get();
+    if (!customer.exists || customer.data().arsivlendi === true || !sessionOwnsCustomer(session, orgId, customer.data()?.telefon)) {
+      return res.status(403).json({ ok: false, error: 'forbidden' });
+    }
+    // Return only the fields used by the customer portal, never whole documents.
+    const fields = {
+      packages: ['paketAdi', 'suresiz', 'bitisTarihi', 'islemler'],
+      reservations: ['date', 'startMinutes', 'endMinutes', 'operationName', 'status', 'locationName'],
+      operations: ['operationPrice', 'operationName', 'entryType', 'performedByName', 'completedAt', 'createdAt'],
+      payments: ['amount', 'type', 'createdAt'],
+      statementPackages: ['fiyat', 'paketAdi', 'adi', 'createdAt', 'baslamaTarihi'],
+    };
+    function jsonValue(value) {
+      if (value?.toDate instanceof Function) return value.toDate().toISOString();
+      if (Array.isArray(value)) return value.map(jsonValue);
+      if (value && typeof value === 'object') return Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [key, jsonValue(item)])
+      );
+      return value;
+    }
+    const project = (snap, type) => snap.docs.map((doc) => {
+      const data = doc.data();
+      return { id: doc.id, ...Object.fromEntries(fields[type]
+        .filter((key) => data[key] !== undefined)
+        .map((key) => [key, jsonValue(data[key])])) };
+    });
+    if (kind === 'packages') {
+      const snap = await customerRef.collection('paketler').where('durum', '==', 'aktif').get();
+      return res.json({ ok: true, records: project(snap, 'packages') });
+    }
+    if (kind === 'reservations') {
+      const snap = await db.collection('kurumlar').doc(orgId).collection('rezervasyonlar')
+        .where('customerId', '==', customerId).get();
+      const records = project(snap, 'reservations').sort((a, b) =>
+        String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 10);
+      return res.json({ ok: true, records });
+    }
+    const [operations, payments, packages] = await Promise.all([
+      customerRef.collection('islemler').get(), customerRef.collection('odemeler').get(),
+      customerRef.collection('paketler').get(),
+    ]);
+    return res.json({ ok: true, records: {
+      operations: project(operations, 'operations'), payments: project(payments, 'payments'),
+      packages: project(packages, 'statementPackages'),
+    } });
+  } catch (err) {
+    logger.error({ err }, '[booking] customer records failed');
+    return res.status(500).json({ ok: false, error: 'records_failed' });
+  }
+});
 
 function asMap(value) {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -90,6 +420,14 @@ function asMap(value) {
  * Flutter'ın OrgPublicService ile aynı mantık.
  * @returns {{ snap: FirebaseFirestore.DocumentSnapshot, ref: FirebaseFirestore.DocumentReference, bookingEnabled: boolean, settings: object } | null}
  */
+async function orgMembership(db, orgId, kurumData) {
+  const [org, account] = await Promise.all([
+    kurumData ? null : db.collection('kurumlar').doc(orgId).get(),
+    db.collection('kurumHesaplari').doc(orgId).get(),
+  ]);
+  return membership(kurumData || org?.data() || {}, account.data() || {});
+}
+
 async function resolveOrgData(db, orgId) {
   if (!orgId) return null;
 
@@ -97,10 +435,13 @@ async function resolveOrgData(db, orgId) {
   const orgsSnap = await db.collection(BOOKING_ORGS_COLLECTION).doc(orgId).get();
   if (orgsSnap.exists) {
     const raw = orgsSnap.data() || {};
+    const access = await orgMembership(db, orgId);
     return {
       snap: orgsSnap,
       ref: orgsSnap.ref,
-      bookingEnabled: raw.bookingEnabled === true,
+      membership: access,
+      // An expired membership closes online booking (manual use continues).
+      bookingEnabled: raw.bookingEnabled === true && access.onlineBooking,
       settings: asMap(raw.bookingSettings),
       workingHours: asMap(raw.workingHours),
     };
@@ -120,11 +461,24 @@ async function resolveOrgData(db, orgId) {
   const workingHours = Object.keys(asMap(raw.workingHours)).length > 0
     ? asMap(raw.workingHours)
     : asMap(onlineBooking.workingHours);
+  if (Object.keys(workingHours).length === 0) {
+    const days = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 7 };
+    const formatMinutes = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    for (const [key, value] of Object.entries(asMap(rootSettings.sessionHours))) {
+      const day = days[key.toLowerCase()];
+      const start = Number(value?.startMinutes), end = Number(value?.endMinutes);
+      if (day && Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= 1440) {
+        workingHours[String(day)] = { isOpen: true, windows: [{ start: formatMinutes(start), end: formatMinutes(end) }] };
+      }
+    }
+  }
 
+  const access = await orgMembership(db, orgId, raw);
   return {
     snap: legacySnap,
     ref: legacySnap.ref,
-    bookingEnabled,
+    membership: access,
+    bookingEnabled: bookingEnabled && access.onlineBooking,
     settings,
     workingHours,
   };
@@ -321,7 +675,27 @@ async function getKurumData(kurumId) {
   if (!kurumId) throw new Error('kurum_id_missing');
   const doc = await getFirestore().collection(FIRESTORE_COLLECTION).doc(kurumId).get();
   if (!doc.exists) throw new Error('kurum_not_found');
-  return { id: doc.id, data: doc.data() || {}, ref: doc.ref };
+  const secrets = await getFirestore().collection('serverSecrets').doc(`sms_${doc.id}`).get();
+  return { id: doc.id, data: { ...doc.data(), ...secrets.data() }, ref: doc.ref };
+}
+
+/**
+ * SMS is off for organizations unless a platform admin enables it
+ * (`kurumlar.smsAktif`), e.g. when the business already owns an SMS sender
+ * name and credits. WhatsApp is the default channel.
+ */
+function orgSmsEnabled(kurumData) {
+  return kurumData?.smsAktif === true;
+}
+
+/** The platform's own SMS account (registration and booking verification codes). */
+async function getSystemKurumData() {
+  const systemKurumId = process.env.SYSTEM_KURUM_ID || '';
+  if (systemKurumId) return (await getKurumData(systemKurumId)).data;
+  const query = await getFirestore().collection(FIRESTORE_COLLECTION)
+    .where('slug', '==', process.env.SYSTEM_KURUM_SLUG || 'mebs').limit(1).get();
+  if (query.empty) throw new Error('system_kurum_not_found');
+  return (await getKurumData(query.docs[0].id)).data;
 }
 
 async function getSmsProviderData(providerId) {
@@ -567,6 +941,10 @@ app.post('/sms/send', async (req, res) => {
   try {
     const body = req.body || {};
     const kurumId = String(body.kurum_id || body.kurumId || '').trim();
+    const staff = await authorizedStaff(req, kurumId);
+    if (!staff || normalizeRole(staff.data().rol) !== 'YONETICI') {
+      return res.status(403).json({ error: 'forbidden' });
+    }
     const message = body.message ?? body.text ?? '';
     const recipients = body.recipients || body.phones || [];
     const personalizedMessages =
@@ -582,6 +960,7 @@ app.post('/sms/send', async (req, res) => {
 
     const kurum = await getKurumData(kurumId);
     const kurumData = kurum.data || {};
+    if (!orgSmsEnabled(kurumData)) return res.status(403).json({ error: 'sms_disabled' });
 
     const providerId =
       String(body.provider_id || body.providerId || kurumData[SMS_PROVIDER_FIELD] || kurumData.smsProviderId || '').trim();
@@ -663,76 +1042,6 @@ app.post('/sms/send', async (req, res) => {
   }
 });
 
-app.post('/sms/otp', async (req, res) => {
-  const requestId = crypto.randomUUID();
-  logger.info({ requestId, route: 'sms/otp' }, '[sms] otp request received');
-  try {
-    const body = req.body || {};
-    const kurumId = String(body.kurum_id || body.kurumId || '').trim();
-    const phone = String(body.phone || '').trim();
-    const orgName = String(body.org_name || body.orgName || '').trim();
-
-    if (!phone) return res.status(400).json({ error: 'phone_required' });
-
-    const kurum = await getKurumData(kurumId);
-    const kurumData = kurum.data || {};
-
-    const providerId = String(
-      body.provider_id || body.providerId || kurumData[SMS_PROVIDER_FIELD] || kurumData.smsProviderId || ''
-    ).trim();
-    if (!providerId) return res.status(422).json({ error: 'sms_provider_missing' });
-
-    const provider = await getSmsProviderData(providerId);
-    const credentials = buildCredentials(kurumData);
-
-    // 6 haneli rastgele OTP kodu oluştur
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    const label = orgName ? `${orgName} online` : 'Online randevu';
-    const message = `${label} sistemine giris kodunuz: ${code}`;
-
-    const payload = buildSmsPayload({
-      provider: provider.data,
-      credentials,
-      message,
-      recipients: [phone],
-      personalizedMessages: [],
-    });
-
-    const providerRequest = await requestProvider({
-      providerData: provider.data,
-      credentials,
-      payload,
-      usePersonalized: false,
-    });
-
-    logger.info(
-      { requestId, providerId, status: providerRequest.response.status },
-      '[sms] otp provider response'
-    );
-
-    if (!providerRequest.response.ok) {
-      return res.status(502).json({
-        error: 'sms_provider_failed',
-        status: providerRequest.response.status,
-      });
-    }
-
-    const businessError = extractProviderError(providerRequest.decoded);
-    if (businessError) {
-      return res.status(422).json({ error: 'sms_provider_business_error', message: businessError });
-    }
-
-    return res.status(200).json({ ok: true, code });
-  } catch (err) {
-    logger.error({ err, requestId }, '[sms] otp error');
-    if (err.message === 'kurum_id_missing') return res.status(400).json({ error: 'kurum_id_required' });
-    if (err.message === 'kurum_not_found') return res.status(404).json({ error: 'kurum_not_found' });
-    if (err.message === 'sms_provider_missing') return res.status(422).json({ error: 'sms_provider_missing' });
-    if (err.message === 'sms_provider_not_found') return res.status(404).json({ error: 'sms_provider_not_found' });
-    return res.status(500).json({ error: 'otp_send_failed', detail: err.message });
-  }
-});
-
 app.post('/registration/check', async (req, res) => {
   try {
     const body = req.body || {};
@@ -767,23 +1076,15 @@ app.post('/sms/registration-otp', async (req, res) => {
     const body = req.body || {};
     const phone = String(body.phone || '').trim();
     if (!phone) return res.status(400).json({ error: 'phone_required' });
-
-    const systemKurumId = process.env.SYSTEM_KURUM_ID || '';
-    const systemSlug = process.env.SYSTEM_KURUM_SLUG || 'mebs';
+    if (!await reserveOtpSend(phone)) {
+      return res.status(429).json({ error: 'otp_rate_limited' });
+    }
 
     let kurumData;
-    if (systemKurumId) {
-      const doc = await getFirestore().collection(FIRESTORE_COLLECTION).doc(systemKurumId).get();
-      if (!doc.exists) return res.status(404).json({ error: 'system_kurum_not_found' });
-      kurumData = doc.data() || {};
-    } else {
-      const query = await getFirestore()
-        .collection(FIRESTORE_COLLECTION)
-        .where('slug', '==', systemSlug)
-        .limit(1)
-        .get();
-      if (query.empty) return res.status(404).json({ error: 'system_kurum_not_found' });
-      kurumData = query.docs[0].data() || {};
+    try {
+      kurumData = await getSystemKurumData();
+    } catch (_) {
+      return res.status(404).json({ error: 'system_kurum_not_found' });
     }
     const providerId = String(kurumData[SMS_PROVIDER_FIELD] || '').trim();
     if (!providerId) return res.status(422).json({ error: 'sms_provider_missing' });
@@ -791,7 +1092,7 @@ app.post('/sms/registration-otp', async (req, res) => {
     const provider = await getSmsProviderData(providerId);
     const credentials = buildCredentials(kurumData);
 
-    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const code = String(crypto.randomInt(100000, 1000000));
     const message = `Mebs Kurum Takip uygulamasi kayit islemi icin dogrulama kodunuz: ${code}`;
 
     const payload = buildSmsPayload({
@@ -823,7 +1124,8 @@ app.post('/sms/registration-otp', async (req, res) => {
       return res.status(422).json({ error: 'sms_provider_business_error', message: businessError });
     }
 
-    return res.status(200).json({ ok: true, code });
+    const challengeId = await saveOtpChallenge({ phone, scope: 'registration', code });
+    return res.status(200).json({ ok: true, challengeId });
   } catch (err) {
     logger.error({ err, requestId }, '[sms] registration otp error');
     if (err.message === 'sms_provider_missing') return res.status(422).json({ error: 'sms_provider_missing' });
@@ -838,8 +1140,13 @@ app.post('/sms/user-info', async (req, res) => {
   try {
     const body = req.body || {};
     const kurumId = String(body.kurum_id || body.kurumId || '').trim();
+    const staff = await authorizedStaff(req, kurumId);
+    if (!staff || normalizeRole(staff.data().rol) !== 'YONETICI') {
+      return res.status(403).json({ error: 'forbidden' });
+    }
     const kurum = await getKurumData(kurumId);
     const kurumData = kurum.data || {};
+    if (!orgSmsEnabled(kurumData)) return res.status(403).json({ error: 'sms_disabled' });
     const providerId = String(body.provider_id || body.providerId || kurumData[SMS_PROVIDER_FIELD] || '').trim();
     if (!providerId) return res.status(422).json({ error: 'sms_provider_missing' });
 
@@ -885,7 +1192,7 @@ app.post('/sms/user-info', async (req, res) => {
   }
 });
 
-app.post('/jobs/reminders/send', async (req, res) => {
+app.post('/jobs/reminders/send', authorizeScheduledJob, async (req, res) => {
   const requestId = crypto.randomUUID();
   const startedAt = Date.now();
   const body = req.body || {};
@@ -904,9 +1211,13 @@ app.post('/jobs/reminders/send', async (req, res) => {
     }
 
     for (const kurumDoc of kurumDocs) {
-      const kurumData = kurumDoc.data() || {};
+      const kurumData = (await getKurumData(kurumDoc.id)).data;
       const providerId = String(kurumData[SMS_PROVIDER_FIELD] || kurumData.smsProviderId || '').trim();
-      if (!providerId) continue;
+      if ((await orgMembership(getFirestore(), kurumDoc.id, kurumData)).locked) continue;
+      // WhatsApp (AI add-on + connected number) first; SMS only where the platform enabled it.
+      const whatsapp = await orgWhatsApp(getFirestore(), kurumDoc.id, { org: kurumData, now });
+      const smsOn = Boolean(providerId) && orgSmsEnabled(kurumData);
+      if (!whatsapp && !smsOn) continue;
       const timeZone = resolveTimeZone(kurumData);
 
       const settings = asMap(asMap(kurumData.settings).messageSettings);
@@ -922,8 +1233,8 @@ app.post('/jobs/reminders/send', async (req, res) => {
         continue;
       }
 
-      const provider = await getSmsProviderData(providerId);
-      const credentials = buildCredentials(kurumData);
+      const provider = whatsapp ? null : await getSmsProviderData(providerId);
+      const credentials = whatsapp ? null : buildCredentials(kurumData);
       const reservationsSnap = await kurumDoc.ref.collection('rezervasyonlar').get();
       const studentCache = new Map();
       let sent = 0;
@@ -932,7 +1243,7 @@ app.post('/jobs/reminders/send', async (req, res) => {
       for (const reservationDoc of reservationsSnap.docs) {
         const reservation = reservationDoc.data() || {};
         const reservationDate = reservation.date?.toDate ? reservation.date.toDate() : null;
-        if (!reservationDate) {
+        if (!reservationDate || ['iptal', 'cancelled', 'blocked'].includes(String(reservation.status || ''))) {
           skipped += 1;
           continue;
         }
@@ -967,10 +1278,37 @@ app.post('/jobs/reminders/send', async (req, res) => {
           student = studentDoc.data() || {};
           studentCache.set(customerId, student);
         }
+        if (student.arsivlendi === true) {
+          skipped += 1;
+          continue;
+        }
 
         const phone = normalizePhone(student.telefon || student.ogrencitel || '');
         if (!phone) {
           skipped += 1;
+          continue;
+        }
+
+        if (whatsapp) {
+          const to = whatsappPhone(student.telefon || student.ogrencitel);
+          if (!to) { skipped += 1; continue; }
+          try {
+            await sendReservationTemplate({ sender: whatsapp, kind: 'reminder', to,
+              params: reservationParams({ customer: student, reservation, orgName: whatsapp.orgName, timeZone }) });
+          } catch (err) {
+            logger.warn({ err, detail: err.detail, kurumId: kurumDoc.id }, '[jobs] whatsapp reminder failed');
+            skipped += 1;
+            continue;
+          }
+          sent += 1;
+          await countSent(getFirestore(), kurumDoc.id, now).catch(() => {});
+          const previous = asMap(reservation.whatsappHatirlatma);
+          await reservationDoc.ref.set({
+            reminderSms: { lastSentAt: new Date(), lastSentKey: reminderKey, channel: 'whatsapp' },
+            // Shown as "sent" in the calendar list, like a manual reminder.
+            whatsappHatirlatma: { sentAt: new Date(), byName: 'Otomatik', byUserId: '', auto: true,
+              count: Number(previous.count || 0) + 1 },
+          }, { merge: true });
           continue;
         }
 
@@ -1023,7 +1361,7 @@ app.post('/jobs/reminders/send', async (req, res) => {
   }
 });
 
-app.post('/jobs/birthdays/send', async (req, res) => {
+app.post('/jobs/birthdays/send', authorizeScheduledJob, async (req, res) => {
   const requestId = crypto.randomUUID();
   const startedAt = Date.now();
   const body = req.body || {};
@@ -1042,16 +1380,25 @@ app.post('/jobs/birthdays/send', async (req, res) => {
     }
 
     for (const kurumDoc of kurumDocs) {
-      const kurumData = kurumDoc.data() || {};
+      const kurumData = (await getKurumData(kurumDoc.id)).data;
       const providerId = String(kurumData[SMS_PROVIDER_FIELD] || kurumData.smsProviderId || '').trim();
       const timeZone = resolveTimeZone(kurumData);
       const today = getDatePartsInTimeZone(now, timeZone);
       const result = { kurumId: kurumDoc.id, sent: 0, skipped: 0, total: 0 };
       const skipReasons = {};
 
-      if (!providerId) {
+      if ((await orgMembership(getFirestore(), kurumDoc.id, kurumData)).locked) {
+        results.push({ ...result, reason: 'membership_locked', skipReasons });
+        continue;
+      }
+      const whatsapp = await orgWhatsApp(getFirestore(), kurumDoc.id, { org: kurumData, now });
+      if (!whatsapp && !providerId) {
         skipReasons.smsProvider = 1;
         results.push({ ...result, reason: 'sms_provider_missing', skipReasons });
+        continue;
+      }
+      if (!whatsapp && !orgSmsEnabled(kurumData)) {
+        results.push({ ...result, reason: 'sms_disabled', skipReasons });
         continue;
       }
 
@@ -1071,15 +1418,15 @@ app.post('/jobs/birthdays/send', async (req, res) => {
         continue;
       }
 
-      const provider = await getSmsProviderData(providerId);
-      const credentials = buildCredentials(kurumData);
+      const provider = whatsapp ? null : await getSmsProviderData(providerId);
+      const credentials = whatsapp ? null : buildCredentials(kurumData);
       const studentsSnap = await kurumDoc.ref.collection('danisanlar').get();
       result.total = studentsSnap.size;
 
       for (const studentDoc of studentsSnap.docs) {
         const student = studentDoc.data() || {};
         const birth = parseBirthDate(student.dogumtarihi, timeZone);
-        if (!birth || birth.month !== today.month || birth.day !== today.day) {
+        if (student.arsivlendi === true || !birth || birth.month !== today.month || birth.day !== today.day) {
           result.skipped += 1;
           skipReasons.notBirthday = (skipReasons.notBirthday || 0) + 1;
           continue;
@@ -1096,6 +1443,29 @@ app.post('/jobs/birthdays/send', async (req, res) => {
         if (!phone) {
           result.skipped += 1;
           skipReasons.phoneMissing = (skipReasons.phoneMissing || 0) + 1;
+          continue;
+        }
+
+        if (whatsapp) {
+          const to = whatsappPhone(student.telefon || student.ogrencitel);
+          if (!to) {
+            result.skipped += 1;
+            skipReasons.phoneMissing = (skipReasons.phoneMissing || 0) + 1;
+            continue;
+          }
+          try {
+            await sendTemplate({ credentials: whatsapp.credentials, to, template: TEMPLATES.birthday,
+              params: birthdayParams({ customer: student, orgName: whatsapp.orgName }) });
+          } catch (err) {
+            logger.warn({ err, detail: err.detail, kurumId: kurumDoc.id }, '[jobs] whatsapp birthday failed');
+            result.skipped += 1;
+            skipReasons.providerError = (skipReasons.providerError || 0) + 1;
+            continue;
+          }
+          result.sent += 1;
+          await countSent(getFirestore(), kurumDoc.id, now).catch(() => {});
+          await studentDoc.ref.set({ birthdaySmsLastSentDate: sentKey, birthdaySmsLastSentAt: new Date(),
+            birthdayChannel: 'whatsapp' }, { merge: true });
           continue;
         }
 
@@ -1230,29 +1600,28 @@ app.post('/booking/availability', async (req, res) => {
       return res.status(200).json({ ok: true, slots: [] });
     }
 
-    const serviceRef = orgRef.collection(BOOKING_SERVICES_SUBCOLLECTION).doc(serviceId);
-    const serviceSnap = await serviceRef.get();
-    if (!serviceSnap.exists) {
-      return res.status(404).json({ ok: false, error: 'service_not_found' });
+    const service = (await publicServices(db, orgId)).find((item) => item.id === serviceId);
+    if (!service) return res.status(404).json({ ok: false, error: 'service_not_found' });
+    // Rooms come from the service definition; client-sent rooms may only narrow them,
+    // matching the assignment check in /booking/create.
+    const serviceRooms = Array.isArray(service.mekanIds) ? service.mekanIds.map(String).filter(Boolean) : [];
+    if (serviceRooms.length) {
+      const narrowed = targetMekanIds.filter((id) => serviceRooms.includes(id));
+      targetMekanIds.splice(0, targetMekanIds.length, ...(narrowed.length ? narrowed : serviceRooms));
     }
-    const service = serviceSnap.data() || {};
-    if (service.active === false) {
-      return res.status(200).json({ ok: true, slots: [] });
-    }
-
     const durationMinutes = Number(service.durationMinutes || 30);
     const slotMinutes = Number(settings.slotMinutes || 15);
-    const minHoursBefore = Number(settings.minHoursBefore || 2);
+    const minHoursBefore = Number(settings.minHoursBefore ?? 2);
     const allowSameDay = settings.allowSameDay !== false;
     const workingHours = orgData.workingHours;
     const closedDates = (workingHours.closedDates || []).map((value) => String(value));
-    const dayKey = toDateKey(date);
+    const dayKey = String(body.date).slice(0, 10);
 
     if (closedDates.includes(dayKey)) {
       return res.status(200).json({ ok: true, slots: [] });
     }
 
-    const weekday = date.getDay() === 0 ? 7 : date.getDay();
+    const weekday = new Date(dayKey + 'T12:00:00Z').getUTCDay() || 7;
     const dayConfig = asMap(workingHours[String(weekday)]);
     if (dayConfig.isOpen === false) {
       return res.status(200).json({ ok: true, slots: [] });
@@ -1265,11 +1634,11 @@ app.post('/booking/availability', async (req, res) => {
 
     const now = new Date();
     const minAllowed = new Date(now.getTime() + minHoursBefore * 3600000);
-    if (!allowSameDay && toDateKey(now) === dayKey) {
+    if (!allowSameDay && localBookingTime(now, now, DEFAULT_TIME_ZONE).dayKey === dayKey) {
       return res.status(200).json({ ok: true, slots: [] });
     }
 
-    const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+    const dayStart = dayStartInZone(dayKey, DEFAULT_TIME_ZONE);
     const dayEnd = new Date(dayStart.getTime() + 24 * 3600000);
 
     const rezervasyonlarSnap = await db
@@ -1318,6 +1687,12 @@ app.post('/booking/availability', async (req, res) => {
     const conflicts = (intervals, start, end) =>
       intervals.some((entry) => overlaps(start, end, entry.startTime, entry.endTime));
 
+    let selectedStaff = null, staffLeaves = [];
+    if (staffId) {
+      const staffRef = db.collection('kullanicilar').doc(staffId);
+      selectedStaff = (await staffRef.get()).data();
+      staffLeaves = (await staffRef.collection('izinler').get()).docs.map((doc) => doc.data());
+    }
     const slots = [];
     for (const rawWindow of windows) {
       const window = asMap(rawWindow);
@@ -1325,8 +1700,8 @@ app.post('/booking/availability', async (req, res) => {
       const endParts = parseTimeOfDay(window.end);
       if (!startParts || !endParts) continue;
 
-      const windowStart = withDayAndTime(date, startParts.hour, startParts.minute);
-      const windowEnd = withDayAndTime(date, endParts.hour, endParts.minute);
+      const windowStart = new Date(dayStart.getTime() + (startParts.hour * 60 + startParts.minute) * 60000);
+      const windowEnd = new Date(dayStart.getTime() + (endParts.hour * 60 + endParts.minute) * 60000);
       if (!(windowEnd > windowStart)) continue;
 
       for (let cursor = new Date(windowStart); ; ) {
@@ -1337,7 +1712,7 @@ app.post('/booking/availability', async (req, res) => {
           continue;
         }
 
-        if (staffId && conflicts(staffOccupied, cursor, slotEnd)) {
+        if (staffId && (!staffCanWork(selectedStaff, orgId, localBookingTime(cursor, slotEnd, DEFAULT_TIME_ZONE), staffLeaves, DEFAULT_TIME_ZONE) || conflicts(staffOccupied, cursor, slotEnd))) {
           cursor = new Date(cursor.getTime() + slotMinutes * 60000);
           continue;
         }
@@ -1362,8 +1737,10 @@ app.post('/booking/availability', async (req, res) => {
             });
           }
         } else {
-          // Mekan kısıtı yoksa global çakışmaları baz al.
-          if (!conflicts(globalOccupied, cursor, slotEnd)) {
+          // Without a room, /booking/create treats any overlapping reservation
+          // as a conflict (reservationConflicts), so availability must too.
+          const anyRoomBusy = [...occupiedByMekan.values()].some((list) => conflicts(list, cursor, slotEnd));
+          if (!conflicts(globalOccupied, cursor, slotEnd) && !anyRoomBusy) {
             slots.push({
               start: cursor.toISOString(),
               end: slotEnd.toISOString(),
@@ -1385,29 +1762,37 @@ app.post('/booking/create', async (req, res) => {
   const body = req.body || {};
   const orgId = String(body.orgId || '').trim();
   const customerId = String(body.customerId || '').trim();
-  const customerName = String(body.customerName || '').trim();
-  const customerPhone = normalizePhone(body.customerPhone || '');
+  let customerName = String(body.customerName || '').trim();
+  let customerPhone = normalizePhone(body.customerPhone || '');
   const serviceId = String(body.serviceId || '').trim();
-  const serviceName = String(body.serviceName || '').trim();
+  let serviceName = String(body.serviceName || '').trim();
   const source = String(body.source || 'online').trim() || 'online';
   const notes = String(body.notes || '').trim();
   const staffId = String(body.staffId || '').trim();
-  const staffName = String(body.staffName || '').trim();
+  let staffName = String(body.staffName || '').trim();
   const mekanId = String(body.mekanId || '').trim();
   const paketId = String(body.paketId || '').trim();
-  const paketAdi = String(body.paketAdi || '').trim();
+  let paketAdi = String(body.paketAdi || '').trim();
   const paketOperationId = String(body.paketOperationId || '').trim();
+  const requestId = String(body.requestId || '').trim();
+  if ([staffId, mekanId, paketId, paketOperationId].some((id) => id.includes('/')) ||
+      (paketId && paketOperationId !== serviceId) || (!paketId && paketOperationId)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  if (requestId && !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
 
   const bookingDate = parseIsoDate(body.bookingDate);
   const startTime = parseIsoDate(body.startTime);
   const endTime = parseIsoDate(body.endTime);
 
   if (
-    !orgId ||
-    !customerId ||
+    !orgId || orgId.includes('/') ||
+    !customerId || customerId.includes('/') ||
     !customerName ||
     !customerPhone ||
-    !serviceId ||
+    !serviceId || serviceId.includes('/') ||
     !serviceName ||
     !bookingDate ||
     !startTime ||
@@ -1427,17 +1812,98 @@ app.post('/booking/create', async (req, res) => {
     }
 
     const { bookingEnabled, settings } = orgData;
+    {
+      const session = await verifiedBookingSession(req, orgId);
+      const customer = await db.collection('kurumlar').doc(orgId).collection('danisanlar').doc(customerId).get();
+      if (!session || !customer.exists || customer.data().arsivlendi === true || !sessionOwnsCustomer(session, orgId, customer.data()?.telefon)) {
+        return res.status(403).json({ ok: false, error: 'session_expired_or_invalid' });
+      }
+      customerPhone = session.phone;
+      const data = customer.data();
+      customerName = [data.adi, data.soyadi].filter(Boolean).join(' ');
+    }
+    const requestFingerprint = sessionTokenHash(JSON.stringify({
+      orgId, customerId, serviceId, staffId, mekanId, paketId, paketOperationId,
+      start: startTime.toISOString(), end: endTime.toISOString(), notes,
+    }));
+    const reservationsRef = db
+      .collection('kurumlar')
+      .doc(orgId)
+      .collection('rezervasyonlar');
+    const rezervasyonRef = requestId
+      ? reservationsRef.doc(`request_${sessionTokenHash(`${orgId}:${customerId}:${requestId}`)}`)
+      : reservationsRef.doc();
+
+    // Return an authorized prior result before applying today's availability rules.
+    if (requestId) {
+      const existing = await rezervasyonRef.get();
+      if (existing.exists) {
+        if (existing.data().requestFingerprint !== requestFingerprint) {
+          return res.status(409).json({ ok: false, error: 'request_conflict' });
+        }
+        return res.status(200).json({ ok: true, bookingId: rezervasyonRef.id });
+      }
+    }
     if (!bookingEnabled || settings.enabled === false) {
       return res.status(403).json({ ok: false, error: 'booking_closed' });
     }
 
-    const minHoursBefore = Number(settings.minHoursBefore || 2);
+    let service = null;
+    const categories = await db.collection('kurumlar').doc(orgId).collection('islemKategorileri').get();
+    for (const category of categories.docs) {
+      const operation = await category.ref.collection('islemler').doc(serviceId).get();
+      if (operation.exists) {
+        const data = operation.data();
+        service = { ...data, active: data.onlineAktif === true,
+          name: data.adi, durationMinutes: data.sureDakika ?? 30 };
+        break;
+      }
+    }
+    if (!service) {
+      const snap = await orgData.ref.collection(BOOKING_SERVICES_SUBCOLLECTION).doc(serviceId).get();
+      if (snap.exists) service = snap.data();
+    }
+    if (!service || service.active === false) {
+      return res.status(422).json({ ok: false, error: 'service_unavailable' });
+    }
+    // Online rules: new-customer-only services, prerequisites (service or category).
+    const rule = serviceRule(service);
+    if (hasRule(rule)) {
+      const catalog = await loadCatalog(db, orgId);
+      const history = await loadCustomerHistory(db, orgId, customerId, catalog);
+      const verdict = checkEligibility(rule, history, serviceId, ruleNote(rule, catalog));
+      if (!verdict.ok) {
+        return res.status(422).json({ ok: false, error: 'service_not_allowed', reason: verdict.reason, message: verdict.message });
+      }
+    }
+    const duration = Number(service.durationMinutes ?? 30);
+    if (!Number.isFinite(duration) || duration <= 0 ||
+        endTime.getTime() - startTime.getTime() !== duration * 60000) {
+      return res.status(422).json({ ok: false, error: 'invalid_duration' });
+    }
+    serviceName = String(service.name || serviceName);
+    if ((Array.isArray(service.mekanIds) && service.mekanIds.length && !service.mekanIds.includes(mekanId)) ||
+        (staffId && Array.isArray(service.personelIds) && service.personelIds.length && !service.personelIds.includes(staffId))) {
+      return res.status(422).json({ ok: false, error: 'invalid_assignment' });
+    }
+    const localTime = localBookingTime(startTime, endTime, DEFAULT_TIME_ZONE);
+    if (!fitsWorkingHours(localTime, orgData.workingHours)) {
+      return res.status(422).json({ ok: false, error: 'outside_working_hours' });
+    }
+
+    const minHoursBefore = Number(settings.minHoursBefore ?? 2);
     const minAllowed = new Date(Date.now() + minHoursBefore * 3600000);
     if (startTime < minAllowed) {
       return res.status(422).json({ ok: false, error: 'too_close_to_now' });
     }
+    // Same rule as /booking/availability.
+    const nowLocal = new Date();
+    if (settings.allowSameDay === false &&
+        localBookingTime(nowLocal, nowLocal, DEFAULT_TIME_ZONE).dayKey === localTime.dayKey) {
+      return res.status(422).json({ ok: false, error: 'too_close_to_now' });
+    }
 
-    const maxDaysAhead = Number(settings.maxDaysAhead || 30);
+    const maxDaysAhead = Number(settings.maxDaysAhead ?? 30);
     const maxAllowed = new Date();
     maxAllowed.setDate(maxAllowed.getDate() + maxDaysAhead);
     if (startTime > maxAllowed) {
@@ -1462,24 +1928,57 @@ app.post('/booking/create', async (req, res) => {
     }
 
     // startMinutes / endMinutes: gün başından itibaren dakika (timezone-agnostic)
-    const dayStart = new Date(
-      bookingDate.getFullYear(),
-      bookingDate.getMonth(),
-      bookingDate.getDate(),
-      0, 0, 0, 0
-    );
+    const dayStart = new Date(startTime.getTime() - localTime.startMinutes * 60000 -
+      startTime.getUTCSeconds() * 1000 - startTime.getUTCMilliseconds());
     const dayEnd = new Date(dayStart.getTime() + 24 * 3600000);
-    const startMinutes = Math.round((startTime.getTime() - bookingDate.getTime()) / 60000);
-    const endMinutes = Math.round((endTime.getTime() - bookingDate.getTime()) / 60000);
+    const { startMinutes, endMinutes } = localTime;
 
-    const rezervasyonRef = db
-      .collection('kurumlar')
-      .doc(orgId)
-      .collection('rezervasyonlar')
-      .doc();
-
-    await db.runTransaction(async (tx) => {
+    const wasCreated = await db.runTransaction(async (tx) => {
+      let reservedPackageRef = null;
+      let reservedPackageRevision = 0;
+      if (requestId) {
+        const existing = await tx.get(rezervasyonRef);
+        if (existing.exists) {
+          if (existing.data().requestFingerprint !== requestFingerprint) {
+            const err = new Error('request_conflict');
+            err.code = 'request_conflict';
+            throw err;
+          }
+          return false;
+        }
+      }
       // Aynı gün içindeki rezervasyonları oku ve çakışma kontrolü yap.
+      if (staffId) {
+        const staffRef = db.collection('kullanicilar').doc(staffId);
+        const staff = await tx.get(staffRef);
+        const leaves = await tx.get(staffRef.collection('izinler'));
+        if (!staffCanWork(staff.data(), orgId, localTime, leaves.docs.map((doc) => doc.data()), DEFAULT_TIME_ZONE)) {
+          const err = new Error('staff_unavailable');
+          err.code = 'staff_unavailable';
+          throw err;
+        }
+        staffName = [staff.data().adi, staff.data().soyadi].filter(Boolean).join(' ');
+      }
+      if (paketId) {
+        const packageRef = db.collection('kurumlar').doc(orgId).collection('danisanlar')
+          .doc(customerId).collection('paketler').doc(paketId);
+        const packageDoc = await tx.get(packageRef);
+        const customerRef = db.collection('kurumlar').doc(orgId).collection('danisanlar').doc(customerId);
+        const pending = await tx.get(reservationsRef.where('customerId', '==', customerId));
+        const completed = await tx.get(customerRef.collection('islemler').where('paketId', '==', paketId));
+        const reserved = reservedPackageSessions(
+          pending.docs.map((doc) => ({ ...doc.data(), id: doc.id })),
+          completed.docs.map((doc) => doc.data()), customerId, paketId, serviceId,
+        );
+        if (!packageAllowsBooking(packageDoc.data(), serviceId, localTime.dayKey, DEFAULT_TIME_ZONE, reserved)) {
+          const err = new Error('package_unavailable');
+          err.code = 'package_unavailable';
+          throw err;
+        }
+        paketAdi = String(packageDoc.data().paketAdi || '');
+        reservedPackageRef = packageRef;
+        reservedPackageRevision = Number(packageDoc.data().bookingRevision || 0);
+      }
       const overlapQuery = db
         .collection('kurumlar')
         .doc(orgId)
@@ -1488,20 +1987,9 @@ app.post('/booking/create', async (req, res) => {
         .where('date', '<', dayEnd);
 
       const overlapSnap = await tx.get(overlapQuery);
-      const overlapping = overlapSnap.docs.some((doc) => {
-        const item = doc.data() || {};
-        const status = String(item.status || '');
-        if (status === 'cancelled' || status === 'iptal') return false;
-        // Mekan kontrolü: farklı mekanlara ait rezervasyonlar çakışma oluşturmaz
-        const itemLocationId = String(item.locationId || '').trim();
-        const requestedMekanId = String(mekanId || '').trim();
-        if (itemLocationId && requestedMekanId && itemLocationId !== requestedMekanId) return false;
-        if (staffId && String(item.assignedUserId || '') !== staffId) return false;
-        const left = Number(item.startMinutes || 0);
-        const right = Number(item.endMinutes || 0);
-        if (right <= left) return false;
-        return startMinutes < right && endMinutes > left;
-      });
+      const overlapping = overlapSnap.docs.some((doc) => reservationConflicts(doc.data() || {}, {
+        staffId, mekanId, startMinutes, endMinutes,
+      }));
       if (overlapping) {
         const err = new Error('slot_unavailable');
         err.code = 'slot_unavailable';
@@ -1509,19 +1997,39 @@ app.post('/booking/create', async (req, res) => {
       }
 
       const now = new Date();
-      for (const lockId of lockIds) {
-        const lockRef = db.collection(BOOKING_LOCKS_COLLECTION).doc(lockId);
-        const lockSnap = await tx.get(lockRef);
+      const lockRefs = lockIds.map((lockId) =>
+        db.collection(BOOKING_LOCKS_COLLECTION).doc(lockId)
+      );
+      // Firestore transactions must finish every read before the first write.
+      const lockSnaps = [];
+      for (const lockRef of lockRefs) {
+        lockSnaps.push(await tx.get(lockRef));
+      }
+      for (const lockSnap of lockSnaps) {
         if (lockSnap.exists) {
           // Süresi dolmuş kilitleri yoksay
           const lockData = lockSnap.data() || {};
           const expiresAt = lockData.expiresAt?.toDate?.() ?? new Date(0);
           if (expiresAt > now) {
-            const err = new Error('slot_locked');
-            err.code = 'slot_locked';
-            throw err;
+            // A lock whose booking is already committed is stale: the overlap
+            // check above already evaluated that reservation against this one
+            // (e.g. a different room at the same time without staff).
+            const lockBookingId = String(lockData.bookingId || '');
+            const settled = lockBookingId && !lockBookingId.includes('/') &&
+              (await tx.get(reservationsRef.doc(lockBookingId))).exists;
+            if (!settled) {
+              const err = new Error('slot_locked');
+              err.code = 'slot_locked';
+              throw err;
+            }
           }
         }
+      }
+      if (reservedPackageRef) {
+        // Serialize concurrent bookings against the same remaining package rights.
+        tx.update(reservedPackageRef, { bookingRevision: reservedPackageRevision + 1 });
+      }
+      for (const lockRef of lockRefs) {
         tx.set(lockRef, {
           orgId,
           staffId: staffId || null,
@@ -1534,6 +2042,7 @@ app.post('/booking/create', async (req, res) => {
       }
 
       const docData = {
+        ...(requestId ? { requestFingerprint } : {}),
         date: startTime,
         startMinutes,
         endMinutes,
@@ -1559,7 +2068,14 @@ app.post('/booking/create', async (req, res) => {
       if (paketOperationId) docData.paketOperationId = paketOperationId;
 
       tx.set(rezervasyonRef, docData);
+      return true;
     });
+
+    if (!wasCreated) return res.status(200).json({ ok: true, bookingId: rezervasyonRef.id });
+
+    // Confirmation to the customer over WhatsApp (AI add-on + connected number).
+    notifyReservation(db, orgId, 'reservation', { customerId, date: startTime, operationName: serviceName }, { logger })
+      .catch(() => {});
 
     // Kilitleri temizle — rezervasyon oluşturuldu, artık gerek yok (fire-and-forget).
     lockIds.forEach((lockId) => {
@@ -1590,6 +2106,12 @@ app.post('/booking/create', async (req, res) => {
     return res.status(200).json({ ok: true, bookingId: rezervasyonRef.id });
   } catch (err) {
     logger.error({ err }, '[booking] create error');
+    if (['staff_unavailable', 'package_unavailable'].includes(err.code)) {
+      return res.status(422).json({ ok: false, error: err.code });
+    }
+    if (err.code === 'request_conflict') {
+      return res.status(409).json({ ok: false, error: 'request_conflict' });
+    }
     if (err.code === 'slot_unavailable' || err.code === 'slot_locked') {
       return res.status(409).json({ ok: false, error: 'slot_not_available' });
     }
@@ -1601,11 +2123,241 @@ app.post('/booking/create', async (req, res) => {
   }
 });
 
+app.post('/admin/packages/use', async (req, res) => {
+  const orgId = String(req.body?.orgId || '').trim();
+  const customerId = String(req.body?.customerId || '').trim();
+  const requestId = String(req.body?.requestId || '').trim();
+  const payload = asMap(req.body?.payload);
+  const packageId = String(payload.paketId || '').trim();
+  const operationId = String(payload.operationId || '').trim();
+  const locationId = String(payload.locationId || '').trim();
+  if ([orgId, customerId, packageId, operationId, locationId].some((id) => !id || id.includes('/')) ||
+      !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const actor = await authorizedStaff(req, orgId);
+    if (!actor) return res.status(403).json({ ok: false, error: 'forbidden' });
+    const actorData = actor.data();
+    const manager = String(actorData.rol || '').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i').toUpperCase() === 'YONETICI';
+    if (!manager && !hasExplicitPermission(actorData, 'can_create_reservation')) {
+      return res.status(403).json({ ok: false, error: 'forbidden' });
+    }
+    const db = getFirestore();
+    const orgRef = db.collection('kurumlar').doc(orgId);
+    const customerRef = orgRef.collection('danisanlar').doc(customerId);
+    const packageRef = customerRef.collection('paketler').doc(packageId);
+    const operationRef = customerRef.collection('islemler').doc(`direct_${sessionTokenHash(`${actor.id}:${requestId}`)}`);
+    const assignedId = String(payload.assignedUserId || actor.id);
+    if (assignedId.includes('/')) return res.status(400).json({ ok: false, error: 'invalid_request' });
+    const fingerprint = sessionTokenHash(JSON.stringify([packageId, operationId, locationId, assignedId, String(payload.note || '')]));
+    await db.runTransaction(async (tx) => {
+      const previous = await tx.get(operationRef);
+      if (previous.exists) {
+        if (previous.data().requestFingerprint !== fingerprint) {
+          const error = new Error('request_conflict'); error.code = 'request_conflict'; throw error;
+        }
+        return;
+      }
+      const customer = await tx.get(customerRef);
+      const pkg = await tx.get(packageRef);
+      const location = await tx.get(orgRef.collection('mekanlar').doc(locationId));
+      const assigned = await tx.get(db.collection('kullanicilar').doc(assignedId));
+      if (!customer.exists || !location.exists || !assigned.exists || assigned.data().kurumkodu !== orgId ||
+          ['pasif', 'ayrildi'].includes(String(assigned.data().durum || '').toLowerCase())) {
+        const error = new Error('invalid_assignment'); error.code = 'invalid_assignment'; throw error;
+      }
+      const reservations = await tx.get(orgRef.collection('rezervasyonlar').where('customerId', '==', customerId));
+      const completed = await tx.get(customerRef.collection('islemler').where('paketId', '==', packageId));
+      const reserved = reservedPackageSessions(reservations.docs.map((doc) => ({ ...doc.data(), id: doc.id })),
+        completed.docs.map((doc) => doc.data()), customerId, packageId, operationId);
+      const now = new Date();
+      const update = consumeUnreservedPackageSession(pkg.data(), operationId,
+        localBookingTime(now, now, DEFAULT_TIME_ZONE).dayKey, DEFAULT_TIME_ZONE, reserved);
+      const definition = pkg.data().islemler.find((item) => item.operationId === operationId);
+      tx.update(packageRef, { ...update, updatedAt: now, ...(update.durum === 'gecmis' ? { tamamlanmaZamani: now } : {}) });
+      tx.update(customerRef, { sonislemtarihi: now });
+      tx.set(operationRef, {
+        kurumId: orgId, requestFingerprint: fingerprint, entryType: 'direct', operationPrice: 0,
+        operationId, operationName: definition.operationName || '',
+        operationCategoryId: definition.categoryId || '', operationCategoryName: definition.categoryName || '',
+        locationName: location.data().adi || '', locationId,
+        assignedUserId: assignedId, assignedUserName: [assigned.data().adi, assigned.data().soyadi].filter(Boolean).join(' '),
+        performedById: actor.id, performedByName: [actorData.adi, actorData.soyadi].filter(Boolean).join(' '),
+        note: String(payload.note || '').slice(0, 2000), paketId: packageId,
+        paketAdi: pkg.data().paketAdi || '', paketKodu: pkg.data().paketKodu || '', completedAt: now,
+      });
+    });
+    return res.json({ ok: true, operationId: operationRef.id });
+  } catch (err) {
+    logger.error({ err }, '[admin] package usage failed');
+    const known = ['package_unavailable', 'request_conflict', 'invalid_assignment'].includes(err.code);
+    return res.status(known ? 409 : 500).json({ ok: false, error: known ? err.code : 'package_use_failed' });
+  }
+});
+
+app.post('/admin/reservations/materials', async (req, res) => {
+  const orgId = String(req.body?.orgId || '').trim();
+  const customerId = String(req.body?.customerId || '').trim();
+  const reservationId = String(req.body?.reservationId || '').trim();
+  const input = asMap(req.body?.payload);
+  const operationId = String(input.operationId || '');
+  const packageId = String(input.paketId || '');
+  const materials = input.malzemeler;
+  if ([orgId, customerId, reservationId].some((id) => !id || id.includes('/')) ||
+      !Number.isInteger(input.opIndex) || input.opIndex < 0 ||
+      !Array.isArray(materials) || materials.length > 100 || materials.some((item) =>
+        !item || typeof item.urunId !== 'string' || !item.urunId || item.urunId.includes('/') ||
+        typeof item.miktar !== 'number' || !Number.isFinite(item.miktar) || item.miktar <= 0)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const actor = await authorizedStaff(req, orgId);
+    if (!actor) return res.status(403).json({ ok: false, error: 'forbidden' });
+    const actorData = actor.data();
+    const manager = String(actorData.rol || '').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i').toUpperCase() === 'YONETICI';
+    const orgRef = getFirestore().collection('kurumlar').doc(orgId);
+    const ref = orgRef.collection('rezervasyonlar').doc(reservationId);
+    await getFirestore().runTransaction(async (tx) => {
+      const current = await tx.get(ref);
+      if (!current.exists || current.data().customerId !== customerId) {
+        const error = new Error('reservation_conflict'); error.code = 'reservation_conflict'; throw error;
+      }
+      const raw = current.data();
+      const operations = Array.isArray(raw.operations) && raw.operations.length ? raw.operations : [{
+        operationId: raw.operationId || '', operationName: raw.operationName || '',
+        paketId: raw.paketId || '', assignedUserId: raw.assignedUserId || '',
+        assignedUserName: raw.assignedUserName || '', operationPrice: raw.operationPrice ?? null,
+        paketAdi: raw.paketAdi || '', paketKodu: raw.paketKodu || '',
+        operationCategoryId: raw.operationCategoryId || '', operationCategoryName: raw.operationCategoryName || '',
+        note: raw.aciklama || raw.note || '', malzemeKullan: raw.malzemeKullan === true,
+      }];
+      // Check identity before permission checks so an outdated row cannot edit another service.
+      patchOperationMaterials(operations, input.opIndex, operationId, packageId, []);
+      if (!manager && operations[input.opIndex].assignedUserId !== actor.id) {
+        const error = new Error('forbidden'); error.code = 'forbidden'; throw error;
+      }
+      const completed = await tx.get(orgRef.collection('danisanlar').doc(customerId)
+        .collection('islemler').where('reservationId', '==', reservationId));
+      if (completed.docs.some((doc) => doc.data().operationId === operationId && String(doc.data().paketId || '') === packageId)) {
+        const error = new Error('operation_completed'); error.code = 'operation_completed'; throw error;
+      }
+      const normalized = [];
+      for (const item of materials) {
+        const product = await tx.get(orgRef.collection('tuketimUrunler').doc(item.urunId));
+        if (!product.exists) { const error = new Error('invalid_material'); error.code = 'invalid_material'; throw error; }
+        const data = product.data();
+        normalized.push({ urunId: item.urunId, miktar: item.miktar,
+          urunAdi: data.ad || '', cikisUnit: data.cikisUnit || '', icerikMiktari: data.icerikMiktari ?? 1 });
+      }
+      tx.update(ref, { operations: patchOperationMaterials(operations, input.opIndex, operationId, packageId, normalized),
+        updatedAt: new Date(), updatedById: actor.id });
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    logger.error({ err }, '[admin] material edit failed');
+    const known = ['reservation_conflict', 'forbidden', 'operation_completed', 'invalid_material'].includes(err.code);
+    return res.status(err.code === 'forbidden' ? 403 : known ? 409 : 500).json({ ok: false, error: known ? err.code : 'material_save_failed' });
+  }
+});
+
+app.post('/admin/reservations/save', async (req, res) => {
+  const orgId = String(req.body?.orgId || '').trim();
+  const customerId = String(req.body?.customerId || '').trim();
+  const reservationId = String(req.body?.reservationId || '').trim();
+  const mode = req.body?.mode;
+  const raw = asMap(req.body?.payload);
+  const operations = raw.operations;
+  const date = parseIsoDate(raw.date);
+  if ([orgId, customerId, reservationId].some((id) => !id || id.includes('/')) ||
+      !['create', 'update'].includes(mode) || !date ||
+      !Number.isInteger(raw.startMinutes) || !Number.isInteger(raw.endMinutes) ||
+      raw.startMinutes < 0 || raw.endMinutes > 1440 || raw.endMinutes <= raw.startMinutes ||
+      !Array.isArray(operations) || !operations.length || operations.length > 50 ||
+      operations.some((op) => !op || typeof op !== 'object' ||
+        [op.operationId, op.paketId].some((id) => id != null && (typeof id !== 'string' || id.includes('/'))))) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const staff = await authorizedStaff(req, orgId);
+    if (!staff) return res.status(403).json({ ok: false, error: 'forbidden' });
+    const staffData = staff.data();
+    const manager = String(staffData.rol || '').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i').toUpperCase() === 'YONETICI';
+    const permission = mode === 'create' ? 'can_create_reservation' : 'can_update_reservation';
+    if (!manager && !hasExplicitPermission(staffData, permission)) {
+      return res.status(403).json({ ok: false, error: 'forbidden' });
+    }
+    const db = getFirestore();
+    const orgRef = db.collection('kurumlar').doc(orgId);
+    const customerRef = orgRef.collection('danisanlar').doc(customerId);
+    const reservationRef = orgRef.collection('rezervasyonlar').doc(reservationId);
+    const dayKey = localBookingTime(date, date, DEFAULT_TIME_ZONE).dayKey;
+    await db.runTransaction(async (tx) => {
+      const existing = await tx.get(reservationRef);
+      const customer = await tx.get(customerRef);
+      if (!customer.exists || (mode === 'create' && customer.data().arsivlendi === true) || (mode === 'update' && (!existing.exists || existing.data().customerId !== customerId)) ||
+          (mode === 'create' && existing.exists)) {
+        const error = new Error('reservation_conflict'); error.code = 'reservation_conflict'; throw error;
+      }
+      const pending = await tx.get(orgRef.collection('rezervasyonlar').where('customerId', '==', customerId));
+      const completed = await tx.get(customerRef.collection('islemler'));
+      const completedData = completed.docs.map((doc) => doc.data());
+      const pendingData = pending.docs.filter((doc) => doc.id !== reservationId)
+        .map((doc) => ({ ...doc.data(), id: doc.id }));
+      const packageGroups = requestedPackageGroups(operations, completedData, reservationId);
+      const packageWrites = new Map();
+      for (const group of packageGroups.values()) {
+        if (!group.count) continue;
+        const ref = customerRef.collection('paketler').doc(group.packageId);
+        const snapshot = await tx.get(ref);
+        const reserved = reservedPackageSessions(pendingData, completedData, customerId, group.packageId, group.operationId);
+        if (!packageAllowsBooking(snapshot.data(), group.operationId, dayKey, DEFAULT_TIME_ZONE, reserved + group.count - 1)) {
+          const error = new Error('package_unavailable'); error.code = 'package_unavailable'; throw error;
+        }
+        packageWrites.set(group.packageId, { ref, revision: Number(snapshot.data().bookingRevision || 0) });
+      }
+      const fields = ['locationId', 'locationName', 'startMinutes', 'endMinutes',
+        'operationId', 'operationName', 'operationCategoryId', 'operationCategoryName',
+        'operationPrice', 'assignedUserId', 'assignedUserName', 'assignedUserColor', 'operations'];
+      const payload = Object.fromEntries(fields.filter((field) => raw[field] !== undefined).map((field) => [field, raw[field]]));
+      payload.date = date;
+      const name = [customer.data().adi, customer.data().soyadi].filter(Boolean).join(' ');
+      Object.assign(payload, { customerId, customerName: name, customerShortName: buildShortName(name) });
+      const actor = [staffData.adi, staffData.soyadi].filter(Boolean).join(' ');
+      if (mode === 'create') Object.assign(payload, { createdAt: new Date(), createdById: staff.id, createdByName: actor });
+      else Object.assign(payload, { updatedAt: new Date(), updatedById: staff.id, updatedByName: actor });
+      for (const write of packageWrites.values()) tx.update(write.ref, { bookingRevision: write.revision + 1 });
+      tx.set(reservationRef, payload, { merge: mode === 'update' });
+    });
+    // "Randevu bilgisini WhatsApp ile gönder": sent automatically where WhatsApp is
+    // connected; otherwise the app opens WhatsApp with the prepared text.
+    let notified = false;
+    if (mode === 'create' && req.body?.notify === true) {
+      notified = (await notifyReservation(db, orgId, 'reservation',
+        { customerId, date, operationName: raw.operationName, operations }, { logger })).sent;
+    }
+    return res.json({ ok: true, reservationId, notified });
+  } catch (err) {
+    logger.error({ err }, '[admin] reservation save failed');
+    if (['package_unavailable', 'reservation_conflict'].includes(err.code)) {
+      return res.status(409).json({ ok: false, error: err.code });
+    }
+    return res.status(500).json({ ok: false, error: 'reservation_save_failed' });
+  }
+});
+
 // Flutter fallback path'inden çağrılır: rezervasyon doğrudan Firestore'a yazılmış,
 // sadece bildirim göndermesi isteniyor.
 app.post('/notify-managers', async (req, res) => {
   const body = req.body || {};
   const orgId = String(body.orgId || '').trim();
+  try {
+    if (!await authorizedStaff(req, orgId)) {
+      return res.status(403).json({ ok: false, error: 'forbidden' });
+    }
+  } catch (_) {
+    return res.status(403).json({ ok: false, error: 'forbidden' });
+  }
   const customerName = String(body.customerName || '').trim();
   const customerId = String(body.customerId || '').trim();
   const bookingId = String(body.bookingId || '').trim();
@@ -1643,6 +2395,15 @@ app.post('/notify-managers', async (req, res) => {
 app.post('/send-fcm', async (req, res) => {
   const body = req.body || {};
   const userId = String(body.userId || '').trim();
+  try {
+    const target = userId ? await getFirestore().collection('kullanicilar').doc(userId).get() : null;
+    const orgId = target?.exists ? String(target.data()?.kurumkodu || '') : '';
+    if (!await authorizedStaff(req, orgId)) {
+      return res.status(403).json({ ok: false, error: 'forbidden' });
+    }
+  } catch (_) {
+    return res.status(403).json({ ok: false, error: 'forbidden' });
+  }
   const title = String(body.title || '').trim();
   const fcmBody = String(body.body || '').trim();
   if (!userId) return res.status(400).json({ ok: false, error: 'userId_required' });
@@ -1677,7 +2438,7 @@ async function sendBookingNotificationToManagers({
     kurumkodu: orgId,
     ...(customerId ? { danisanId: customerId } : {}),
   };
-  const baslik = 'Yeni Online Rezervasyon';
+  const baslik = 'Yeni Online Randevu';
   const mesaj = `${customerName} — ${dateStr}`;
   const assignedLabel = String(assignedUserName || assignedUserId || '').trim();
   const writes = [];
@@ -1739,6 +2500,53 @@ async function sendBookingNotificationToManagers({
 
   await Promise.all(writes);
 }
+
+installSecureRoutes(app, { db: getFirestore, auth: () => {
+  if (getApps().length === 0) initializeApp();
+  return getAuth();
+}, resolveOrgData, authorizedStaff, verifiedBookingSession, sessionTokenHash, bookingLoginMethod });
+
+installChannelAdminRoutes(app, { db: getFirestore, logger, auth: () => {
+  if (getApps().length === 0) initializeApp();
+  return getAuth();
+} });
+
+installBookingLoginRoutes(app, {
+  db: getFirestore, logger, normalizePhone, reserveOtpSend, saveOtpChallenge,
+  orgAccess: async (orgId) => {
+    const org = await resolveOrgData(getFirestore(), orgId);
+    return org ? { ...org.membership, onlineBooking: org.bookingEnabled } : null;
+  },
+});
+
+installOnboardingRoutes(app, { db: getFirestore, auth: () => {
+  if (getApps().length === 0) initializeApp();
+  return getAuth();
+} });
+
+// Setup wizard service catalog; platform admins edit it without an app release.
+installServiceCatalogRoutes(app, { db: getFirestore, auth: () => {
+  if (getApps().length === 0) initializeApp();
+  return getAuth();
+} });
+
+// Read-only tools for the Mebs AI support assistant; the user's own token and permissions apply.
+installAiToolRoutes(app, { db: getFirestore, auth: () => {
+  if (getApps().length === 0) initializeApp();
+  return getAuth();
+} });
+
+const iyzicoConfig = iyzicoConfigFromEnv();
+installBillingRoutes(app, {
+  db: getFirestore,
+  auth: () => {
+    if (getApps().length === 0) initializeApp();
+    return getAuth();
+  },
+  iyzico: iyzicoConfig ? createIyzicoClient(iyzicoConfig) : null,
+  apiBaseUrl: String(process.env.PUBLIC_API_BASE_URL || '').trim().replace(/\/+$/, ''),
+  adminWebUrl: String(process.env.ADMIN_WEB_URL || 'https://kurumtakip-admin.web.app').trim().replace(/\/+$/, ''),
+}, logger);
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   logger.info({ port: PORT }, 'SMS gateway service running');

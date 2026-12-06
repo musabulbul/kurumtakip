@@ -1,7 +1,8 @@
+import '../services/admin_reservation_service.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'dart:async';
 import 'dart:io' show exit;
 
-import 'package:characters/characters.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -17,8 +18,9 @@ import 'package:kurum_takip/controllers/user_controller.dart';
 import 'package:kurum_takip/pages/kullanicilar.dart';
 import 'package:kurum_takip/pages/kurumlar.dart';
 import 'package:kurum_takip/pages/sms_providers.dart';
+import 'package:kurum_takip/pages/kanal_talepleri_page.dart';
 import 'package:kurum_takip/widgets/institution_switch_dialog.dart';
-import 'package:kurum_takip/widgets/home_icon_button.dart';
+import '../widgets/day_navigation.dart';
 
 import 'danisan_ekle.dart';
 import 'danisan_profil.dart';
@@ -26,10 +28,16 @@ import '../services/notification_service.dart';
 import '../utils/phone_utils.dart';
 import '../utils/student_utils.dart';
 import '../utils/permission_utils.dart';
+import '../utils/membership.dart';
 import '../utils/text_utils.dart';
 import 'settings/admin_settings_page.dart';
 import 'settings/ai_platform_settings_page.dart';
 import 'settings/gizlilik_politikasi_page.dart';
+import 'settings/hizmet_katalogu_page.dart';
+import 'package:kurum_takip/widgets/support_chat.dart';
+import 'package:kurum_takip/widgets/mebs_logo.dart';
+import 'package:kurum_takip/widgets/appearance_sheet.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
@@ -43,19 +51,22 @@ class Ara extends SearchPage {
 }
 
 class _SearchPageState extends State<SearchPage> {
+  final FocusNode _searchFocus = FocusNode();
   final TextEditingController _aramaController = TextEditingController();
-  final RxList<Map<dynamic, dynamic>> _aramaSonucu = <Map<dynamic, dynamic>>[].obs;
+  final RxList<Map<dynamic, dynamic>> _aramaSonucu =
+      <Map<dynamic, dynamic>>[].obs;
   RxList<Map<dynamic, dynamic>> danisanlar = <Map<dynamic, dynamic>>[].obs;
   final RxString _searchQuery = ''.obs;
   UserController user = Get.find<UserController>();
   InstitutionController kurum = Get.find<InstitutionController>();
   Worker? _institutionWatcher;
   String? _listeningInstitutionId;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
-      _mekanSubscription;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _mekanSubscription;
 
   DateTime _selectedDay = DateUtils.dateOnly(DateTime.now());
-  bool _reservationListMode = false;
+  bool? _preferredListMode;
+  bool get _reservationListMode =>
+      _preferredListMode ?? MediaQuery.sizeOf(context).width < 760;
   final List<String> _fallbackLocations = const [
     'Mekan1',
     'Mekan2',
@@ -79,15 +90,19 @@ class _SearchPageState extends State<SearchPage> {
 
   void filtre(String kelime) {
     final query = normalizeTr(kelime);
-    _aramaSonucu.value = danisanlar
-        .where((e) {
+    _aramaSonucu.value =
+        danisanlar.where((e) {
           final name = normalizeTr((e['adi'] ?? '').toString());
           final surname = normalizeTr((e['soyadi'] ?? '').toString());
           final phone = normalizeTr(_resolvePhone(e));
-          return name.contains(query) || surname.contains(query) || phone.contains(query);
-        })
-        .toList()
-      ..sort((a, b) => (a['adi'] ?? '').toString().compareTo((b['adi'] ?? '').toString()));
+          return name.contains(query) ||
+              surname.contains(query) ||
+              phone.contains(query);
+        }).toList()..sort(
+          (a, b) => (a['adi'] ?? '').toString().compareTo(
+            (b['adi'] ?? '').toString(),
+          ),
+        );
   }
 
   String _resolvePhone(Map<dynamic, dynamic> data) {
@@ -99,7 +114,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
-      _studentsSubscription;
+  _studentsSubscription;
 
   void _listenToFirestoreChanges() {
     final kurumkodu = kurum.data["kurumkodu"]?.toString();
@@ -113,17 +128,20 @@ class _SearchPageState extends State<SearchPage> {
         .collection("danisanlar");
 
     _studentsSubscription = studentsRef.snapshots().listen((snapshot) {
-      final updatedStudents = snapshot.docs.map((doc) {
-        final data = Map<String, dynamic>.from(doc.data());
-        data["id"] = doc.id;
+      final updatedStudents = snapshot.docs
+          .where((doc) => doc.data()['arsivlendi'] != true)
+          .map((doc) {
+            final data = Map<String, dynamic>.from(doc.data());
+            data["id"] = doc.id;
 
-        final rawNo = data["no"];
-        if (rawNo is! int) {
-          data["no"] = int.tryParse(rawNo?.toString() ?? "0") ?? 0;
-        }
+            final rawNo = data["no"];
+            if (rawNo is! int) {
+              data["no"] = int.tryParse(rawNo?.toString() ?? "0") ?? 0;
+            }
 
-        return data;
-      }).toList();
+            return data;
+          })
+          .toList();
 
       updatedStudents.sort((a, b) {
         final nameA = (a['adi'] ?? '').toString();
@@ -151,16 +169,21 @@ class _SearchPageState extends State<SearchPage> {
         .collection("mekanlar");
 
     _mekanSubscription = mekanRef.snapshots().listen((snapshot) {
-      final mekanlar = snapshot.docs
-          .map((doc) {
-            final data = Map<String, dynamic>.from(doc.data());
-            final name = (data['adi'] ?? '').toString().trim();
-            final sequence = _parseSequenceNo(data['siraNo']);
-            return _MekanLocation(id: doc.id, name: name, sequence: sequence);
-          })
-          .where((mekan) => mekan.name.isNotEmpty)
-          .toList()
-        ..sort(_compareMekanLocations);
+      final mekanlar =
+          snapshot.docs
+              .map((doc) {
+                final data = Map<String, dynamic>.from(doc.data());
+                final name = (data['adi'] ?? '').toString().trim();
+                final sequence = _parseSequenceNo(data['siraNo']);
+                return _MekanLocation(
+                  id: doc.id,
+                  name: name,
+                  sequence: sequence,
+                );
+              })
+              .where((mekan) => mekan.name.isNotEmpty)
+              .toList()
+            ..sort(_compareMekanLocations);
 
       if (!mounted) {
         return;
@@ -171,10 +194,10 @@ class _SearchPageState extends State<SearchPage> {
       });
     });
   }
+
   @override
   void initState() {
     super.initState();
-    danisanlar.clear();
     _listenToFirestoreChanges();
     _listenToMekanChanges();
     _institutionWatcher = ever(kurum.data, (_) {
@@ -197,6 +220,7 @@ class _SearchPageState extends State<SearchPage> {
     _studentsSubscription?.cancel();
     _mekanSubscription?.cancel();
     _aramaController.dispose();
+    _searchFocus.dispose();
     _institutionWatcher?.dispose();
     super.dispose();
   }
@@ -207,56 +231,86 @@ class _SearchPageState extends State<SearchPage> {
       onWillPop: _confirmExitOnBack,
       child: Scaffold(
         appBar: AppBar(
-          title: Obx(() {
-            // If data is not available, show a placeholder or empty string
-            return Column(
+          toolbarHeight: 64,
+          title: Obx(
+            () => Row(
               children: [
-                const Text(
-                  'Mebs Kurum Takip',
-                  style: TextStyle(fontSize: 20),
+                const MebsLogo(size: 34),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Takvim',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        [kurum.data['kisaad'], user.data['kisaad']]
+                            .map((value) => (value ?? '').toString())
+                            .where((value) => value.isNotEmpty)
+                            .join(' • '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
                 ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text("${kurum.data['kisaad'] ?? ''}"),
-            Text(
-                      "${user.data['kisaad'] ?? ''}",
-                      style: const TextStyle(fontSize: 12),
+              ],
+            ),
+          ),
+          actions: [
+            const SupportChatButton(),
+            Obx(
+              () => _NotificationBell(
+                userId: (user.data['uid'] ?? '').toString(),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+        body: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+                _searchFocus.requestFocus,
+            const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+                _searchFocus.requestFocus,
+          },
+          child: SafeArea(
+            top: false,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1600),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: _pagePadding.copyWith(top: 4, bottom: 8),
+                      child: _buildSearchField(),
+                    ),
+                    Expanded(
+                      child: Obx(() {
+                        if (!_canSearchStudents) {
+                          return _buildReservationSection();
+                        }
+                        final query = _searchQuery.value.trim();
+                        if (query.isEmpty) {
+                          return _buildReservationSection();
+                        }
+                        if (_aramaSonucu.isEmpty) {
+                          return _buildSearchEmptyState();
+                        }
+                        return _buildResultList();
+                      }),
                     ),
                   ],
                 ),
-              ],
-            );
-          }),
-          actions: [
-            Obx(() => _NotificationBell(
-                  userId: (user.data['uid'] ?? '').toString(),
-                )),
-            const HomeIconButton(),
-          ],
-        ),
-        body: Column(
-          children: [
-            Padding(
-              padding: _pagePadding.copyWith(top: 4, bottom: 8),
-              child: _buildSearchField(),
+              ),
             ),
-            Expanded(
-              child: Obx(() {
-                if (!_canSearchStudents) {
-                  return _buildReservationSection();
-                }
-                final query = _searchQuery.value.trim();
-                if (query.isEmpty) {
-                  return _buildReservationSection();
-                }
-                if (_aramaSonucu.isEmpty) {
-                  return _buildSearchEmptyState();
-                }
-                return _buildResultList();
-              }),
-            ),
-          ],
+          ),
         ),
         drawer: Drawer(
           child: ListView(
@@ -269,13 +323,24 @@ class _SearchPageState extends State<SearchPage> {
                   backgroundImage: AssetImage("assets/images/profile.png"),
                   radius: 50.0,
                 ),
-                decoration: BoxDecoration(color: Colors.red[400]),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ),
-              const ListTile(
-                title: Text("Profilim"),
-                // onTap: () => Navigator.push(...),
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: const Text('Profilim'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.pushNamed(
+                    context,
+                    '/kullaniciprofil',
+                    arguments: (user.data['uid'] ?? '').toString(),
+                  );
+                },
               ),
-              if (user.data["rol"] == "YÖNETİCİ")
+              if (isManagerUser(user.data) &&
+                  Membership.of(kurum.data).userManagement)
                 ListTile(
                   title: const Text("Personel Yönetimi"),
                   onTap: () {
@@ -301,6 +366,19 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
                 ListTile(
+                  title: const Text('Hizmet Kataloğu (kurulum)'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const HizmetKataloguPage(),
+                      ),
+                    );
+                  },
+                ),
+              if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
+                ListTile(
                   title: const Text('Kurum Değiştir'),
                   onTap: () async {
                     Navigator.pop(context);
@@ -315,14 +393,14 @@ class _SearchPageState extends State<SearchPage> {
                     final message = result.reset
                         ? 'Varsayılan kurum ve role dönüldü.'
                         : '${result.institutionName ?? ''} kurumunda ${result.role ?? ''} rolüyle devam ediyorsunuz.';
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(message.trim())),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(message.trim())));
                   },
                 ),
               if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
                 ListTile(
-                  title: const Text('SMS Sağlayıcılar'),
+                  title: const Text('SMS Sağlayıcılar (kurum kaydı)'),
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.push(
@@ -333,8 +411,21 @@ class _SearchPageState extends State<SearchPage> {
                     );
                   },
                 ),
-              // AI platform ayarları — yalnızca üst yönetici (admin) görebilir
               if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
+                ListTile(
+                  title: const Text('Kanal Talepleri (WhatsApp / Instagram)'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const KanalTalepleriPage(),
+                      ),
+                    );
+                  },
+                ),
+              // Kuruma özel AI talimatları — kurum yöneticileri düzenler
+              if (isManagerUser(user.data))
                 ListTile(
                   leading: const Icon(Icons.smart_toy_outlined),
                   title: const Text('AI Platform Ayarları'),
@@ -361,6 +452,23 @@ class _SearchPageState extends State<SearchPage> {
                     );
                   },
                 ),
+              if (isManagerUser(user.data))
+                ListTile(
+                  leading: const Icon(Icons.auto_fix_high_outlined),
+                  title: const Text('Kurulum Sihirbazı'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.of(context).pushNamed('/kurulum');
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('Görünüm'),
+                onTap: () {
+                  Navigator.pop(context);
+                  showAppearanceSheet(context);
+                },
+              ),
               ListTile(
                 leading: const Icon(Icons.help_outline),
                 title: const Text('Yardım'),
@@ -368,7 +476,10 @@ class _SearchPageState extends State<SearchPage> {
                   Navigator.pop(context);
                   final uri = Uri.parse('https://kurumtakip-docs.web.app');
                   if (await launcher.canLaunchUrl(uri)) {
-                    await launcher.launchUrl(uri, mode: launcher.LaunchMode.externalApplication);
+                    await launcher.launchUrl(
+                      uri,
+                      mode: launcher.LaunchMode.externalApplication,
+                    );
                   }
                 },
               ),
@@ -405,10 +516,10 @@ class _SearchPageState extends State<SearchPage> {
                   await _requestAppExit();
                 },
               ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
     );
   }
 
@@ -423,14 +534,15 @@ class _SearchPageState extends State<SearchPage> {
     if (kIsWeb) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Web sürümünde uygulamayı kapatmak için sekmeyi kapatın.'),
+          content: Text(
+            'Web sürümünde uygulamayı kapatmak için sekmeyi kapatın.',
+          ),
         ),
       );
       return;
     }
     if (GetPlatform.isIOS || GetPlatform.isMacOS) {
       exit(0);
-      return;
     }
     SystemNavigator.pop();
   }
@@ -444,22 +556,24 @@ class _SearchPageState extends State<SearchPage> {
       }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Çıkış yapılırken bir sorun oluştu. Lütfen tekrar deneyin.'),
+          content: Text(
+            'Çıkış yapılırken bir sorun oluştu. Lütfen tekrar deneyin.',
+          ),
         ),
       );
       return;
     }
 
     danisanlar.clear();
+    user.data.value = {};
+    kurum.data.value = {};
+    kurum.currentInstitutionId = null;
 
     if (!mounted) {
       return;
     }
 
-    Navigator.of(context).pushNamedAndRemoveUntil(
-      '/login',
-      (route) => false,
-    );
+    Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
   }
 
   Future<bool> _confirmExitOnBack() async {
@@ -512,37 +626,28 @@ class _SearchPageState extends State<SearchPage> {
         builder: (_) => DanisanEklePage(initialFullName: initialFullName),
       ),
     );
-    if (!mounted || result == null || result is! String || result.trim().isEmpty) {
+    if (!mounted ||
+        result == null ||
+        result is! String ||
+        result.trim().isEmpty) {
       return null;
     }
     final newStudentId = result.trim();
     if (openProfileAfterCreate) {
       await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => DanisanProfil(id: newStudentId),
-        ),
+        MaterialPageRoute(builder: (_) => DanisanProfil(id: newStudentId)),
       );
       if (!mounted) {
         return newStudentId;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Danışan kaydedildi.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('${Terms.one} kaydedildi.')));
     }
     return newStudentId;
   }
 
-  void _showInstitutionMissingSnackBar() {
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Kurum bilgisi bulunamadı.')),
-    );
-  }
-
-  bool get _isManager =>
-      (user.data['rol'] ?? '').toString().toUpperCase() == 'YÖNETİCİ';
+  bool get _isManager => isManagerUser(user.data);
 
   bool get _canCreateReservation => canCreateReservation(user.data);
 
@@ -552,12 +657,10 @@ class _SearchPageState extends State<SearchPage> {
 
   bool get _canViewAllReservations => canViewAllReservations(user.data);
 
+  bool get _canUpdateReservation => canUpdateReservation(user.data);
+
   String _currentUserId() {
     return (user.data['email'] ?? user.data['uid'] ?? '').toString();
-  }
-
-  String _currentInstitutionId() {
-    return (kurum.data['kurumkodu'] ?? '').toString();
   }
 
   void _updateSelectedDay(DateTime day) {
@@ -597,8 +700,9 @@ class _SearchPageState extends State<SearchPage> {
     if (kurumkodu.isEmpty) return;
     final sessionHours = _asMap(_asMap(kurum.data['settings'])['sessionHours']);
     final sessionConfig = _resolveSessionHours(sessionHours, _selectedDay);
-    final interval =
-        sessionConfig.intervalMinutes > 0 ? sessionConfig.intervalMinutes : _slotDurationMinutes;
+    final interval = sessionConfig.intervalMinutes > 0
+        ? sessionConfig.intervalMinutes
+        : _slotDurationMinutes;
     final sorted = _selectedStartMinutesForCreate.toList()..sort();
     final startMinutes = sorted.first;
     final endMinutes = sorted.last + interval;
@@ -608,36 +712,197 @@ class _SearchPageState extends State<SearchPage> {
       _selectedDay.day,
     ).add(Duration(minutes: startMinutes));
     final locationId = _locationNameToId[location];
-    await FirebaseFirestore.instance
-        .collection('kurumlar')
-        .doc(kurumkodu)
-        .collection('rezervasyonlar')
-        .add({
-      'date': Timestamp.fromDate(slotDateTime),
-      'startMinutes': startMinutes,
-      'endMinutes': endMinutes,
-      'locationName': location,
-      if (locationId != null) 'locationId': locationId,
-      'customerId': '__blocked__',
-      'customerName': 'Kapalı',
-      'status': 'blocked',
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    await AdminReservationService().save(
+      orgId: kurumkodu,
+      customerId: '__blocked__',
+      reservationId: FirebaseFirestore.instance
+          .collection('kurumlar')
+          .doc(kurumkodu)
+          .collection('rezervasyonlar')
+          .doc()
+          .id,
+      update: false,
+      action: 'block',
+      payload: {
+        'date': Timestamp.fromDate(slotDateTime),
+        'startMinutes': startMinutes,
+        'endMinutes': endMinutes,
+        'locationName': location,
+        if (locationId != null) 'locationId': locationId,
+        'customerId': '__blocked__',
+        'customerName': 'Kapalı',
+        'status': 'blocked',
+        'createdAt': FieldValue.serverTimestamp(),
+      },
+    );
     setState(() {
       _selectedLocationForCreate = null;
       _selectedStartMinutesForCreate.clear();
     });
   }
 
+  /// Taşır; müşteriye WhatsApp mesajı arka planda gittiyse true döner.
+  Future<bool> _saveMove(
+    String kurumkodu,
+    Reservation reservation,
+    String location,
+    int startMinutes, {
+    bool notify = false,
+  }) async {
+    final day = DateUtils.dateOnly(reservation.date ?? _selectedDay);
+    final endMinutes =
+        startMinutes + (reservation.endMinutes - reservation.startMinutes);
+    final locationId = _locationNameToId[location];
+    final result = await AdminReservationService().save(
+      orgId: kurumkodu,
+      customerId: reservation.customerId,
+      reservationId: reservation.id,
+      update: true,
+      action: 'move',
+      payload: {
+        if (notify) 'notify': true,
+        'date': Timestamp.fromDate(day.add(Duration(minutes: startMinutes))),
+        'startMinutes': startMinutes,
+        'endMinutes': endMinutes,
+        'locationName': location,
+        if (locationId != null) 'locationId': locationId,
+      },
+    );
+    return result['notified'] == true;
+  }
+
+  /// Takvimde sürükle-bırak ile randevu taşıma.
+  Future<void> _moveReservation(
+    Reservation reservation,
+    String location,
+    int startMinutes,
+  ) async {
+    final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString();
+    if (kurumkodu.isEmpty) return;
+    final endMinutes =
+        startMinutes + (reservation.endMinutes - reservation.startMinutes);
+    var notify = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Randevu taşınsın mı?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                reservation.customerName.isNotEmpty
+                    ? reservation.customerName
+                    : reservation.customerShortName,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${_formatMinutes(reservation.startMinutes)}-${_formatMinutes(reservation.endMinutes)}  ${reservation.location}',
+                style: const TextStyle(decoration: TextDecoration.lineThrough),
+              ),
+              Text(
+                '${_formatMinutes(startMinutes)}-${_formatMinutes(endMinutes)}  $location',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: notify,
+                onChanged: (v) => setDialogState(() => notify = v ?? false),
+                title: Text('${Terms.dative} WhatsApp ile bildir'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Vazgeç'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Taşı'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    var notifiedAutomatically = false;
+    try {
+      notifiedAutomatically = await _saveMove(
+        kurumkodu,
+        reservation,
+        location,
+        startMinutes,
+        notify: notify,
+      );
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            error is StateError ? error.message : friendlyError(error),
+          ),
+        ),
+      );
+      return;
+    }
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          notifiedAutomatically
+              ? 'Randevu taşındı, ${Terms.dativeLower} WhatsApp ile bildirildi.'
+              : 'Randevu taşındı.',
+        ),
+        action: SnackBarAction(
+          label: 'Geri al',
+          onPressed: () async {
+            final moved = reservation.movedTo(
+              location: location,
+              startMinutes: startMinutes,
+            );
+            try {
+              await _saveMove(
+                kurumkodu,
+                moved,
+                reservation.location,
+                reservation.startMinutes,
+              );
+            } catch (error) {
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    error is StateError ? error.message : friendlyError(error),
+                  ),
+                ),
+              );
+            }
+          },
+        ),
+      ),
+    );
+    if (notify && !notifiedAutomatically) {
+      await _sendReservationViaWhatsApp(
+        reservation.movedTo(location: location, startMinutes: startMinutes),
+        isReminder: false,
+        changed: true,
+      );
+    }
+  }
+
   Future<void> _unblockReservation(Reservation reservation) async {
     final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString();
     if (kurumkodu.isEmpty) return;
-    await FirebaseFirestore.instance
-        .collection('kurumlar')
-        .doc(kurumkodu)
-        .collection('rezervasyonlar')
-        .doc(reservation.id)
-        .delete();
+    await AdminReservationService().save(
+      orgId: kurumkodu,
+      customerId: '',
+      reservationId: reservation.id,
+      update: true,
+      action: 'remove',
+      payload: {},
+    );
     setState(() => _blockedSelection = null);
   }
 
@@ -648,8 +913,9 @@ class _SearchPageState extends State<SearchPage> {
     }
     final sessionHours = _asMap(_asMap(kurum.data['settings'])['sessionHours']);
     final sessionConfig = _resolveSessionHours(sessionHours, _selectedDay);
-    final interval =
-        sessionConfig.intervalMinutes > 0 ? sessionConfig.intervalMinutes : _slotDurationMinutes;
+    final interval = sessionConfig.intervalMinutes > 0
+        ? sessionConfig.intervalMinutes
+        : _slotDurationMinutes;
     final sortedSlots = _selectedStartMinutesForCreate.toList()..sort();
     final startMinutes = sortedSlots.first;
     final endMinutes = sortedSlots.last + interval;
@@ -698,7 +964,7 @@ class _SearchPageState extends State<SearchPage> {
           builder: (context, setDialogState) {
             final filtered = filterStudents();
             return AlertDialog(
-              title: const Text('Rezervasyon Giriş'),
+              title: const Text('Randevu Giriş'),
               content: SizedBox(
                 width: 520,
                 height: 420,
@@ -718,8 +984,8 @@ class _SearchPageState extends State<SearchPage> {
                           query = value;
                         });
                       },
-                      decoration: const InputDecoration(
-                        labelText: 'Danışan ara',
+                      decoration: InputDecoration(
+                        labelText: '${Terms.one} ara',
                         prefixIcon: Icon(Icons.search),
                       ),
                     ),
@@ -747,21 +1013,28 @@ class _SearchPageState extends State<SearchPage> {
                     const SizedBox(height: 8),
                     Expanded(
                       child: filtered.isEmpty
-                          ? const Center(
-                              child: Text('Danışan bulunamadı.'),
+                          ? AppEmptyState(
+                              icon: Icons.person_search_outlined,
+                              title: '${Terms.one} bulunamadı',
+                              message:
+                                  'Aramanızı değiştirin veya yeni ${Terms.lower} ekleyin.',
+                              compact: true,
                             )
                           : ListView.separated(
                               itemCount: filtered.length,
-                              separatorBuilder: (_, __) => const Divider(height: 1),
+                              separatorBuilder: (_, __) =>
+                                  const Divider(height: 1),
                               itemBuilder: (_, index) {
                                 final item = filtered[index];
                                 final id = resolveStudentId(item).toString();
                                 final adi = (item['adi'] ?? '').toString();
-                                final soyadi = (item['soyadi'] ?? '').toString();
+                                final soyadi = (item['soyadi'] ?? '')
+                                    .toString();
                                 return ListTile(
                                   dense: true,
                                   title: Text('$adi $soyadi'.trim()),
-                                  onTap: () => Navigator.of(dialogContext).pop(id),
+                                  onTap: () =>
+                                      Navigator.of(dialogContext).pop(id),
                                 );
                               },
                             ),
@@ -781,7 +1054,9 @@ class _SearchPageState extends State<SearchPage> {
       },
     );
 
-    if (!mounted || selectedStudentId == null || selectedStudentId.trim().isEmpty) {
+    if (!mounted ||
+        selectedStudentId == null ||
+        selectedStudentId.trim().isEmpty) {
       return;
     }
     await Navigator.of(context).push(
@@ -827,7 +1102,7 @@ class _SearchPageState extends State<SearchPage> {
     }
     if (reservation.customerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Müşteri bilgisi bulunamadı.')),
+        SnackBar(content: Text('${Terms.one} bilgisi bulunamadı.')),
       );
       return;
     }
@@ -842,10 +1117,9 @@ class _SearchPageState extends State<SearchPage> {
   Widget _buildReservationSection() {
     final kurumkodu = (kurum.data["kurumkodu"] ?? '').toString();
     if (kurumkodu.isEmpty) {
-      return const Center(child: Text('Rezervasyon tablosu yüklenemedi.'));
+      return const Center(child: Text('Randevu tablosu yüklenemedi.'));
     }
-    final sessionHours =
-        _asMap(_asMap(kurum.data['settings'])['sessionHours']);
+    final sessionHours = _asMap(_asMap(kurum.data['settings'])['sessionHours']);
     final sessionConfig = _resolveSessionHours(sessionHours, _selectedDay);
     final dayStart = DateUtils.dateOnly(_selectedDay);
     final dayEnd = dayStart.add(Duration(minutes: sessionConfig.endMinutes));
@@ -867,76 +1141,79 @@ class _SearchPageState extends State<SearchPage> {
       children: [
         Padding(
           padding: _pagePadding.copyWith(top: 8, bottom: 8),
-          child: Row(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
                 child: Text(
-                  'Rezervasyonlar',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  'Randevular',
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
               IconButton(
                 tooltip: 'Liste görünümü',
                 icon: const Icon(Icons.view_list_outlined),
+                isSelected: _reservationListMode,
                 color: _reservationListMode
                     ? Theme.of(context).colorScheme.primary
                     : null,
-                onPressed: () => setState(() => _reservationListMode = true),
+                onPressed: () => setState(() => _preferredListMode = true),
               ),
               IconButton(
                 tooltip: 'Tablo görünümü',
                 icon: const Icon(Icons.grid_view_outlined),
+                isSelected: !_reservationListMode,
                 color: !_reservationListMode
                     ? Theme.of(context).colorScheme.primary
                     : null,
-                onPressed: () => setState(() => _reservationListMode = false),
+                onPressed: () => setState(() => _preferredListMode = false),
               ),
               if (!_reservationListMode) ...[
                 if (_blockedSelection != null && _canCreateReservation)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor:
-                            Theme.of(context).colorScheme.errorContainer,
-                        foregroundColor:
-                            Theme.of(context).colorScheme.onErrorContainer,
-                      ),
-                      onPressed: () => _unblockReservation(_blockedSelection!),
-                      icon: const Icon(Icons.lock_open_rounded, size: 16),
-                      label: const Text('Aç'),
+                  IconButton(
+                    tooltip: 'Kilidi Aç',
+                    style: IconButton.styleFrom(
+                      backgroundColor: Theme.of(
+                        context,
+                      ).colorScheme.errorContainer,
+                      foregroundColor: Theme.of(
+                        context,
+                      ).colorScheme.onErrorContainer,
                     ),
+                    onPressed: () => _unblockReservation(_blockedSelection!),
+                    icon: const Icon(Icons.lock_open_rounded, size: 18),
                   ),
                 if (_selectedStartMinutesForCreate.isNotEmpty &&
                     _canCreateReservation)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: OutlinedButton.icon(
-                      onPressed: _blockSelectedSlots,
-                      icon: const Icon(Icons.lock_outline_rounded, size: 16),
-                      label: const Text('Kapat'),
-                    ),
+                  IconButton(
+                    tooltip: 'Seçili Saatleri Kapat',
+                    onPressed: _blockSelectedSlots,
+                    icon: const Icon(Icons.lock_outline_rounded, size: 18),
                   ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: FilledButton.icon(
-                    onPressed: _selectedStartMinutesForCreate.isEmpty
-                        ? null
-                        : _openReservationCreateDialog,
-                    icon: const Icon(Icons.add_circle_outline),
-                    label: const Text('Rezervasyon Yap'),
+                if (_canCreateReservation &&
+                    _selectedStartMinutesForCreate.isNotEmpty)
+                  FilledButton.icon(
+                    onPressed: _openReservationCreateDialog,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Randevu oluştur'),
                   ),
-                ),
               ],
             ],
           ),
         ),
         if (_reservationListMode)
-          Expanded(
-            child: _buildReservationListView(kurumkodu),
-          )
+          Padding(
+            padding: _pagePadding.copyWith(bottom: 8),
+            child: DayNavigation(
+              day: _selectedDay,
+              onChanged: _updateSelectedDay,
+            ),
+          ),
+        if (_reservationListMode)
+          Expanded(child: _buildReservationListView(kurumkodu))
         else
           Expanded(
             child: Padding(
@@ -945,7 +1222,7 @@ class _SearchPageState extends State<SearchPage> {
                 stream: reservationsQuery.snapshots(),
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return const Center(child: Text('Rezervasyonlar yüklenemedi.'));
+                    return const Center(child: Text('Randevular yüklenemedi.'));
                   }
                   if (!snapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
@@ -953,9 +1230,26 @@ class _SearchPageState extends State<SearchPage> {
                   final reservations = snapshot.data!.docs
                       .map((doc) => Reservation.fromSnapshot(doc))
                       .toList();
-                  final reservationIds = reservations.map((entry) => entry.id).toSet();
+                  final reservationIds = reservations
+                      .map((entry) => entry.id)
+                      .toSet();
                   final completedStream = FirebaseFirestore.instance
                       .collectionGroup('islemler')
+                      .where('kurumId', isEqualTo: kurumkodu)
+                      .where(
+                        'reservationDate',
+                        isGreaterThanOrEqualTo: Timestamp.fromDate(
+                          DateUtils.dateOnly(_selectedDay),
+                        ),
+                      )
+                      .where(
+                        'reservationDate',
+                        isLessThan: Timestamp.fromDate(
+                          DateUtils.dateOnly(
+                            _selectedDay,
+                          ).add(const Duration(days: 1)),
+                        ),
+                      )
                       .snapshots();
                   return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: completedStream,
@@ -973,11 +1267,15 @@ class _SearchPageState extends State<SearchPage> {
                         completedByReservation: completedByReservation,
                         sessionHours: sessionHours,
                         selectedLocationForCreate: _selectedLocationForCreate,
-                        selectedStartMinutesForCreate: _selectedStartMinutesForCreate,
+                        selectedStartMinutesForCreate:
+                            _selectedStartMinutesForCreate,
                         onDayChanged: _updateSelectedDay,
                         onEmptyCellTap: _toggleCreateSlot,
                         onReservationTap: _handleReservationTap,
                         canBlock: _canCreateReservation,
+                        onReservationMove: _canUpdateReservation
+                            ? _moveReservation
+                            : null,
                         blockedSelectionId: _blockedSelection?.id,
                         onBlockedCellTap: (reservation) {
                           setState(() {
@@ -985,8 +1283,8 @@ class _SearchPageState extends State<SearchPage> {
                             _selectedStartMinutesForCreate.clear();
                             _blockedSelection =
                                 _blockedSelection?.id == reservation.id
-                                    ? null
-                                    : reservation;
+                                ? null
+                                : reservation;
                           });
                         },
                       );
@@ -1002,8 +1300,8 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildReservationListView(String kurumkodu) {
     final today = DateUtils.dateOnly(DateTime.now());
-    final from = today.subtract(const Duration(days: 7));
-    final to = today.add(const Duration(days: 60));
+    final from = DateUtils.dateOnly(_selectedDay);
+    final to = from.add(const Duration(days: 1));
 
     Query<Map<String, dynamic>> query = FirebaseFirestore.instance
         .collection('kurumlar')
@@ -1019,8 +1317,10 @@ class _SearchPageState extends State<SearchPage> {
           .collection('kurumlar')
           .doc(kurumkodu)
           .collection('rezervasyonlar')
-          .where('assignedUserId',
-              isEqualTo: currentUserId.isNotEmpty ? currentUserId : '__none__')
+          .where(
+            'assignedUserId',
+            isEqualTo: currentUserId.isNotEmpty ? currentUserId : '__none__',
+          )
           .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(from))
           .where('date', isLessThan: Timestamp.fromDate(to))
           .orderBy('date');
@@ -1030,15 +1330,24 @@ class _SearchPageState extends State<SearchPage> {
       stream: query.snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Center(child: Text('Rezervasyonlar yüklenemedi.'));
+          return AppErrorState(
+            error: snapshot.error,
+            title: 'Randevular yüklenemedi',
+          );
         }
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const AppLoadingList(itemCount: 5);
         }
 
         final allItems = snapshot.data!.docs
             .map((doc) => Reservation.fromSnapshot(doc))
-            .where((r) => !r.isBlocked && r.customerId.isNotEmpty)
+            .where(
+              (r) =>
+                  !r.isBlocked &&
+                  r.customerId.isNotEmpty &&
+                  r.status != 'iptal' &&
+                  r.status != 'cancelled',
+            )
             .toList();
 
         // Gün gün gruplandır
@@ -1048,22 +1357,20 @@ class _SearchPageState extends State<SearchPage> {
           byDay.putIfAbsent(day, () => []).add(r);
         }
 
-        // Bugün en üstte; bugün + sonraki günler artan, önceki günler altta azalan
-        final futureDays = byDay.keys
-            .where((d) => !d.isBefore(today))
-            .toList()
-          ..sort();
-        final pastDays = byDay.keys
-            .where((d) => d.isBefore(today))
-            .toList()
-          ..sort((a, b) => b.compareTo(a));
-        final sortedDays = [...futureDays, ...pastDays];
+        // Geçmişten geleceğe artan sıralama
+        final sortedDays = byDay.keys.toList()..sort();
 
         if (sortedDays.isEmpty) {
           return Center(
             child: Padding(
               padding: _pagePadding,
-              child: const Text('Bu aralıkta rezervasyon bulunamadı.'),
+              child: const AppEmptyState(
+                icon: Icons.event_available_outlined,
+                title: 'Bu gün için randevu yok',
+                message:
+                    'Takvimde boş bir saate dokunarak randevu oluşturabilirsiniz.',
+                compact: true,
+              ),
             ),
           );
         }
@@ -1082,8 +1389,8 @@ class _SearchPageState extends State<SearchPage> {
             final dayLabel = isToday
                 ? 'Bugün • ${_formatDayLabel(day)}'
                 : isTomorrow
-                    ? 'Yarın • ${_formatDayLabel(day)}'
-                    : '${_trWeekday(day.weekday)}, ${_formatDayLabel(day)}';
+                ? 'Yarın • ${_formatDayLabel(day)}'
+                : '${_trWeekday(day.weekday)}, ${_formatDayLabel(day)}';
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1123,14 +1430,11 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 ),
                 ...items.map((r) {
-                  final timeLabel =
-                      '${_formatMinutes(r.startMinutes)} - ${_formatMinutes(r.endMinutes)}';
                   final opNames = r.operations
                       .map((op) => op.operationName)
                       .where((n) => n.isNotEmpty)
                       .join(', ');
                   final subtitle = [
-                    timeLabel,
                     if (r.location.isNotEmpty) r.location,
                     if (opNames.isNotEmpty) opNames,
                     if (r.assignedUserName?.isNotEmpty == true)
@@ -1140,36 +1444,64 @@ class _SearchPageState extends State<SearchPage> {
                   return Card(
                     margin: const EdgeInsets.only(bottom: 6),
                     child: ListTile(
-                      dense: true,
+                      leading: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _formatMinutes(r.startMinutes),
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                          Text(
+                            _formatMinutes(r.endMinutes),
+                            style: theme.textTheme.labelSmall,
+                          ),
+                        ],
+                      ),
                       title: Text(
                         r.customerName.isNotEmpty ? r.customerName : '-',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: Text(subtitle),
+                      subtitle: Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            tooltip: 'WhatsApp ile Gönder',
+                            tooltip: r.reminderSent
+                                ? 'Hatırlatma gönderildi • ${_reminderSentLabel(r)}'
+                                : 'WhatsApp ile Gönder',
                             onPressed: () => _showReservationWhatsAppActions(r),
-                            icon: Image.asset(
-                              'assets/icons/whatsapp.png',
-                              width: 20,
-                              height: 20,
+                            icon: Badge(
+                              isLabelVisible: r.reminderSent,
+                              backgroundColor: Colors.green,
+                              label: const Icon(
+                                Icons.check,
+                                size: 10,
+                                color: Colors.white,
+                              ),
+                              child: Image.asset(
+                                'assets/icons/whatsapp.png',
+                                width: 20,
+                                height: 20,
+                              ),
                             ),
                             visualDensity: VisualDensity.compact,
                           ),
-                          const Icon(Icons.chevron_right),
                         ],
                       ),
                       onTap: r.customerId.isNotEmpty
                           ? () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      DanisanProfil(id: r.customerId),
-                                ),
-                              )
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => DanisanProfil(id: r.customerId),
+                              ),
+                            )
                           : null,
                     ),
                   );
@@ -1184,93 +1516,80 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildSearchField() {
     if (!_canSearchStudents) {
-      return Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: const Text(
-          'Danışan arama yetkiniz bulunmuyor.',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-      );
+      return const SizedBox.shrink();
     }
-    final searchField = Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: TextFormField(
-        textCapitalization: TextCapitalization.characters,
-        controller: _aramaController,
-        onChanged: (girilenDeger) {
-          _searchQuery.value = girilenDeger;
-          if (girilenDeger.trim().isNotEmpty) {
-            filtre(girilenDeger);
-          } else {
-            _aramaSonucu.clear();
-          }
-        },
-        decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.search, size: 28),
-          suffixIcon: IconButton(
-            icon: const Icon(Icons.clear),
-            onPressed: () {
-              _aramaController.clear();
-              _searchQuery.value = '';
-              _aramaSonucu.clear();
-            },
-          ),
-          hintText: 'Danışan ara...',
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+    final searchField = TextFormField(
+      focusNode: _searchFocus,
+      textCapitalization: TextCapitalization.words,
+      controller: _aramaController,
+      textInputAction: TextInputAction.search,
+      onChanged: (value) {
+        _searchQuery.value = value;
+        if (value.trim().isNotEmpty) {
+          filtre(value);
+        } else {
+          _aramaSonucu.clear();
+        }
+      },
+      decoration: InputDecoration(
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: Obx(
+          () => _searchQuery.value.isEmpty
+              ? const SizedBox.shrink()
+              : IconButton(
+                  tooltip: 'Aramayı temizle',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () {
+                    _aramaController.clear();
+                    _searchQuery.value = '';
+                    _aramaSonucu.clear();
+                    FocusScope.of(context).unfocus();
+                  },
+                ),
         ),
+        hintText: '${Terms.one} ara',
       ),
     );
-
-    if (!_isManager) {
-      return searchField;
-    }
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: searchField),
-        const SizedBox(width: 12),
-        _buildAddButton(),
-      ],
+    if (!_isManager) return searchField;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              searchField,
+              const SizedBox(height: 8),
+              _buildAddButton(),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: searchField),
+            const SizedBox(width: 12),
+            if (constraints.maxWidth < 480)
+              IconButton.filled(
+                tooltip: '${Terms.one} ekle',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: () => _openDanisanEklePage(
+                  initialFullName: _aramaController.text.trim(),
+                ),
+                icon: const Icon(Icons.person_add_alt_1_outlined),
+              )
+            else
+              _buildAddButton(),
+          ],
+        );
+      },
     );
   }
 
   Widget _buildAddButton() {
-    return SizedBox(
-      height: 52,
-      child: ElevatedButton.icon(
-        onPressed: () => _openDanisanEklePage(
-          initialFullName: _aramaController.text.trim(),
-        ),
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Ekle'),
-        style: ElevatedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
+    return FilledButton.icon(
+      onPressed: () =>
+          _openDanisanEklePage(initialFullName: _aramaController.text.trim()),
+      icon: const Icon(Icons.person_add_alt_1_outlined),
+      label: Text('${Terms.one} ekle'),
     );
   }
 
@@ -1292,7 +1611,9 @@ class _SearchPageState extends State<SearchPage> {
 
         return Card(
           margin: const EdgeInsets.symmetric(vertical: 6),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: ListTile(
             onTap: () {
               final id = resolveStudentId(danisan);
@@ -1304,18 +1625,21 @@ class _SearchPageState extends State<SearchPage> {
               );
             },
             leading: CircleAvatar(
-              backgroundColor: Colors.purple.shade100,
+              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
               child: Text(initials),
             ),
             title: Text(
-              "$adi $soyadi".trim().isEmpty ? 'İsimsiz Danışan' : "$adi $soyadi",
+              "$adi $soyadi".trim().isEmpty
+                  ? 'İsimsiz ${Terms.one}'
+                  : "$adi $soyadi",
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             subtitle: Text(phone.isEmpty ? '-' : phone),
             trailing: phone.isEmpty
                 ? null
                 : IconButton(
-                    icon: const Icon(Icons.call, color: Colors.green),
+                    tooltip: '${Terms.accusative} ara',
+                    icon: const Icon(Icons.call_outlined),
                     onPressed: () => _launchDialer(phone),
                   ),
           ),
@@ -1345,8 +1669,20 @@ class _SearchPageState extends State<SearchPage> {
                 onTap: () => Navigator.of(sheetContext).pop(false),
               ),
               ListTile(
-                leading: const Icon(Icons.notifications_active_outlined),
-                title: const Text('Randevu Hatırlatma'),
+                leading: Icon(
+                  reservation.reminderSent
+                      ? Icons.mark_chat_read_outlined
+                      : Icons.notifications_active_outlined,
+                  color: reservation.reminderSent ? Colors.green : null,
+                ),
+                title: Text(
+                  reservation.reminderSent
+                      ? 'Hatırlatmayı Tekrar Gönder'
+                      : 'Randevu Hatırlatma',
+                ),
+                subtitle: reservation.reminderSent
+                    ? Text(_reminderSentLabel(reservation))
+                    : null,
                 onTap: () => Navigator.of(sheetContext).pop(true),
               ),
             ],
@@ -1355,10 +1691,47 @@ class _SearchPageState extends State<SearchPage> {
       },
     );
     if (selected == null) return;
-    await _sendReservationViaWhatsApp(
-      reservation,
-      isReminder: selected,
-    );
+    await _sendReservationViaWhatsApp(reservation, isReminder: selected);
+  }
+
+  String _reminderSentLabel(Reservation reservation) {
+    final at = reservation.reminderSentAt;
+    if (at == null) return '';
+    final parts = [
+      'Gönderildi: ${DateFormat('dd.MM HH:mm').format(at)}',
+      if (reservation.reminderSentBy != null) reservation.reminderSentBy!,
+      if (reservation.reminderCount > 1) '${reservation.reminderCount} kez',
+    ];
+    return parts.join(' • ');
+  }
+
+  /// WhatsApp açıldıktan sonra randevuya "hatırlatma gönderildi" işareti koyar.
+  /// Mesajın gerçekten gönderildiğini bilemeyiz; WhatsApp'ın açılması esas alınır.
+  Future<void> _markReminderSent(
+    String kurumkodu,
+    Reservation reservation,
+  ) async {
+    final byName = [
+      (user.data['adi'] ?? user.data['ad'] ?? '').toString().trim(),
+      (user.data['soyadi'] ?? user.data['soyad'] ?? '').toString().trim(),
+    ].where((p) => p.isNotEmpty).join(' ');
+    try {
+      await FirebaseFirestore.instance
+          .collection('kurumlar')
+          .doc(kurumkodu)
+          .collection('rezervasyonlar')
+          .doc(reservation.id)
+          .update({
+            'whatsappHatirlatma': {
+              'sentAt': FieldValue.serverTimestamp(),
+              'byUserId': _currentUserId(),
+              'byName': byName,
+              'count': reservation.reminderCount + 1,
+            },
+          });
+    } catch (error) {
+      debugPrint('Hatırlatma işareti kaydedilemedi: $error');
+    }
   }
 
   String _buildReservationDateLabel(Reservation reservation) {
@@ -1386,12 +1759,15 @@ class _SearchPageState extends State<SearchPage> {
     required String format,
   }) {
     if (format == 'full') {
-      return fullName.trim().isNotEmpty ? fullName.trim() : 'Danışan';
+      return fullName.trim().isNotEmpty ? fullName.trim() : Terms.one;
     }
-    final parts =
-        fullName.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    final parts = fullName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .toList();
     if (parts.isNotEmpty) return parts.first;
-    return 'Danışan';
+    return Terms.one;
   }
 
   Future<Map<String, dynamic>> _loadMessageTemplate({
@@ -1419,9 +1795,9 @@ class _SearchPageState extends State<SearchPage> {
     required String targetName,
     required bool isReminder,
     required Map<String, dynamic> template,
+    bool changed = false,
   }) {
-    final salutation =
-        (template['salutation'] ?? 'Sevgili').toString().trim();
+    final salutation = (template['salutation'] ?? 'Sevgili').toString().trim();
     final includeOperation = template['includeOperation'] != false;
     final defaultBody = isReminder
         ? 'randevunuzu hatırlatırız.'
@@ -1441,9 +1817,16 @@ class _SearchPageState extends State<SearchPage> {
       lines.add('$greeting,');
       lines.add('');
     }
-    final opPrefix =
-        includeOperation && operationLabel.isNotEmpty ? '$operationLabel ' : '';
-    lines.add('$dateLabel tarihinde saat $timeLabel için $opPrefix$body');
+    final opPrefix = includeOperation && operationLabel.isNotEmpty
+        ? '$operationLabel '
+        : '';
+    if (changed) {
+      lines.add(
+        '${opPrefix}randevunuz $dateLabel tarihinde saat $timeLabel olarak değiştirilmiştir.',
+      );
+    } else {
+      lines.add('$dateLabel tarihinde saat $timeLabel için $opPrefix$body');
+    }
     if (locationLabel.isNotEmpty) {
       lines.add('📍 $locationLabel');
     }
@@ -1453,10 +1836,11 @@ class _SearchPageState extends State<SearchPage> {
   Future<void> _sendReservationViaWhatsApp(
     Reservation reservation, {
     required bool isReminder,
+    bool changed = false,
   }) async {
     if (reservation.customerId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Danışan bilgisi bulunamadı.')),
+        SnackBar(content: Text('${Terms.one} bilgisi bulunamadı.')),
       );
       return;
     }
@@ -1472,9 +1856,10 @@ class _SearchPageState extends State<SearchPage> {
       final studentData = studentDoc.data() ?? const <String, dynamic>{};
       final phone = _resolvePhone(studentData);
       if (phone.isEmpty) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Danışanın telefon numarası kayıtlı değil.'),
+          SnackBar(
+            content: Text('${Terms.genitive} telefon numarası kayıtlı değil.'),
           ),
         );
         return;
@@ -1491,6 +1876,7 @@ class _SearchPageState extends State<SearchPage> {
         targetName: targetName,
         isReminder: isReminder,
         template: template,
+        changed: changed,
       );
 
       final cleanPhone = phone.replaceAll(RegExp(r'[^0-9]'), '');
@@ -1498,12 +1884,22 @@ class _SearchPageState extends State<SearchPage> {
         'https://wa.me/$cleanPhone?text=${Uri.encodeComponent(message)}',
       );
       if (await launcher.canLaunchUrl(uri)) {
-        await launcher.launchUrl(uri, mode: launcher.LaunchMode.externalApplication);
+        final opened = await launcher.launchUrl(
+          uri,
+          mode: launcher.LaunchMode.externalApplication,
+        );
+        if (opened && isReminder) {
+          await _markReminderSent(kurumkodu, reservation);
+        }
       }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('WhatsApp mesajı hazırlanamadı: $error')),
+        SnackBar(
+          content: Text(
+            'WhatsApp mesajı hazırlanamadı: ${friendlyError(error)}',
+          ),
+        ),
       );
     }
   }
@@ -1547,7 +1943,9 @@ class _SearchPageState extends State<SearchPage> {
                         labelText: 'Mevcut şifre',
                         suffixIcon: IconButton(
                           icon: Icon(
-                            obscureCurrent ? Icons.visibility : Icons.visibility_off,
+                            obscureCurrent
+                                ? Icons.visibility
+                                : Icons.visibility_off,
                           ),
                           onPressed: () {
                             setDialogState(() {
@@ -1565,7 +1963,9 @@ class _SearchPageState extends State<SearchPage> {
                         labelText: 'Yeni şifre',
                         suffixIcon: IconButton(
                           icon: Icon(
-                            obscureNew ? Icons.visibility : Icons.visibility_off,
+                            obscureNew
+                                ? Icons.visibility
+                                : Icons.visibility_off,
                           ),
                           onPressed: () {
                             setDialogState(() {
@@ -1583,7 +1983,9 @@ class _SearchPageState extends State<SearchPage> {
                         labelText: 'Yeni şifre (tekrar)',
                         suffixIcon: IconButton(
                           icon: Icon(
-                            obscureConfirm ? Icons.visibility : Icons.visibility_off,
+                            obscureConfirm
+                                ? Icons.visibility
+                                : Icons.visibility_off,
                           ),
                           onPressed: () {
                             setDialogState(() {
@@ -1607,12 +2009,11 @@ class _SearchPageState extends State<SearchPage> {
                   onPressed: isSaving
                       ? null
                       : () async {
-                          final currentPassword =
-                              currentPasswordController.text.trim();
-                          final newPassword =
-                              newPasswordController.text.trim();
-                          final confirmPassword =
-                              confirmPasswordController.text.trim();
+                          final currentPassword = currentPasswordController.text
+                              .trim();
+                          final newPassword = newPasswordController.text.trim();
+                          final confirmPassword = confirmPasswordController.text
+                              .trim();
 
                           if (currentPassword.isEmpty ||
                               newPassword.isEmpty ||
@@ -1627,7 +2028,9 @@ class _SearchPageState extends State<SearchPage> {
                           if (newPassword.length < 6) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('Şifre en az 6 karakter olmalıdır.'),
+                                content: Text(
+                                  'Şifre en az 6 karakter olmalıdır.',
+                                ),
                               ),
                             );
                             return;
@@ -1650,17 +2053,22 @@ class _SearchPageState extends State<SearchPage> {
                               email: authUser.email!,
                               password: currentPassword,
                             );
-                            await authUser.reauthenticateWithCredential(credential);
+                            await authUser.reauthenticateWithCredential(
+                              credential,
+                            );
                             await authUser.updatePassword(newPassword);
                             if (!mounted || !dialogContext.mounted) {
                               return;
                             }
                             Navigator.of(dialogContext).pop();
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Şifre güncellendi.')),
+                              const SnackBar(
+                                content: Text('Şifre güncellendi.'),
+                              ),
                             );
                           } on FirebaseAuthException catch (e) {
-                            String message = 'Şifre güncellenemedi: ${e.message}';
+                            String message =
+                                'Şifre güncellenemedi: ${e.message}';
                             if (e.code == 'wrong-password') {
                               message = 'Mevcut şifre yanlış.';
                             } else if (e.code == 'weak-password') {
@@ -1669,14 +2077,18 @@ class _SearchPageState extends State<SearchPage> {
                               message = 'Lütfen yeniden giriş yapın.';
                             }
                             if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(message)),
-                              );
+                              ScaffoldMessenger.of(
+                                context,
+                              ).showSnackBar(SnackBar(content: Text(message)));
                             }
                           } catch (e) {
                             if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Şifre güncellenemedi: $e')),
+                                SnackBar(
+                                  content: Text(
+                                    'Şifre güncellenemedi: ${friendlyError(e)}',
+                                  ),
+                                ),
                               );
                             }
                           } finally {
@@ -1711,15 +2123,18 @@ class _SearchPageState extends State<SearchPage> {
     return ListView(
       padding: _pagePadding.copyWith(top: 24, bottom: 32),
       children: [
+        Icon(
+          Icons.search_off_rounded,
+          size: 48,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(height: 16),
         Text(
           'Arama sonucu bulunamadı.',
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(fontWeight: FontWeight.w600),
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
         ),
-        const SizedBox(height: 12),
-        const Text('Farklı bir isim veya telefon numarası deneyebilirsiniz.'),
       ],
     );
   }
@@ -1740,6 +2155,10 @@ class Reservation {
     this.date,
     this.assignedUserName,
     this.isBlocked = false,
+    this.status = '',
+    this.reminderSentAt,
+    this.reminderSentBy,
+    this.reminderCount = 0,
   });
 
   final String id;
@@ -1754,22 +2173,53 @@ class Reservation {
   final String? assignedUserName;
   final List<_ReservationOperation> operations;
   final bool isBlocked;
+  final String status;
   final DateTime? date;
+
+  /// Elle gönderilen son WhatsApp hatırlatması (takvim listesinden).
+  final DateTime? reminderSentAt;
+  final String? reminderSentBy;
+  final int reminderCount;
+
+  bool get reminderSent => reminderSentAt != null;
+
+  /// Taşındıktan sonraki hali (WhatsApp bildirimi için).
+  Reservation movedTo({required String location, required int startMinutes}) {
+    return Reservation(
+      id: id,
+      customerId: customerId,
+      customerName: customerName,
+      location: location,
+      startMinutes: startMinutes,
+      endMinutes: startMinutes + (endMinutes - this.startMinutes),
+      customerShortName: customerShortName,
+      assignedUserId: assignedUserId,
+      assignedUserColor: assignedUserColor,
+      operations: operations,
+      date: date,
+      assignedUserName: assignedUserName,
+      isBlocked: isBlocked,
+      status: status,
+    );
+  }
 
   factory Reservation.fromSnapshot(
     QueryDocumentSnapshot<Map<String, dynamic>> snapshot,
   ) {
     final data = snapshot.data();
     final date = _readTimestamp(data['date']);
-    final startMinutes = _readInt(data['startMinutes']) ??
+    final startMinutes =
+        _readInt(data['startMinutes']) ??
         (date != null ? date.hour * 60 + date.minute : 0);
-    final endMinutes = _readInt(data['endMinutes']) ?? startMinutes + _slotDurationMinutes;
+    final endMinutes =
+        _readInt(data['endMinutes']) ?? startMinutes + _slotDurationMinutes;
     final customerName = (data['customerName'] ?? '').toString().trim();
     final rawShortName = (data['customerShortName'] ?? '').toString().trim();
     final derivedShortName = customerName.isNotEmpty
         ? _buildShortNameFromFullName(customerName)
         : '';
-    final resolvedShortName = derivedShortName.isNotEmpty && derivedShortName != '-'
+    final resolvedShortName =
+        derivedShortName.isNotEmpty && derivedShortName != '-'
         ? derivedShortName
         : (rawShortName.isNotEmpty ? rawShortName : '-');
     var assignedUserId = (data['assignedUserId'] ?? '').toString().trim();
@@ -1788,14 +2238,21 @@ class Reservation {
       }
     }
     final assignedUserName = (data['assignedUserName'] ?? '').toString().trim();
-    final assignedUserColor = _readColor(data['assignedUserColor']) ??
+    final assignedUserColor =
+        _readColor(data['assignedUserColor']) ??
         (assignedUserId.isNotEmpty
             ? _resolveUserColor(assignedUserId)
-            : (assignedUserName.isNotEmpty ? _resolveUserColor(assignedUserName) : null));
+            : (assignedUserName.isNotEmpty
+                  ? _resolveUserColor(assignedUserName)
+                  : null));
     final operations = _extractReservationOperations(data);
     final rawCustomerId = (data['customerId'] ?? '').toString().trim();
     final status = (data['status'] ?? '').toString().trim();
     final isBlocked = status == 'blocked' || rawCustomerId == '__blocked__';
+    final reminder = data['whatsappHatirlatma'] is Map
+        ? Map<String, dynamic>.from(data['whatsappHatirlatma'] as Map)
+        : const <String, dynamic>{};
+    final reminderBy = (reminder['byName'] ?? '').toString().trim();
     return Reservation(
       id: snapshot.id,
       customerId: rawCustomerId,
@@ -1809,7 +2266,11 @@ class Reservation {
       assignedUserName: assignedUserName.isNotEmpty ? assignedUserName : null,
       operations: operations,
       isBlocked: isBlocked,
+      status: status,
       date: _readTimestamp(data['date']),
+      reminderSentAt: _readTimestamp(reminder['sentAt']),
+      reminderSentBy: reminderBy.isNotEmpty ? reminderBy : null,
+      reminderCount: _readInt(reminder['count']) ?? 0,
     );
   }
 }
@@ -1867,10 +2328,7 @@ class _MekanLocation {
 }
 
 class TimeSlot {
-  const TimeSlot({
-    required this.time,
-    required this.startMinutes,
-  });
+  const TimeSlot({required this.time, required this.startMinutes});
 
   final TimeOfDay time;
   final int startMinutes;
@@ -1896,10 +2354,13 @@ List<TimeSlot> buildTimeSlots({
   int intervalMinutes = _slotDurationMinutes,
 }) {
   final slots = <TimeSlot>[];
-  final safeInterval = intervalMinutes > 0 ? intervalMinutes : _slotDurationMinutes;
+  final safeInterval = intervalMinutes > 0
+      ? intervalMinutes
+      : _slotDurationMinutes;
   var minutes = startMinutes;
-  final safeEnd =
-      endMinutes > startMinutes ? endMinutes : startMinutes + safeInterval;
+  final safeEnd = endMinutes > startMinutes
+      ? endMinutes
+      : startMinutes + safeInterval;
   while (minutes < safeEnd) {
     final normalizedMinutes = minutes % (24 * 60);
     slots.add(
@@ -1924,14 +2385,34 @@ String formatTimeLabel(TimeOfDay time) {
 
 String _formatDayLabel(DateTime day) {
   const months = [
-    '', 'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
-    'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
+    '',
+    'Ocak',
+    'Şubat',
+    'Mart',
+    'Nisan',
+    'Mayıs',
+    'Haziran',
+    'Temmuz',
+    'Ağustos',
+    'Eylül',
+    'Ekim',
+    'Kasım',
+    'Aralık',
   ];
   return '${day.day} ${months[day.month]} ${day.year}';
 }
 
 String _trWeekday(int weekday) {
-  const days = ['', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
+  const days = [
+    '',
+    'Pazartesi',
+    'Salı',
+    'Çarşamba',
+    'Perşembe',
+    'Cuma',
+    'Cumartesi',
+    'Pazar',
+  ];
   return days[weekday];
 }
 
@@ -1952,9 +2433,7 @@ Map<String, Reservation> buildReservationLookup(
     final endMinutes = reservation.endMinutes > reservation.startMinutes
         ? reservation.endMinutes
         : reservation.startMinutes + step;
-    for (var slot = reservation.startMinutes;
-        slot < endMinutes;
-        slot += step) {
+    for (var slot = reservation.startMinutes; slot < endMinutes; slot += step) {
       lookup[_reservationKey(reservation.location, slot)] = reservation;
     }
   }
@@ -1998,12 +2477,14 @@ _SessionHoursConfig _resolveSessionHours(
   final dayConfig = _asMap(sessionHours[_weekdayKey(day)]);
   final startMinutes = _readInt(dayConfig['startMinutes']) ?? 9 * 60;
   final rawEndMinutes = _readInt(dayConfig['endMinutes']) ?? 20 * 60;
-  final intervalMinutes = _readInt(dayConfig['intervalMinutes']) ?? _slotDurationMinutes;
+  final intervalMinutes =
+      _readInt(dayConfig['intervalMinutes']) ?? _slotDurationMinutes;
   final endNextDay =
       dayConfig['endNextDay'] == true || rawEndMinutes >= 24 * 60;
-  final endMinutes =
-      endNextDay ? rawEndMinutes + 24 * 60 : rawEndMinutes;
-  final safeInterval = intervalMinutes > 0 ? intervalMinutes : _slotDurationMinutes;
+  final endMinutes = endNextDay ? rawEndMinutes + 24 * 60 : rawEndMinutes;
+  final safeInterval = intervalMinutes > 0
+      ? intervalMinutes
+      : _slotDurationMinutes;
   if (endMinutes <= startMinutes) {
     return _SessionHoursConfig(
       startMinutes: 9 * 60,
@@ -2024,7 +2505,9 @@ String _reservationKey(String location, int slotStartMinutes) {
 
 bool _isSameReservationOwner(Reservation first, Reservation second) {
   final firstKey = first.customerId.isNotEmpty ? first.customerId : first.id;
-  final secondKey = second.customerId.isNotEmpty ? second.customerId : second.id;
+  final secondKey = second.customerId.isNotEmpty
+      ? second.customerId
+      : second.id;
   return firstKey == secondKey;
 }
 
@@ -2092,14 +2575,18 @@ Color _resolveForegroundColor(Color background, Color fallback) {
 }
 
 String _buildShortNameFromFullName(String fullName) {
-  final parts =
-      fullName.trim().split(RegExp(r'\s+')).where((part) => part.isNotEmpty).toList();
+  final parts = fullName
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((part) => part.isNotEmpty)
+      .toList();
   if (parts.isEmpty) {
     return '-';
   }
   final firstWord = parts.first;
-  final lastInitial =
-      parts.length > 1 ? parts.last.substring(0, 1).toUpperCase() : '';
+  final lastInitial = parts.length > 1
+      ? parts.last.substring(0, 1).toUpperCase()
+      : '';
   if (lastInitial.isEmpty) {
     return firstWord;
   }
@@ -2122,6 +2609,7 @@ class ReservationGrid extends StatefulWidget {
     this.canBlock = false,
     this.blockedSelectionId,
     this.onBlockedCellTap,
+    this.onReservationMove,
   });
 
   final DateTime selectedDay;
@@ -2138,10 +2626,18 @@ class ReservationGrid extends StatefulWidget {
   final String? blockedSelectionId;
   final ValueChanged<Reservation>? onBlockedCellTap;
 
+  /// Sürükle-bırak ile taşıma (randevu düzenleme yetkisi olanlara verilir).
+  final Future<void> Function(
+    Reservation reservation,
+    String location,
+    int startMinutes,
+  )?
+  onReservationMove;
+
   static const double _timeColumnWidth = 72;
   static const double _locationColumnWidth = 112;
   static const double _headerHeight = 44;
-  static const double _rowHeight = 44;
+  static const double _baseRowHeight = 44;
 
   @override
   State<ReservationGrid> createState() => _ReservationGridState();
@@ -2150,6 +2646,114 @@ class ReservationGrid extends StatefulWidget {
 class _ReservationGridState extends State<ReservationGrid> {
   late final ScrollController _headerHorizontalController;
   late final ScrollController _bodyHorizontalController;
+  final ScrollController _bodyVerticalController = ScrollController();
+  final GlobalKey _viewportKey = GlobalKey();
+
+  // ── Sürükle-bırak ──────────────────────────────────────────────────────────
+  Reservation? _dragging;
+  Offset? _dragPointer;
+  Timer? _autoScrollTimer;
+  int _sessionStartMinutes = 0;
+  int _sessionEndMinutes = 24 * 60;
+
+  bool get _canMove => widget.onReservationMove != null;
+
+  void _onDragStarted(Reservation reservation) {
+    setState(() => _dragging = reservation);
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    _dragPointer = details.globalPosition;
+    _autoScrollTimer ??= Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) => _autoScrollTick(),
+    );
+  }
+
+  void _endDrag() {
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = null;
+    _dragPointer = null;
+    if (mounted && _dragging != null) setState(() => _dragging = null);
+  }
+
+  /// Sürüklerken kenara yaklaşınca takvimi kaydırır.
+  void _autoScrollTick() {
+    final pointer = _dragPointer;
+    final box = _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (pointer == null || box == null || !box.attached) return;
+    final local = box.globalToLocal(pointer);
+    const edge = 56.0, maxStep = 14.0;
+    double step(double position, double start, double end) {
+      if (position < start + edge) {
+        return -maxStep * ((start + edge - position) / edge).clamp(0.0, 1.0);
+      }
+      if (position > end - edge) {
+        return maxStep * ((position - (end - edge)) / edge).clamp(0.0, 1.0);
+      }
+      return 0;
+    }
+
+    void scroll(ScrollController controller, double delta) {
+      if (delta == 0 || !controller.hasClients) return;
+      final position = controller.position;
+      final target = (position.pixels + delta).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (target != position.pixels) controller.jumpTo(target);
+    }
+
+    scroll(_bodyVerticalController, step(local.dy, 0, box.size.height));
+    scroll(
+      _bodyHorizontalController,
+      step(local.dx, ReservationGrid._timeColumnWidth, box.size.width),
+    );
+  }
+
+  /// Randevu bu hücreye bırakılabilir mi? (Süre korunur.)
+  bool _canDrop(Reservation moving, String location, int startMinutes) {
+    final duration = moving.endMinutes - moving.startMinutes;
+    final endMinutes = startMinutes + duration;
+    if (startMinutes < _sessionStartMinutes ||
+        endMinutes > _sessionEndMinutes) {
+      return false;
+    }
+    if (location == moving.location && startMinutes == moving.startMinutes) {
+      return false;
+    }
+    for (final other in widget.reservations) {
+      if (other.id == moving.id) continue;
+      if (other.status == 'iptal' || other.status == 'cancelled') continue;
+      final overlaps =
+          startMinutes < other.endMinutes && endMinutes > other.startMinutes;
+      if (!overlaps) continue;
+      if (other.location == location) return false;
+      final staff = moving.assignedUserId;
+      if (!other.isBlocked &&
+          staff != null &&
+          staff.isNotEmpty &&
+          other.assignedUserId == staff) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  double _rowScale = 1.0;
+  double _scaleAtGestureStart = 1.0;
+  double get _rowHeight => ReservationGrid._baseRowHeight * _rowScale;
+
+  void _onScaleStart(ScaleStartDetails d) {
+    if (d.pointerCount >= 2) _scaleAtGestureStart = _rowScale;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails d) {
+    if (d.pointerCount < 2) return;
+    setState(() {
+      _rowScale = (_scaleAtGestureStart * d.scale).clamp(0.25, 3.0);
+    });
+  }
 
   @override
   void initState() {
@@ -2161,6 +2765,8 @@ class _ReservationGridState extends State<ReservationGrid> {
 
   @override
   void dispose() {
+    _autoScrollTimer?.cancel();
+    _bodyVerticalController.dispose();
     _bodyHorizontalController.removeListener(_syncHeaderScroll);
     _bodyHorizontalController.dispose();
     _headerHorizontalController.dispose();
@@ -2176,13 +2782,17 @@ class _ReservationGridState extends State<ReservationGrid> {
 
   @override
   Widget build(BuildContext context) {
-    final sessionConfig =
-        _resolveSessionHours(widget.sessionHours, widget.selectedDay);
+    final sessionConfig = _resolveSessionHours(
+      widget.sessionHours,
+      widget.selectedDay,
+    );
     final slots = buildTimeSlots(
       startMinutes: sessionConfig.startMinutes,
       endMinutes: sessionConfig.endMinutes,
       intervalMinutes: sessionConfig.intervalMinutes,
     );
+    _sessionStartMinutes = sessionConfig.startMinutes;
+    _sessionEndMinutes = sessionConfig.endMinutes;
     final theme = Theme.of(context);
     final reservationLookup = buildReservationLookup(
       widget.reservations,
@@ -2207,41 +2817,44 @@ class _ReservationGridState extends State<ReservationGrid> {
                 child: Column(
                   children: [
                     _buildHeaderRow(context, borderColor),
-                    Divider(
-                      height: 1,
-                      thickness: 0.6,
-                      color: borderColor,
-                    ),
+                    Divider(height: 1, thickness: 0.6, color: borderColor),
                     Expanded(
-                      child: SingleChildScrollView(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildTimeColumn(context, slots, borderColor),
-                            Expanded(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                controller: _bodyHorizontalController,
-                                child: SizedBox(
-                                  width: widget.locations.length *
-                                      ReservationGrid._locationColumnWidth,
-                                      child: Column(
-                                        children: slots
-                                            .map(
-                                              (slot) => _buildLocationRow(
-                                            context,
-                                            slot,
-                                            reservationLookup,
-                                            sessionConfig.intervalMinutes,
-                                            borderColor,
-                                          ),
-                                        )
-                                        .toList(),
+                      key: _viewportKey,
+                      child: GestureDetector(
+                        onScaleStart: _onScaleStart,
+                        onScaleUpdate: _onScaleUpdate,
+                        child: SingleChildScrollView(
+                          controller: _bodyVerticalController,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildTimeColumn(context, slots, borderColor),
+                              Expanded(
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  controller: _bodyHorizontalController,
+                                  child: SizedBox(
+                                    width:
+                                        widget.locations.length *
+                                        ReservationGrid._locationColumnWidth,
+                                    child: Column(
+                                      children: slots
+                                          .map(
+                                            (slot) => _buildLocationRow(
+                                              context,
+                                              slot,
+                                              reservationLookup,
+                                              sessionConfig.intervalMinutes,
+                                              borderColor,
+                                            ),
+                                          )
+                                          .toList(),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -2255,85 +2868,8 @@ class _ReservationGridState extends State<ReservationGrid> {
     );
   }
 
-  Widget _buildDateBar(BuildContext context) {
-    final theme = Theme.of(context);
-    final borderColor = theme.colorScheme.outlineVariant.withOpacity(0.6);
-    final label = DateFormat('dd.MM.yyyy').format(widget.selectedDay);
-    final dayLabel = DateFormat('EEEE', 'tr_TR').format(widget.selectedDay);
-    final today = DateUtils.dateOnly(DateTime.now());
-    final tomorrow = DateUtils.dateOnly(today.add(const Duration(days: 1)));
-    String? daySuffix;
-    if (DateUtils.isSameDay(widget.selectedDay, today)) {
-      daySuffix = 'Bugün';
-    } else if (DateUtils.isSameDay(widget.selectedDay, tomorrow)) {
-      daySuffix = 'Yarın';
-    }
-    final dayLine = daySuffix == null ? dayLabel : '$dayLabel ($daySuffix)';
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(Icons.chevron_left),
-            tooltip: 'Önceki gün',
-            onPressed: () => widget.onDayChanged(
-              widget.selectedDay.subtract(const Duration(days: 1)),
-            ),
-          ),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  dayLine,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.chevron_right),
-            tooltip: 'Sonraki gün',
-            onPressed: () => widget.onDayChanged(
-              widget.selectedDay.add(const Duration(days: 1)),
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.calendar_month_outlined),
-            tooltip: 'Tarih seç',
-            onPressed: () async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: widget.selectedDay,
-                firstDate: DateTime(2000),
-                lastDate: DateTime(2100),
-              );
-              if (picked != null) {
-                widget.onDayChanged(DateUtils.dateOnly(picked));
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildDateBar(BuildContext context) =>
+      DayNavigation(day: widget.selectedDay, onChanged: widget.onDayChanged);
 
   Widget _buildHeaderRow(BuildContext context, Color borderColor) {
     final theme = Theme.of(context);
@@ -2347,9 +2883,7 @@ class _ReservationGridState extends State<ReservationGrid> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: theme.colorScheme.surfaceVariant,
-              border: Border(
-                right: BorderSide(color: borderColor, width: 0.6),
-              ),
+              border: Border(right: BorderSide(color: borderColor, width: 0.6)),
             ),
             child: Text(
               'Saat',
@@ -2364,7 +2898,8 @@ class _ReservationGridState extends State<ReservationGrid> {
               controller: _headerHorizontalController,
               physics: const NeverScrollableScrollPhysics(),
               child: SizedBox(
-                width: widget.locations.length *
+                width:
+                    widget.locations.length *
                     ReservationGrid._locationColumnWidth,
                 child: Row(
                   children: widget.locations
@@ -2408,7 +2943,7 @@ class _ReservationGridState extends State<ReservationGrid> {
           .map(
             (slot) => Container(
               width: ReservationGrid._timeColumnWidth,
-              height: ReservationGrid._rowHeight,
+              height: _rowHeight,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: theme.colorScheme.surface,
@@ -2437,34 +2972,38 @@ class _ReservationGridState extends State<ReservationGrid> {
     Color borderColor,
   ) {
     return SizedBox(
-      height: ReservationGrid._rowHeight,
+      height: _rowHeight,
       child: Row(
         children: widget.locations.map((location) {
           final reservation =
               reservationLookup[_reservationKey(location, slot.startMinutes)];
-          final step =
-              intervalMinutes > 0 ? intervalMinutes : _slotDurationMinutes;
+          final step = intervalMinutes > 0
+              ? intervalMinutes
+              : _slotDurationMinutes;
           final prevSlotStart = slot.startMinutes - step;
           final prevReservation =
               reservationLookup[_reservationKey(location, prevSlotStart)];
           final nextSlotStart = slot.startMinutes + step;
           final nextReservation =
               reservationLookup[_reservationKey(location, nextSlotStart)];
-          final sameAsPrev = reservation != null &&
+          final sameAsPrev =
+              reservation != null &&
               prevReservation != null &&
               _isSameReservationOwner(prevReservation, reservation);
-          final sameAsNext = reservation != null &&
+          final sameAsNext =
+              reservation != null &&
               nextReservation != null &&
               _isSameReservationOwner(nextReservation, reservation);
           final isStart = reservation != null && !sameAsPrev;
           final isEnd = reservation != null && !sameAsNext;
-          final isSelectedEmptyCell = reservation == null &&
+          final isSelectedEmptyCell =
+              reservation == null &&
               widget.selectedLocationForCreate == location &&
               widget.selectedStartMinutesForCreate.contains(slot.startMinutes);
           // For isStart reserved cells, count how many consecutive slots this
           // reservation spans so we can center the label over the full height.
           int spanCount = 1;
-          if (isStart && reservation != null && !reservation.isBlocked) {
+          if (isStart && !reservation.isBlocked) {
             var checkMinutes = nextSlotStart;
             while (true) {
               final nextRes =
@@ -2511,7 +3050,8 @@ class _ReservationGridState extends State<ReservationGrid> {
     final isReserved = reservation != null && !isBlocked;
     final isBlockedSelected =
         isBlocked && reservation?.id == widget.blockedSelectionId;
-    final baseCellColor = Color.lerp(
+    final baseCellColor =
+        Color.lerp(
           theme.colorScheme.surface,
           theme.colorScheme.surfaceVariant,
           0.12,
@@ -2519,7 +3059,8 @@ class _ReservationGridState extends State<ReservationGrid> {
         theme.colorScheme.surface;
     final reservationColor =
         reservation?.assignedUserColor ?? theme.colorScheme.surfaceVariant;
-    final isCompleted = isReserved &&
+    final isCompleted =
+        isReserved &&
         _isReservationCompleted(reservation, completedByReservation);
     final selectedEmptyCellColor = Color.alphaBlend(
       theme.colorScheme.primary.withValues(alpha: 0.2),
@@ -2532,7 +3073,9 @@ class _ReservationGridState extends State<ReservationGrid> {
     if (isReserved && !isStart) {
       effectiveCellColor = Colors.transparent;
     } else if (reservation == null) {
-      effectiveCellColor = isSelectedEmptyCell ? selectedEmptyCellColor : baseCellColor;
+      effectiveCellColor = isSelectedEmptyCell
+          ? selectedEmptyCellColor
+          : baseCellColor;
     } else if (isBlocked) {
       effectiveCellColor = isBlockedSelected
           ? theme.colorScheme.errorContainer.withValues(alpha: 0.35)
@@ -2547,12 +3090,13 @@ class _ReservationGridState extends State<ReservationGrid> {
     final displayName = !isReserved
         ? ''
         : (reservation.customerName.isNotEmpty
-            ? reservation.customerName
-            : reservation.customerShortName);
+              ? reservation.customerName
+              : reservation.customerShortName);
 
     final showShadow = isReserved && isStart;
-    final bottomBorderColor =
-        isReserved && !isEnd ? Colors.transparent : borderColor;
+    final bottomBorderColor = isReserved && !isEnd
+        ? Colors.transparent
+        : borderColor;
 
     // Empty/blocked cells keep their padding; reserved cells handle padding
     // internally inside the OverflowBox card.
@@ -2560,19 +3104,19 @@ class _ReservationGridState extends State<ReservationGrid> {
         ? EdgeInsets.zero
         : const EdgeInsets.symmetric(horizontal: 3, vertical: 1);
 
-    return SizedBox(
+    final cell = SizedBox(
       width: ReservationGrid._locationColumnWidth,
-      height: ReservationGrid._rowHeight,
+      height: _rowHeight,
       child: Material(
         color: effectiveCellColor,
         child: InkWell(
           onTap: reservation == null
               ? () => widget.onEmptyCellTap(location, slotStartMinutes)
               : isBlocked
-                  ? (widget.canBlock && widget.onBlockedCellTap != null
-                      ? () => widget.onBlockedCellTap!(reservation)
-                      : null)
-                  : () => widget.onReservationTap(reservation),
+              ? (widget.canBlock && widget.onBlockedCellTap != null
+                    ? () => widget.onBlockedCellTap!(reservation)
+                    : null)
+              : () => widget.onReservationTap(reservation),
           child: Container(
             padding: cellPadding,
             decoration: BoxDecoration(
@@ -2583,129 +3127,267 @@ class _ReservationGridState extends State<ReservationGrid> {
             ),
             child: reservation == null
                 ? (isSelectedEmptyCell
-                    ? Center(
-                        child: Icon(
-                          Icons.check_circle,
-                          size: 18,
-                          color: theme.colorScheme.primary,
-                        ),
-                      )
-                    : const SizedBox.shrink())
+                      ? Center(
+                          child: Icon(
+                            Icons.check_circle,
+                            size: 18,
+                            color: theme.colorScheme.primary,
+                          ),
+                        )
+                      : const SizedBox.shrink())
                 : isBlocked
-                    ? (isStart
-                        ? Center(
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.lock_outline_rounded,
-                                  size: 12,
+                ? (isStart
+                      ? Center(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.lock_outline_rounded,
+                                size: 12,
+                                color: isBlockedSelected
+                                    ? theme.colorScheme.error
+                                    : theme.colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Kapalı',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
                                   color: isBlockedSelected
                                       ? theme.colorScheme.error
                                       : theme.colorScheme.onSurfaceVariant,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Kapalı',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: isBlockedSelected
-                                        ? theme.colorScheme.error
-                                        : theme.colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : const SizedBox.shrink())
-                    // ── Reserved cell ────────────────────────────────────────
-                    // isStart: draw a card via OverflowBox that spans the full
-                    // merged height so content is vertically centered across
-                    // all merged rows.  Non-isStart rows are transparent and
-                    // show the overflow from the isStart card.
-                    : isStart
-                        ? OverflowBox(
-                            maxHeight: spanCount * ReservationGrid._rowHeight,
-                            alignment: Alignment.topCenter,
-                            child: SizedBox(
-                              height: spanCount * ReservationGrid._rowHeight,
-                              child: Padding(
-                                padding: const EdgeInsets.all(3),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: isCompleted
-                                        ? reservationColor.withValues(alpha: 0.4)
-                                        : reservationColor,
-                                    borderRadius: BorderRadius.circular(8),
-                                    boxShadow: showShadow
-                                        ? [
-                                            BoxShadow(
-                                              color: Colors.black
-                                                  .withValues(alpha: 0.08),
-                                              blurRadius: 6,
-                                              offset: const Offset(0, 2),
-                                            ),
-                                          ]
-                                        : const [],
-                                  ),
-                                  child: Center(
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 4),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            displayName,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            textAlign: TextAlign.center,
-                                            style: theme.textTheme.labelSmall
-                                                ?.copyWith(
-                                              fontWeight: isCompleted
-                                                  ? FontWeight.w500
-                                                  : FontWeight.w700,
-                                              color: isCompleted
-                                                  ? labelColor.withValues(
-                                                      alpha: 0.6)
-                                                  : labelColor,
-                                              decoration: isCompleted
-                                                  ? TextDecoration.lineThrough
-                                                  : TextDecoration.none,
-                                            ),
-                                          ),
-                                          if (reservation.assignedUserName !=
-                                                  null &&
-                                              reservation.assignedUserName!
-                                                  .isNotEmpty)
-                                            Text(
-                                              reservation.assignedUserName!,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              textAlign: TextAlign.center,
-                                              style: theme.textTheme.labelSmall
-                                                  ?.copyWith(
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.w400,
-                                                color: (isCompleted
-                                                        ? labelColor.withValues(
-                                                            alpha: 0.6)
-                                                        : labelColor)
-                                                    .withValues(alpha: 0.75),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
+                            ],
+                          ),
+                        )
+                      : const SizedBox.shrink())
+                // ── Reserved cell ────────────────────────────────────────
+                // isStart: draw a card via OverflowBox that spans the full
+                // merged height so content is vertically centered across
+                // all merged rows.  Non-isStart rows are transparent and
+                // show the overflow from the isStart card.
+                : isStart
+                ? OverflowBox(
+                    maxHeight: spanCount * _rowHeight,
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      height: spanCount * _rowHeight,
+                      child: Padding(
+                        padding: const EdgeInsets.all(3),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: isCompleted
+                                ? reservationColor.withValues(alpha: 0.4)
+                                : reservationColor,
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: showShadow
+                                ? [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.08,
+                                      ),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ]
+                                : const [],
+                          ),
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontWeight: isCompleted
+                                          ? FontWeight.w500
+                                          : FontWeight.w700,
+                                      color: isCompleted
+                                          ? labelColor.withValues(alpha: 0.6)
+                                          : labelColor,
+                                      decoration: isCompleted
+                                          ? TextDecoration.lineThrough
+                                          : TextDecoration.none,
+                                    ),
+                                  ),
+                                  if (reservation.assignedUserName != null &&
+                                      reservation.assignedUserName!.isNotEmpty)
+                                    Text(
+                                      reservation.assignedUserName!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w400,
+                                            color:
+                                                (isCompleted
+                                                        ? labelColor.withValues(
+                                                            alpha: 0.6,
+                                                          )
+                                                        : labelColor)
+                                                    .withValues(alpha: 0.75),
+                                          ),
+                                    ),
+                                ],
+                              ),
                             ),
-                          )
-                        : const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    if (!_canMove) return cell;
+
+    // Taşınan randevunun kartı soluk görünür.
+    final dimmed = isReserved && isStart && _dragging?.id == reservation.id
+        ? Opacity(opacity: 0.35, child: cell)
+        : cell;
+    final draggable = isReserved && !isCompleted
+        ? LongPressDraggable<_GridDrag>(
+            // Kartın tutulduğu satır: bırakınca kartın üst kenarı buna göre bulunur.
+            data: _GridDrag(
+              reservation,
+              slotStartMinutes - reservation.startMinutes,
+            ),
+            delay: const Duration(milliseconds: 350),
+            hapticFeedbackOnStart: true,
+            onDragStarted: () => _onDragStarted(reservation),
+            onDragUpdate: _onDragUpdate,
+            onDragEnd: (_) => _endDrag(),
+            onDraggableCanceled: (_, _) => _endDrag(),
+            feedback: _DragFeedback(
+              reservation: reservation,
+              color: reservationColor,
+              labelColor: labelColor,
+              width: ReservationGrid._locationColumnWidth - 6,
+              height:
+                  (reservation.endMinutes - reservation.startMinutes) /
+                  (_slotStepMinutes()) *
+                  _rowHeight,
+            ),
+            child: dimmed,
+          )
+        : dimmed;
+
+    return DragTarget<_GridDrag>(
+      onWillAcceptWithDetails: (_) => true,
+      onAcceptWithDetails: (details) {
+        _endDrag();
+        final drag = details.data;
+        final start = slotStartMinutes - drag.grabOffsetMinutes;
+        if (_canDrop(drag.reservation, location, start)) {
+          widget.onReservationMove!(drag.reservation, location, start);
+        }
+      },
+      builder: (context, candidates, _) {
+        final drag = candidates.isEmpty ? null : candidates.first;
+        if (drag == null) return draggable;
+        final start = slotStartMinutes - drag.grabOffsetMinutes;
+        final ok = _canDrop(drag.reservation, location, start);
+        final color = ok ? Colors.green : theme.colorScheme.error;
+        return Stack(
+          children: [
+            draggable,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.22),
+                    border: Border.all(color: color, width: 2),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _formatMinutes(start),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  int _slotStepMinutes() {
+    final interval = _resolveSessionHours(
+      widget.sessionHours,
+      widget.selectedDay,
+    ).intervalMinutes;
+    return interval > 0 ? interval : _slotDurationMinutes;
+  }
+}
+
+/// Sürüklenen randevu ve kartın tutulduğu yerin başlangıca uzaklığı (dakika).
+class _GridDrag {
+  const _GridDrag(this.reservation, this.grabOffsetMinutes);
+
+  final Reservation reservation;
+  final int grabOffsetMinutes;
+}
+
+/// Sürüklenen randevunun parmağı takip eden kartı.
+class _DragFeedback extends StatelessWidget {
+  const _DragFeedback({
+    required this.reservation,
+    required this.color,
+    required this.labelColor,
+    required this.width,
+    required this.height,
+  });
+
+  final Reservation reservation;
+  final Color color;
+  final Color labelColor;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = reservation.customerName.isNotEmpty
+        ? reservation.customerName
+        : reservation.customerShortName;
+    return Material(
+      elevation: 8,
+      color: color,
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
+        width: width,
+        height: height.clamp(28.0, 400.0),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: labelColor,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
         ),
       ),
@@ -2912,11 +3594,12 @@ class _NotificationSheetState extends State<_NotificationSheet> {
                 }
                 final notifications = snapshot.data ?? [];
                 if (notifications.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text('Henüz bildirim yok.'),
-                    ),
+                  return const AppEmptyState(
+                    icon: Icons.notifications_none_outlined,
+                    title: 'Henüz bildirim yok',
+                    message:
+                        'Yeni online randevular ve size atanan randevular burada görünür.',
+                    compact: true,
                   );
                 }
                 return ListView.separated(
@@ -2926,29 +3609,38 @@ class _NotificationSheetState extends State<_NotificationSheet> {
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (context, index) {
                     final notif = notifications[index];
-                    final danisanId = (notif.veri?['danisanId'] as String? ?? '').trim();
-                    final kurumkodu = (notif.veri?['kurumkodu'] as String? ?? '').trim();
+                    final danisanId =
+                        (notif.veri?['danisanId'] as String? ?? '').trim();
+                    final kurumkodu =
+                        (notif.veri?['kurumkodu'] as String? ?? '').trim();
                     VoidCallback? onNav;
                     if (notif.tip == 'yeni_kurum' && kurumkodu.isNotEmpty) {
                       onNav = () {
                         Navigator.of(context).pop();
-                        Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => KurumlarPage(initialKurumkodu: kurumkodu),
-                        ));
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                KurumlarPage(initialKurumkodu: kurumkodu),
+                          ),
+                        );
                       };
                     } else if (danisanId.isNotEmpty) {
                       onNav = () {
                         Navigator.of(context).pop();
-                        Navigator.of(context).push(MaterialPageRoute(
-                          builder: (_) => DanisanProfil(id: danisanId),
-                        ));
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => DanisanProfil(id: danisanId),
+                          ),
+                        );
                       };
                     }
                     return _NotificationItem(
                       notification: notif,
                       onTap: () {
                         if (!notif.okundu) {
-                          widget.service.markRead(widget.userId, notif.id).ignore();
+                          widget.service
+                              .markRead(widget.userId, notif.id)
+                              .ignore();
                         }
                       },
                       onNavigate: onNav,
@@ -2973,6 +3665,7 @@ class _NotificationItem extends StatelessWidget {
 
   final AppNotification notification;
   final VoidCallback onTap;
+
   /// Bildirime tıklanınca dialog kapatılıp ilgili sayfaya gidilir.
   final VoidCallback? onNavigate;
 
@@ -3020,8 +3713,11 @@ class _NotificationItem extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                Icon(Icons.chevron_right_rounded,
-                    size: 18, color: theme.colorScheme.onSurfaceVariant),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ],
             )
           : Text(

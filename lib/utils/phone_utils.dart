@@ -1,11 +1,15 @@
 String normalizePhone(String? raw) {
-  if (raw == null) {
-    return '';
-  }
+  if (raw == null) return '';
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
 
-  final digitsOnly = raw.replaceAll(RegExp(r'[^0-9]'), '');
-  if (digitsOnly.isEmpty) {
-    return '';
+  final digitsOnly = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digitsOnly.isEmpty) return '';
+
+  // Kullanıcı açıkça + ile başlayan bir ülke kodu girdiyse ve bu +90 değilse
+  // yabancı numara olarak aynen sakla.
+  if (trimmed.startsWith('+') && !digitsOnly.startsWith('90')) {
+    return '+$digitsOnly';
   }
 
   var normalized = digitsOnly;
@@ -14,9 +18,9 @@ String normalizePhone(String? raw) {
     normalized = normalized.substring(2);
   }
 
-  if (normalized.startsWith('90')) {
-    // already starts with country code
-  } else if (normalized.startsWith('0')) {
+  if (normalized.startsWith('90') && normalized.length == 12) {
+    normalized = normalized.substring(2);
+  } else if (normalized.startsWith('0') && normalized.length == 11) {
     normalized = normalized.substring(1);
   }
 

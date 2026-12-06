@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:kurum_takip/utils/org_terms.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,6 +9,10 @@ import 'package:intl/intl.dart';
 import 'package:kurum_takip/firebase_options.dart';
 import 'package:get/get.dart';
 import 'package:kurum_takip/controllers/user_controller.dart';
+import 'package:kurum_takip/controllers/institution_controller.dart';
+import 'package:kurum_takip/services/user_limit_service.dart';
+import 'package:kurum_takip/services/account_service.dart';
+import 'package:kurum_takip/utils/membership.dart';
 import 'package:kurum_takip/utils/permission_utils.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
 
@@ -17,6 +22,8 @@ import 'personel/izin_page.dart';
 import 'personel/performans_page.dart';
 import 'personel/personel_odeme_page.dart';
 import 'personel/pirim_tanimlari_page.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class UserProfilePage extends StatefulWidget {
   final String userDocId;
@@ -80,19 +87,19 @@ class _UserProfilePageState extends State<UserProfilePage> {
     kPermissionReceiveAssignedReservationNotifications,
   ];
 
-  static const Map<String, String> _permissionLabels = {
+  static Map<String, String> get _permissionLabels => {
     kPermissionViewPrice: 'Fiyat bilgilerini görme',
     kPermissionUpdatePrice: 'Fiyat değiştirme',
-    kPermissionCreateReservation: 'Rezervasyon alma',
-    kPermissionUpdateReservation: 'Rezervasyon güncelleme',
+    kPermissionCreateReservation: 'Randevu alma',
+    kPermissionUpdateReservation: 'Randevu güncelleme',
     kPermissionTakePayment: 'Ödeme alma',
-    kPermissionViewAllReservations: 'Tüm rezervasyonları görme',
-    kPermissionViewContactInfo: 'Müşteri iletişim bilgilerini görme',
-    kPermissionSearchStudents: 'Danışan arama',
-    kPermissionUpdateStudent: 'Danışan güncelleme',
+    kPermissionViewAllReservations: 'Tüm randevuları görme',
+    kPermissionViewContactInfo: '${Terms.one} iletişim bilgilerini görme',
+    kPermissionSearchStudents: '${Terms.one} arama',
+    kPermissionUpdateStudent: '${Terms.one} güncelleme',
     kPermissionMakeSale: 'Satış yapma',
     kPermissionManagePackages: 'Paket ekleme / oluşturma',
-    kPermissionAddToContacts: 'Danışanı telefon rehberine ekleme',
+    kPermissionAddToContacts: '${Terms.accusative} telefon rehberine ekleme',
     kPermissionReceiveAllReservationNotifications: 'Tüm randevu bildirimlerini al',
     kPermissionReceiveAssignedReservationNotifications:
         'Sadece kendine atanan görev bildirimlerini al',
@@ -125,13 +132,25 @@ class _UserProfilePageState extends State<UserProfilePage> {
           .collection('kullanicilar')
           .doc(widget.userDocId)
           .get();
+      final data = snapshot.data();
+      if (data != null) {
+        // Salary lives in a private sub-record readable only by managers and
+        // the person; the legacy field on the staff record is the fallback.
+        try {
+          final private = await _salaryRef.get();
+          final salary = private.data()?['aylikMaas'];
+          if (salary is num) data['aylikMaas'] = salary;
+        } catch (_) {
+          data.remove('aylikMaas');
+        }
+      }
 
       if (!mounted) {
         return;
       }
 
       setState(() {
-        _userData = snapshot.data();
+        _userData = data;
         _isLoading = false;
       });
 
@@ -172,7 +191,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
       if (!mounted) return;
       final label = _fieldLabels[field] ?? field;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$label güncellenemedi: $e')),
+        SnackBar(content: Text('$label güncellenemedi: ${friendlyError(e)}')),
       );
     }
   }
@@ -180,8 +199,14 @@ class _UserProfilePageState extends State<UserProfilePage> {
   void showUpdateDialog(String field, dynamic initialValue) {
     final controller =
         TextEditingController(text: initialValue?.toString() ?? '');
-    String? selectedRole = initialValue?.toString();
-    selectedRole ??= 'YÖNETİCİ';
+    // Map stored role spellings onto the dropdown values; unknown or missing
+    // roles fall back to the least privileged option instead of manager.
+    final storedRole = (initialValue ?? '').toString().trim();
+    String? selectedRole = isManagerUser({'rol': storedRole})
+        ? 'YÖNETİCİ'
+        : const ['ÇALIŞAN', 'MUHASEBE'].contains(storedRole.toUpperCase())
+        ? storedRole.toUpperCase()
+        : 'ÇALIŞAN';
 
     showDialog(
       context: context,
@@ -201,7 +226,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       ],
                       onChanged: (value) {
                         setDialogState(() {
-                          selectedRole = value ?? 'YÖNETİCİ';
+                          selectedRole = value ?? 'ÇALIŞAN';
                         });
                       },
                     )
@@ -232,8 +257,23 @@ class _UserProfilePageState extends State<UserProfilePage> {
     );
   }
 
+  /// Managers edit staff records; everyone edits only their own basic
+  /// contact fields (the same set the Firestore rules allow).
   bool _isEditableField(String field) {
-    return _fieldLabels.containsKey(field);
+    if (!_fieldLabels.containsKey(field)) return false;
+    if (_viewerIsManager) return !(_viewingSelf && field == 'rol');
+    return _viewingSelf && _selfEditable.contains(field);
+  }
+
+  static const _selfEditable = {'adi', 'soyadi', 'kisaad', 'telefon', 'adres'};
+
+  bool get _viewerIsManager =>
+      Get.isRegistered<UserController>() &&
+      isManagerUser(Get.find<UserController>().data);
+
+  bool get _viewingSelf {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    return uid != null && _userData?['uid'] == uid;
   }
 
   Set<String> _readPermissions() {
@@ -241,7 +281,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     if (raw is Iterable) {
       return raw
           .map((item) => item?.toString().trim())
-          .where((item) => item != null && item!.isNotEmpty)
+          .where((item) => item != null && item.isNotEmpty)
           .cast<String>()
           .toSet();
     }
@@ -274,7 +314,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Yetkiler güncellenemedi: $e')),
+        SnackBar(content: Text('Yetkiler güncellenemedi: ${friendlyError(e)}')),
       );
     } finally {
       if (mounted) {
@@ -355,7 +395,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Kullanıcı rengi güncellenemedi: $e')),
+        SnackBar(content: Text('Kullanıcı rengi güncellenemedi: ${friendlyError(e)}')),
       );
     }
   }
@@ -376,7 +416,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Rezervasyonlarda kullanılacak rengi seçin.',
+              'Randevularda kullanılacak rengi seçin.',
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -394,12 +434,12 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       color: color,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: isSelected ? Colors.black : Colors.transparent,
+                        color: isSelected ? context.colors.onSurface : Colors.transparent,
                         width: 2,
                       ),
                     ),
                     child: isSelected
-                        ? const Icon(Icons.check, size: 18, color: Colors.black)
+                        ? Icon(Icons.check, size: 18, color: context.colors.onSurface)
                         : null,
                   ),
                 );
@@ -512,20 +552,20 @@ class _UserProfilePageState extends State<UserProfilePage> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: Colors.red.shade50,
+                  color: context.colors.errorContainer,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.red.shade200),
+                  border: Border.all(color: context.colors.error),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.info_outline, size: 14, color: Colors.red.shade700),
+                    Icon(Icons.info_outline, size: 14, color: context.colors.error),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         ayrilmaDate != null
                             ? '${DateFormat('dd.MM.yyyy').format(ayrilmaDate)} tarihinden itibaren maaş işlenmez.'
                             : 'Personel ayrıldığı için maaş işlenmez.',
-                        style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                        style: TextStyle(fontSize: 12, color: context.colors.error),
                       ),
                     ),
                   ],
@@ -537,15 +577,15 @@ class _UserProfilePageState extends State<UserProfilePage> {
               onTap: () => _showMaasDialog(data),
               child: Row(
                 children: [
-                  const Icon(Icons.account_balance_wallet_outlined,
-                      size: 20, color: Colors.grey),
+                  Icon(Icons.account_balance_wallet_outlined,
+                      size: 20, color: context.colors.onSurfaceVariant),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Aylık Maaş',
-                            style: TextStyle(fontSize: 12, color: Colors.grey)),
+                        Text('Aylık Maaş',
+                            style: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant)),
                         Text(
                           aylikMaas != null
                               ? fmt.format(aylikMaas)
@@ -555,7 +595,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       ],
                     ),
                   ),
-                  const Icon(Icons.edit_outlined, size: 16, color: Colors.grey),
+                  Icon(Icons.edit_outlined, size: 16, color: context.colors.onSurfaceVariant),
                 ],
               ),
             ),
@@ -564,15 +604,15 @@ class _UserProfilePageState extends State<UserProfilePage> {
               onTap: () => _showIsBaslamaDialog(data),
               child: Row(
                 children: [
-                  const Icon(Icons.calendar_today_outlined,
-                      size: 20, color: Colors.grey),
+                  Icon(Icons.calendar_today_outlined,
+                      size: 20, color: context.colors.onSurfaceVariant),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('İşe Başlama Tarihi',
-                            style: TextStyle(fontSize: 12, color: Colors.grey)),
+                        Text('İşe Başlama Tarihi',
+                            style: TextStyle(fontSize: 12, color: context.colors.onSurfaceVariant)),
                         Text(
                           isBaslamaDate != null
                               ? dateFmt.format(isBaslamaDate)
@@ -582,7 +622,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       ],
                     ),
                   ),
-                  const Icon(Icons.edit_outlined, size: 16, color: Colors.grey),
+                  Icon(Icons.edit_outlined, size: 16, color: context.colors.onSurfaceVariant),
                 ],
               ),
             ),
@@ -625,8 +665,40 @@ class _UserProfilePageState extends State<UserProfilePage> {
     if (result != true) return;
     final val = double.tryParse(ctrl.text.trim().replaceAll(',', '.'));
     if (val == null) return;
-    await updateUserField('aylikMaas', val);
+    try {
+      final batch = FirebaseFirestore.instance.batch()
+        ..set(_salaryRef, {
+          'aylikMaas': val,
+          'guncellenmeZamani': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      if (data.containsKey('aylikMaas')) {
+        batch.update(
+          FirebaseFirestore.instance
+              .collection('kullanicilar')
+              .doc(widget.userDocId),
+          {'aylikMaas': FieldValue.delete()},
+        );
+      }
+      await batch.commit();
+      await fetchUserData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Aylık maaş güncellendi.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Maaş kaydedilemedi: ${friendlyError(e)}')),
+      );
+    }
   }
+
+  DocumentReference<Map<String, dynamic>> get _salaryRef =>
+      FirebaseFirestore.instance
+          .collection('kullanicilar')
+          .doc(widget.userDocId)
+          .collection('ozel')
+          .doc('maas');
 
   Future<void> _showIsBaslamaDialog(Map<String, dynamic> data) async {
     final isBaslama = data['isBaslamaTarihi'];
@@ -653,11 +725,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
   Widget _buildHesapOlusturCard(Map<String, dynamic> data) {
     final uid = (data['uid'] ?? '').toString().trim();
-    if (uid.isNotEmpty) return const SizedBox.shrink();
+    if (uid.isNotEmpty || !_viewerIsManager) return const SizedBox.shrink();
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),
-      color: Colors.orange.shade50,
+      color: context.status.warningContainer,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -666,13 +738,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
             Row(
               children: [
                 Icon(Icons.account_circle_outlined,
-                    color: Colors.orange.shade700),
+                    color: context.status.warning),
                 const SizedBox(width: 8),
                 Text(
                   'Giriş Hesabı Yok',
                   style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: Colors.orange.shade700),
+                      color: context.status.warning),
                 ),
               ],
             ),
@@ -780,7 +852,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Hata: $e')),
+        SnackBar(content: Text('Hata: ${friendlyError(e)}')),
       );
     }
   }
@@ -882,6 +954,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
     );
   }
 
+  bool get _staffManagement =>
+      !Get.isRegistered<InstitutionController>() ||
+      Membership.of(Get.find<InstitutionController>().data).staffManagement;
+
   Widget _buildPirimCard(Map<String, dynamic> data) {
     final kurumKodu = (data['kurumkodu'] ?? '').toString();
     final adi = (data['adi'] ?? '').toString().trim();
@@ -941,11 +1017,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
   @override
   Widget build(BuildContext context) {
     final data = _userData;
-    final String? userEmail = data?['email']?.toString();
-    final currentUserEmail =
-        FirebaseAuth.instance.currentUser?.email?.toLowerCase();
-    final bool isSelf =
-        data != null && currentUserEmail == userEmail?.toLowerCase();
+    final bool isSelf = data != null && _viewingSelf;
 
     return Scaffold(
       appBar: AppBar(
@@ -970,17 +1042,22 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       _buildProfileItem('Ek Bilgiler', 'ekBilgiler', data['ekBilgiler']),
                       const SizedBox(height: 8),
                       _buildHesapOlusturCard(data),
-                      _buildDurumCard(),
-                      _buildUserColorCard(),
-                      _buildPermissionsCard(),
-                      _buildMaasCard(data),
-                      _buildPersonelDetayCard(data),
-                      _buildPirimCard(data),
+                      if (_viewerIsManager) _buildDurumCard(),
+                      if (_viewerIsManager || _viewingSelf)
+                        _buildUserColorCard(),
+                      if (_viewerIsManager) _buildPermissionsCard(),
+                      // Mini plans have no personnel management unless enabled.
+                      if (_staffManagement &&
+                          (_viewerIsManager || _viewingSelf)) ...[
+                        _buildMaasCard(data),
+                        _buildPersonelDetayCard(data),
+                        _buildPirimCard(data),
+                      ],
                       if (isSelf) ...[
                         const SizedBox(height: 24),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red.shade600,
+                            backgroundColor: context.colors.error,
                           ),
                           onPressed: _confirmAccountDeletion,
                           icon: const Icon(Icons.delete_forever),
@@ -1046,37 +1123,37 @@ class _UserProfilePageState extends State<UserProfilePage> {
       return;
     }
 
+    // Capture before awaiting: this page is gone once we navigate to login.
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     try {
       final credential = EmailAuthProvider.credential(
         email: user.email!,
         password: password,
       );
       await user.reauthenticateWithCredential(credential);
+      // The server keeps the staff record for history (anonymized) and
+      // deletes the sign-in account.
+      await deleteOwnAccount();
+      await FirebaseAuth.instance.signOut();
 
-      await FirebaseFirestore.instance
-          .collection('kullanicilar')
-          .doc(widget.userDocId)
-          .delete();
-
-      await user.delete();
-
-      Navigator.of(context)
+      navigator
         ..pop()
         ..pushNamedAndRemoveUntil('/login', (route) => false);
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(content: Text('Hesabınız silindi.')),
       );
     } on FirebaseAuthException catch (e) {
       String message = 'Hesap silme başarısız: ${e.message}';
-      if (e.code == 'wrong-password') {
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
         message = 'Şifreniz doğrulanamadı. Lütfen tekrar deneyin.';
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(message)));
+    } on AccountDeletionException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Hesap silme başarısız: $e')),
+      messenger.showSnackBar(
+        SnackBar(content: Text('Hesap silme başarısız: ${friendlyError(e)}')),
       );
     }
   }
@@ -1085,10 +1162,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     final data = _userData;
     if (data == null) return const SizedBox.shrink();
 
-    final String? userEmail = data['email']?.toString();
-    final currentUserEmail = FirebaseAuth.instance.currentUser?.email?.toLowerCase();
-    final bool isSelf = currentUserEmail != null && currentUserEmail == userEmail?.toLowerCase();
-    if (isSelf) return const SizedBox.shrink();
+    if (_viewingSelf) return const SizedBox.shrink();
 
     final durum = (data['durum'] ?? 'aktif').toString();
     final bool isAyrildi = durum == 'ayrildi';
@@ -1097,13 +1171,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
     Color statusColor;
     String statusLabel;
     if (isAyrildi) {
-      statusColor = Colors.red;
+      statusColor = context.colors.error;
       statusLabel = 'İşten Ayrıldı';
     } else if (isPasif) {
-      statusColor = Colors.orange;
+      statusColor = context.status.warning;
       statusLabel = 'Pasif';
     } else {
-      statusColor = Colors.green;
+      statusColor = context.status.success;
       statusLabel = 'Aktif';
     }
 
@@ -1153,7 +1227,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                           : Icons.pause_circle_outline),
                       label: Text(isPasif ? 'Aktif Yap' : 'Pasif Yap'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: isPasif ? Colors.green : Colors.orange,
+                        foregroundColor: isPasif ? context.status.success : context.status.warning,
                       ),
                     ),
                   ),
@@ -1164,7 +1238,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       icon: const Icon(Icons.exit_to_app),
                       label: const Text('İşten Çıkar'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red,
+                        foregroundColor: context.colors.error,
                       ),
                     ),
                   ),
@@ -1178,7 +1252,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                   icon: const Icon(Icons.delete_forever),
                   label: const Text('Kalıcı Olarak Sil'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: Colors.red.shade700,
+                    backgroundColor: context.colors.error,
                   ),
                 ),
               ),
@@ -1202,11 +1276,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
       children: [
         Row(
           children: [
-            const Icon(Icons.calendar_today_outlined, size: 14, color: Colors.grey),
+            Icon(Icons.calendar_today_outlined, size: 14, color: context.colors.onSurfaceVariant),
             const SizedBox(width: 6),
             Text(
               'Ayrılma Tarihi: ${tarih != null ? dateFmt.format(tarih) : 'Belirtilmedi'}',
-              style: const TextStyle(fontSize: 13, color: Colors.grey),
+              style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant),
             ),
           ],
         ),
@@ -1215,12 +1289,12 @@ class _UserProfilePageState extends State<UserProfilePage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.notes_outlined, size: 14, color: Colors.grey),
+              Icon(Icons.notes_outlined, size: 14, color: context.colors.onSurfaceVariant),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   aciklama,
-                  style: const TextStyle(fontSize: 13, color: Colors.grey),
+                  style: TextStyle(fontSize: 13, color: context.colors.onSurfaceVariant),
                 ),
               ),
             ],
@@ -1233,6 +1307,19 @@ class _UserProfilePageState extends State<UserProfilePage> {
   Future<void> _toggleDurum(String currentDurum) async {
     final newDurum = currentDurum == 'pasif' ? 'aktif' : 'pasif';
     try {
+      if (newDurum == 'aktif' && Get.isRegistered<InstitutionController>()) {
+        final kurum = Get.find<InstitutionController>();
+        final limit = await userLimitMessage(
+          (kurum.data['kurumkodu'] ?? '').toString(),
+          kurum.data,
+        );
+        if (limit != null) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(limit)));
+          return;
+        }
+      }
       await FirebaseFirestore.instance
           .collection('kullanicilar')
           .doc(widget.userDocId)
@@ -1246,7 +1333,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Durum güncellenemedi: $e')),
+        SnackBar(content: Text('Durum güncellenemedi: ${friendlyError(e)}')),
       );
     }
   }
@@ -1305,7 +1392,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(backgroundColor: context.colors.error),
               child: const Text('İşten Çıkar'),
             ),
           ],
@@ -1340,7 +1427,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('İşlem başarısız: $e')),
+        SnackBar(content: Text('İşlem başarısız: ${friendlyError(e)}')),
       );
     }
   }
@@ -1364,7 +1451,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
               Navigator.pop(ctx);
               await _kaliciOlarakSil();
             },
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade800),
+            style: FilledButton.styleFrom(backgroundColor: context.colors.error),
             child: const Text('Kalıcı Olarak Sil'),
           ),
         ],
@@ -1398,6 +1485,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
         'izinler',
         'personelOdemeleri',
         'personelHakedisleri',
+        'ozel',
       ];
       for (final sub in subCollections) {
         await _deleteSubCollection(sub);
@@ -1414,26 +1502,28 @@ class _UserProfilePageState extends State<UserProfilePage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Silme işlemi başarısız: $e')),
+        SnackBar(content: Text('Silme işlemi başarısız: ${friendlyError(e)}')),
       );
     }
   }
 
   Future<void> deleteUser(String uid, BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     try {
       await FirebaseFirestore.instance
           .collection('kullanicilar')
           .doc(uid)
           .delete();
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(content: Text('Kullanıcı Silindi')),
       );
 
-      Navigator.pushReplacementNamed(context, '/kullanicilar');
+      navigator.pushReplacementNamed('/kullanicilar');
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Kullanıcı silinirken hata oluştu: $e')),
+      messenger.showSnackBar(
+        SnackBar(content: Text('Kullanıcı silinirken hata oluştu: ${friendlyError(e)}')),
       );
     }
   }

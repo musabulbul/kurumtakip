@@ -1,3 +1,4 @@
+import '../utils/org_terms.dart';
 import 'booking_settings.dart';
 
 class OrgPublicProfile {
@@ -15,6 +16,8 @@ class OrgPublicProfile {
   final bool bookingEnabled;
   final BookingSettings bookingSettings;
   final WorkingHours workingHours;
+  final ServiceGroup serviceGroup;
+  final ClientTerm clientTerm;
 
   const OrgPublicProfile({
     required this.id,
@@ -23,6 +26,8 @@ class OrgPublicProfile {
     required this.bookingEnabled,
     required this.bookingSettings,
     required this.workingHours,
+    this.serviceGroup = ServiceGroup.karma,
+    this.clientTerm = ClientTerm.danisan,
     this.il,
     this.district,
     this.phone,
@@ -50,6 +55,8 @@ class OrgPublicProfile {
       latitude: (map['latitude'] as num?)?.toDouble(),
       longitude: (map['longitude'] as num?)?.toDouble(),
       bookingEnabled: map['bookingEnabled'] == true,
+      serviceGroup: ServiceGroup.fromKey(map['hizmetGrubu']),
+      clientTerm: ClientTerm.fromKey(map['danisanTerimi']),
       bookingSettings: BookingSettings.fromMap(
         map['bookingSettings'] is Map
             ? Map<String, dynamic>.from(map['bookingSettings'] as Map)
@@ -76,6 +83,8 @@ class OrgPublicProfile {
       'latitude': latitude,
       'longitude': longitude,
       'bookingEnabled': bookingEnabled,
+      'hizmetGrubu': serviceGroup.key,
+      'danisanTerimi': clientTerm.key,
       'bookingSettings': bookingSettings.toMap(),
       'workingHours': workingHours.toMap(),
     };

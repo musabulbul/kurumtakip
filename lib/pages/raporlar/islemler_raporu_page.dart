@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 
 import '../../controllers/institution_controller.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class IslemlerRaporuPage extends StatefulWidget {
   const IslemlerRaporuPage({super.key});
@@ -42,17 +43,28 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
       );
     }
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('İşlem Raporu'),
-      ),
+      appBar: AppBar(title: const Text('İşlem Raporu')),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collectionGroup('islemler').snapshots(),
+        stream: FirebaseFirestore.instance
+            .collectionGroup('islemler')
+            .where('kurumId', isEqualTo: institutionId)
+            .where(
+              'completedAt',
+              isGreaterThanOrEqualTo: Timestamp.fromDate(_startDate),
+            )
+            .where(
+              'completedAt',
+              isLessThan: Timestamp.fromDate(
+                _endDate.add(const Duration(days: 1)),
+              ),
+            )
+            .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(child: Text('İşlemler yüklenemedi.'));
           }
           if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const AppLoadingList();
           }
 
           final entries = snapshot.data!.docs
@@ -76,16 +88,23 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
             entries.map((entry) => entry.performedByName).toList(),
           );
 
-          final selectedLocation =
-              locationOptions.contains(_selectedLocation) ? _selectedLocation : _allFilter;
-          final selectedCategory =
-              categoryOptions.contains(_selectedCategory) ? _selectedCategory : _allFilter;
+          final selectedLocation = locationOptions.contains(_selectedLocation)
+              ? _selectedLocation
+              : _allFilter;
+          final selectedCategory = categoryOptions.contains(_selectedCategory)
+              ? _selectedCategory
+              : _allFilter;
           final selectedOperation =
-              operationOptions.contains(_selectedOperation) ? _selectedOperation : _allFilter;
-          final selectedType =
-              typeOptions.contains(_selectedType) ? _selectedType : _allFilter;
+              operationOptions.contains(_selectedOperation)
+              ? _selectedOperation
+              : _allFilter;
+          final selectedType = typeOptions.contains(_selectedType)
+              ? _selectedType
+              : _allFilter;
           final selectedPerformer =
-              performerOptions.contains(_selectedPerformer) ? _selectedPerformer : _allFilter;
+              performerOptions.contains(_selectedPerformer)
+              ? _selectedPerformer
+              : _allFilter;
 
           final filtered = entries.where((entry) {
             if (selectedLocation != _allFilter &&
@@ -118,8 +137,10 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
             return true;
           }).toList();
 
-          final totalAmount =
-              filtered.fold<double>(0, (sum, item) => sum + item.amount);
+          final totalAmount = filtered.fold<double>(
+            0,
+            (sum, item) => sum + item.amount,
+          );
 
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -242,12 +263,7 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
     return DropdownButtonFormField<String>(
       value: value,
       items: options
-          .map(
-            (option) => DropdownMenuItem(
-              value: option,
-              child: Text(option),
-            ),
-          )
+          .map((option) => DropdownMenuItem(value: option, child: Text(option)))
           .toList(),
       onChanged: (selected) {
         if (selected == null) {
@@ -268,14 +284,8 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
       spacing: 8,
       runSpacing: 8,
       children: [
-        OutlinedButton(
-          onPressed: _setYesterdayRange,
-          child: const Text('Dün'),
-        ),
-        OutlinedButton(
-          onPressed: _setTodayRange,
-          child: const Text('Bugün'),
-        ),
+        OutlinedButton(onPressed: _setYesterdayRange, child: const Text('Dün')),
+        OutlinedButton(onPressed: _setTodayRange, child: const Text('Bugün')),
         OutlinedButton(
           onPressed: _setThisMonthRange,
           child: const Text('Bu Ay'),
@@ -329,7 +339,9 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
   }
 
   void _setYesterdayRange() {
-    final yesterday = DateUtils.dateOnly(DateTime.now().subtract(const Duration(days: 1)));
+    final yesterday = DateUtils.dateOnly(
+      DateTime.now().subtract(const Duration(days: 1)),
+    );
     setState(() {
       _startDate = yesterday;
       _endDate = yesterday;
@@ -443,7 +455,9 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
             children: [
               Expanded(
                 child: Text(
-                  entry.operationName.isNotEmpty ? entry.operationName : 'İşlem',
+                  entry.operationName.isNotEmpty
+                      ? entry.operationName
+                      : 'İşlem',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -539,7 +553,7 @@ class _OperationReportEntry {
   ) {
     final data = snapshot.data();
     final institutionId =
-        snapshot.reference.parent.parent?.parent?.parent?.id ?? '';
+        snapshot.reference.parent.parent?.parent.parent?.id ?? '';
     final entryType = (data['entryType'] ?? '').toString().trim();
     return _OperationReportEntry(
       id: snapshot.id,
@@ -562,7 +576,7 @@ class _OperationReportEntry {
       case 'operation':
         return 'İşlem';
       case 'reservation':
-        return 'Rezervasyon';
+        return 'Randevu';
       default:
         return 'İşlem';
     }

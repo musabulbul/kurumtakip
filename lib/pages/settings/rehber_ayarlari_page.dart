@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
@@ -8,8 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
+import '../../utils/phone_utils.dart';
 import '../../utils/text_utils.dart';
 import '../../widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
 
 const _kPrefPrefix = 'contact_name_prefix';
 const _kPrefSuffix = 'contact_name_suffix';
@@ -93,9 +96,9 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Danışan telefon rehberine eklenirken ismin başına veya sonuna eklenecek metni belirleyin.',
+                          '${Terms.one} telefon rehberine eklenirken ismin başına veya sonuna eklenecek metni belirleyin.',
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: Colors.grey[600],
+                                color: context.colors.onSurfaceVariant,
                               ),
                         ),
                         const SizedBox(height: 16),
@@ -110,9 +113,9 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                         const SizedBox(height: 12),
                         TextField(
                           controller: _suffixController,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Sonek',
-                            hintText: 'örn:  (Danışan)',
+                            hintText: 'örn:  (${Terms.one})',
                             border: OutlineInputBorder(),
                           ),
                         ),
@@ -121,7 +124,7 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                           decoration: BoxDecoration(
-                            color: Colors.grey[100],
+                            color: context.colors.surfaceContainerHigh,
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Column(
@@ -130,7 +133,7 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                               Text(
                                 'Önizleme',
                                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                      color: Colors.grey[600],
+                                      color: context.colors.onSurfaceVariant,
                                     ),
                               ),
                               const SizedBox(height: 4),
@@ -160,16 +163,16 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                       ListTile(
                         leading: Icon(
                           Icons.contacts_outlined,
-                          color: kIsWeb ? Colors.grey : null,
+                          color: kIsWeb ? context.colors.onSurfaceVariant : null,
                         ),
                         title: Text(
                           'Rehberden Toplu İçe Aktar',
                           style: kIsWeb
-                              ? TextStyle(color: Colors.grey[600])
+                              ? TextStyle(color: context.colors.onSurfaceVariant)
                               : null,
                         ),
-                        subtitle: const Text(
-                            'Telefon rehberindeki kişileri danışan olarak aktar'),
+                        subtitle: Text(
+                            'Telefon rehberindeki kişileri ${Terms.lower} olarak aktar'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: kIsWeb
                             ? null
@@ -187,14 +190,14 @@ class _RehberAyarlariPageState extends State<RehberAyarlariPage> {
                           child: Row(
                             children: [
                               Icon(Icons.info_outline,
-                                  size: 14, color: Colors.orange[700]),
+                                  size: 14, color: context.status.warning),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
                                   'Bu özellik yalnızca Android ve iOS uygulamasında kullanılabilir.',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: Colors.orange[700],
+                                    color: context.status.warning,
                                   ),
                                 ),
                               ),
@@ -305,28 +308,27 @@ class _ContactImportPageState extends State<_ContactImportPage> {
     for (final contact in toImport) {
       try {
         final rawPhone = contact.phones.first.number;
-        final digits = rawPhone.replaceAll(RegExp(r'\D'), '');
-        var normalized = digits;
-        if (normalized.startsWith('90') && normalized.length == 12) {
-          normalized = normalized.substring(2);
-        } else if (normalized.startsWith('0') && normalized.length == 11) {
-          normalized = normalized.substring(1);
-        }
+        final normalized = normalizePhone(rawPhone);
 
         if (normalized.isEmpty) {
           skipped++;
           continue;
         }
 
-        final candidates = [
-          normalized,
-          '0$normalized',
-          '90$normalized',
-          '+90$normalized',
-        ];
+        // Duplicate kontrolü: +90xxx, 90xxx, 0xxx, xxx formatlarını kapsa.
+        final digits = normalized.replaceAll(RegExp(r'\D'), '');
+        final candidates = <String>{normalized};
+        if (digits.startsWith('90') && digits.length >= 12) {
+          final local = digits.substring(2);
+          candidates.addAll([digits, '0$local', local, '+$digits']);
+        } else {
+          candidates.addAll([digits, '0$digits', '90$digits', '+90$digits']);
+        }
 
-        final existing =
-            await ref.where('telefon', whereIn: candidates).limit(1).get();
+        final existing = await ref
+            .where('telefon', whereIn: candidates.take(10).toList())
+            .limit(1)
+            .get();
         if (existing.docs.isNotEmpty) {
           skipped++;
           continue;
@@ -351,8 +353,9 @@ class _ContactImportPageState extends State<_ContactImportPage> {
           'id': docRef.id,
           'adi': firstName,
           'soyadi': lastName,
-          'telefon': '+90$normalized',
+          'telefon': normalized,
           'adres': '',
+          if (Terms.defaultGender != null) 'cinsiyet': Terms.defaultGender,
           'kurumkodu': kurumKodu,
           if (ekleyenAdi.isNotEmpty) 'ekleyen': ekleyenAdi,
           'kayittarihi': DateFormat('yyyy-MM-dd').format(DateTime.now()),
@@ -373,7 +376,7 @@ class _ContactImportPageState extends State<_ContactImportPage> {
       builder: (_) => AlertDialog(
         title: const Text('Aktarım Tamamlandı'),
         content: Text([
-          '$added danışan eklendi',
+          '$added ${Terms.lower} eklendi',
           if (skipped > 0) '$skipped kişi zaten kayıtlıydı, atlandı',
           if (failed > 0) '$failed kişi aktarılamadı',
         ].join('\n')),
@@ -426,8 +429,8 @@ class _ContactImportPageState extends State<_ContactImportPage> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.contacts_outlined,
-                            size: 48, color: Colors.grey),
+                        Icon(Icons.contacts_outlined,
+                            size: 48, color: context.colors.onSurfaceVariant),
                         const SizedBox(height: 16),
                         Text(
                           _permissionError!,
@@ -466,7 +469,7 @@ class _ContactImportPageState extends State<_ContactImportPage> {
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall
-                                ?.copyWith(color: Colors.grey),
+                                ?.copyWith(color: context.colors.onSurfaceVariant),
                           ),
                           const Spacer(),
                           TextButton(

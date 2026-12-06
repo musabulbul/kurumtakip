@@ -4,7 +4,9 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
+import 'ai_platform_settings_page.dart';
 import 'islemler_page.dart';
+import 'kurum_tercihleri_page.dart';
 import 'konum_ayarlari_page.dart';
 import 'rehber_ayarlari_page.dart';
 import 'mekanlar_page.dart';
@@ -56,137 +58,143 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.meeting_room_outlined),
-                    title: const Text('Mekanlar'),
-                    subtitle:
-                        const Text('Mekan ekle, güncelle, kullanıcı ata'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _openMekanlarPage,
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final entries = <(IconData, String, VoidCallback)>[
+                  (
+                    Icons.account_balance_wallet_outlined,
+                    'Hesabım ve Paketler',
+                    () => Navigator.of(context).pushNamed('/hesabim'),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.schedule_outlined),
-                    title: const Text('Saatler'),
-                    subtitle: const Text('Günlük seans saatlerini ayarla'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _openSaatlerPage,
+                  (
+                    Icons.groups_outlined,
+                    'Hizmet Grubu ve Terimler',
+                    () => _push(const KurumTercihleriPage()),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.category_outlined),
-                    title: const Text('İşlemler'),
-                    subtitle: const Text('Kategori ve işlem yönetimi'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _openIslemlerPage,
+                  (Icons.meeting_room_outlined, 'Mekanlar', _openMekanlarPage),
+                  (Icons.schedule_outlined, 'Saatler', _openSaatlerPage),
+                  (Icons.category_outlined, 'İşlemler', _openIslemlerPage),
+                  (Icons.chat_outlined, 'WhatsApp Şablonları', _openMesajlarPage),
+                  (
+                    Icons.link,
+                    'WhatsApp ve Instagram',
+                    () => Navigator.of(context).pushNamed('/kanallar'),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.sms_outlined),
-                    title: const Text('Mesaj Ayarları'),
-                    subtitle: const Text('Mesaj şablonları ve gönderim saatleri'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _openMesajlarPage,
+                  (
+                    Icons.event_available_outlined,
+                    'Online Randevu',
+                    _openOnlineBookingSettingsPage,
                   ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.event_available_outlined),
-                    title: const Text('Online Randevu'),
-                    subtitle: const Text('Giriş yöntemi, fiyat ve ekstre görünürlüğü'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _openOnlineBookingSettingsPage,
+                  (
+                    Icons.psychology_outlined,
+                    'AI Asistan Talimatları',
+                    () => _push(const AiPlatformSettingsPage()),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.inventory_2_outlined),
-                    title: const Text('Paketler'),
-                    subtitle: const Text('Paket tanımları ve içerikleri'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _openPaketlerPage,
+                  (Icons.inventory_2_outlined, 'Paketler', _openPaketlerPage),
+                  (Icons.location_on_outlined, 'Konum', _openKonumAyarlariPage),
+                  (
+                    Icons.contacts_outlined,
+                    'Telefon Rehberi',
+                    _openRehberAyarlariPage,
                   ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.location_on_outlined),
-                    title: const Text('Konum'),
-                    subtitle: const Text('Adres, ilçe ve harita bağlantısı'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _openKonumAyarlariPage,
+                ];
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1120),
+                      child: LayoutBuilder(
+                        builder: (context, content) {
+                          final columns = content.maxWidth >= 900
+                              ? 3
+                              : content.maxWidth >= 600
+                              ? 2
+                              : 1;
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: entries
+                                .map(
+                                  (entry) => SizedBox(
+                                    width:
+                                        (content.maxWidth -
+                                            (columns - 1) * 12) /
+                                        columns,
+                                    child: Card(
+                                      margin: EdgeInsets.zero,
+                                      child: ListTile(
+                                        minVerticalPadding: 20,
+                                        leading: Icon(entry.$1),
+                                        title: Text(entry.$2),
+                                        trailing: const Icon(
+                                          Icons.chevron_right,
+                                        ),
+                                        onTap: entry.$3,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          );
+                        },
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.contacts_outlined),
-                    title: const Text('Telefon Rehberi'),
-                    subtitle: const Text('Toplu aktarım ve kayıt formatı ayarları'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _openRehberAyarlariPage,
-                  ),
-                ),
-              ],
+                );
+              },
             ),
     );
+  }
+
+  Future<void> _push(Widget page) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+    // Terim değişmiş olabilir; bu ekran da yeni kelimeyle çizilsin.
+    if (mounted) setState(() {});
   }
 
   void _openMekanlarPage() {
     if (!mounted) {
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const MekanlarPage()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const MekanlarPage()));
   }
 
   void _openSaatlerPage() {
     if (!mounted) {
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const SaatlerPage()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const SaatlerPage()));
   }
 
   void _openIslemlerPage() {
     if (!mounted) {
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const IslemlerPage()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const IslemlerPage()));
   }
 
   void _openPaketlerPage() {
     if (!mounted) {
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const PaketlerPage()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const PaketlerPage()));
   }
 
   void _openMesajlarPage() {
     if (!mounted) {
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const MesajlarPage()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const MesajlarPage()));
   }
 
   void _openOnlineBookingSettingsPage() {
@@ -202,17 +210,17 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     if (!mounted) {
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const KonumAyarlariPage()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const KonumAyarlariPage()));
   }
 
   void _openRehberAyarlariPage() {
     if (!mounted) {
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const RehberAyarlariPage()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const RehberAyarlariPage()));
   }
 }

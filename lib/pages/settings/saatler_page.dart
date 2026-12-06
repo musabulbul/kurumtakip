@@ -6,6 +6,7 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class SaatlerPage extends StatefulWidget {
   const SaatlerPage({super.key});
@@ -126,7 +127,7 @@ class _SaatlerPageState extends State<SaatlerPage> {
       }
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Saatler yüklenemedi: $error';
+        _errorMessage = 'Saatler yüklenemedi: ${friendlyError(error)}';
       });
     }
   }
@@ -250,7 +251,7 @@ class _SaatlerPageState extends State<SaatlerPage> {
       _institution.data.value = updated;
       _showSnack('Saatler güncellendi.');
     } catch (error) {
-      _showSnack('Saatler güncellenemedi: $error');
+      _showSnack('Saatler güncellenemedi: ${friendlyError(error)}');
     } finally {
       if (mounted) {
         setState(() {

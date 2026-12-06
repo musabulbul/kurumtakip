@@ -1,10 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/export_utils.dart';
+import 'package:kurum_takip/utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class DanisanHesaplariPage extends StatefulWidget {
   const DanisanHesaplariPage({super.key});
@@ -53,14 +56,15 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     final selectedSort = _accountSortOptions.contains(_selectedAccountSort)
         ? _selectedAccountSort
         : _accountSortBalance;
-    final selectedPackageFilter = packageFilterOptions.contains(_selectedPackageFilter)
+    final selectedPackageFilter =
+        packageFilterOptions.contains(_selectedPackageFilter)
         ? _selectedPackageFilter
         : _allFilter;
 
-    final isAdmin = (_user.data['rol'] ?? '').toString() == 'YÖNETİCİ';
+    final isAdmin = isManagerUser(_user.data);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Danışan Hesapları'),
+        title: Text('${Terms.one} Hesapları'),
         actions: [
           if (isAdmin) ...[
             IconButton(
@@ -80,7 +84,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
         padding: const EdgeInsets.all(16),
         children: [
           Text(
-            'Danışan Hesapları',
+            '${Terms.one} Hesapları',
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w700,
             ),
@@ -116,10 +120,10 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
                 .snapshots(),
             builder: (context, studentSnapshot) {
               if (studentSnapshot.hasError) {
-                return const Text('Danışanlar yüklenemedi.');
+                return Text('${Terms.many} yüklenemedi.');
               }
               if (!studentSnapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
+                return const AppLoadingList();
               }
 
               final studentDocs = studentSnapshot.data!.docs;
@@ -127,6 +131,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
               return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: FirebaseFirestore.instance
                     .collectionGroup('odemeler')
+                    .where('kurumId', isEqualTo: institutionId)
                     .snapshots(),
                 builder: (context, paymentSnapshot) {
                   if (paymentSnapshot.hasError) {
@@ -161,7 +166,8 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
                         final payments = paymentTotals[doc.id] ?? 0;
                         final debt = balance + payments;
                         final summary = packageSummaries[doc.id];
-                        final hasActivePackage = summary?.hasActivePackage ?? false;
+                        final hasActivePackage =
+                            summary?.hasActivePackage ?? false;
                         final sessionLabel = _formatPackageSessions(summary);
 
                         if (selectedPackageFilter == _packageFilterActive &&
@@ -206,11 +212,16 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
 
                       return Column(
                         children: [
-                          _buildAccountSummaryCard(accounts.length, totalBalance),
+                          _buildAccountSummaryCard(
+                            accounts.length,
+                            totalBalance,
+                          ),
                           const SizedBox(height: 12),
                           if (accounts.isEmpty)
-                            const Center(
-                              child: Text('Filtrelere uygun danışan bulunamadı.'),
+                            Center(
+                              child: Text(
+                                'Filtrelere uygun ${Terms.lower} bulunamadı.',
+                              ),
                             )
                           else
                             ...accounts.map(_buildStudentAccountCard),
@@ -236,12 +247,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     return DropdownButtonFormField<String>(
       value: value,
       items: options
-          .map(
-            (option) => DropdownMenuItem(
-              value: option,
-              child: Text(option),
-            ),
-          )
+          .map((option) => DropdownMenuItem(value: option, child: Text(option)))
           .toList(),
       onChanged: (selected) {
         if (selected == null) {
@@ -263,7 +269,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
   ) {
     final totals = <String, double>{};
     for (final doc in docs) {
-      final instId = doc.reference.parent.parent?.parent?.parent?.id ?? '';
+      final instId = doc.reference.parent.parent?.parent.parent?.id ?? '';
       if (instId != institutionId) {
         continue;
       }
@@ -282,24 +288,16 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     List<QueryDocumentSnapshot<Map<String, dynamic>>> studentDocs,
   ) async {
     final summaries = <String, _PackageSummary>{};
-    for (final doc in studentDocs) {
-      final studentId = doc.id;
-      if (studentId.isEmpty) {
-        continue;
-      }
-      final snapshot = await FirebaseFirestore.instance
-          .collection('kurumlar')
-          .doc(institutionId)
-          .collection('danisanlar')
-          .doc(studentId)
-          .collection('paketler')
-          .where('durum', isEqualTo: 'aktif')
-          .get();
-      if (snapshot.docs.isEmpty) {
-        continue;
-      }
-      final summary = summaries.putIfAbsent(studentId, () => _PackageSummary());
-      _accumulatePackageSummary(summary, snapshot.docs);
+    final snapshot = await FirebaseFirestore.instance
+        .collectionGroup('paketler')
+        .where('kurumId', isEqualTo: institutionId)
+        .where('durum', isEqualTo: 'aktif')
+        .get();
+    for (final doc in snapshot.docs) {
+      final id = doc.reference.parent.parent?.id;
+      if (id == null) continue;
+      final summary = summaries.putIfAbsent(id, () => _PackageSummary());
+      _accumulatePackageSummary(summary, [doc]);
     }
     return summaries;
   }
@@ -320,8 +318,9 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
         continue;
       }
       for (final entry in operations) {
-        final map =
-            entry is Map ? Map<String, dynamic>.from(entry) : <String, dynamic>{};
+        final map = entry is Map
+            ? Map<String, dynamic>.from(entry)
+            : <String, dynamic>{};
         final unlimited = (map['sinirsiz'] ?? false) == true;
         if (unlimited) {
           summary.hasUnlimited = true;
@@ -332,10 +331,13 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
         final remainingSessions = _readInt(map['kalanSeans']);
         final hasRemaining = map.containsKey('kalanSeans');
         final resolvedTotal = totalSessions > 0 ? totalSessions : 0;
-        final resolvedRemaining =
-            hasRemaining ? remainingSessions : (resolvedTotal - doneSessions);
+        final resolvedRemaining = hasRemaining
+            ? remainingSessions
+            : (resolvedTotal - doneSessions);
         summary.totalSessions += resolvedTotal;
-        summary.remainingSessions += resolvedRemaining > 0 ? resolvedRemaining : 0;
+        summary.remainingSessions += resolvedRemaining > 0
+            ? resolvedRemaining
+            : 0;
       }
     }
   }
@@ -389,7 +391,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
           children: [
             Expanded(
               child: Text(
-                'Danışan: $count',
+                '${Terms.one}: $count',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
@@ -480,15 +482,23 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
     ExportUtils.shareExcel(
       context: context,
       fileBaseName: 'danisan_hesaplari',
-      headers: const ['Danışan', 'Bakiye (TL)', 'Borç (TL)', 'Ödeme (TL)', 'Seans'],
+      headers: [
+        Terms.one,
+        'Bakiye (TL)',
+        'Borç (TL)',
+        'Ödeme (TL)',
+        'Seans',
+      ],
       rows: _cachedAccounts
-          .map((e) => [
-                e.name,
-                _formatPrice(e.balance),
-                _formatPrice(e.debt),
-                _formatPrice(e.payments),
-                e.sessionLabel.isNotEmpty ? e.sessionLabel : '-',
-              ])
+          .map(
+            (e) => [
+              e.name,
+              _formatPrice(e.balance),
+              _formatPrice(e.debt),
+              _formatPrice(e.payments),
+              e.sessionLabel.isNotEmpty ? e.sessionLabel : '-',
+            ],
+          )
           .toList(),
     );
   }
@@ -496,16 +506,18 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
   void _exportPdf(BuildContext context) {
     ExportUtils.sharePdf(
       context: context,
-      title: 'Danışan Hesapları',
-      headers: const ['Danışan', 'Bakiye', 'Borç', 'Ödeme', 'Seans'],
+      title: '${Terms.one} Hesapları',
+      headers: [Terms.one, 'Bakiye', 'Borç', 'Ödeme', 'Seans'],
       rows: _cachedAccounts
-          .map((e) => [
-                e.name,
-                '${_formatPrice(e.balance)} TL',
-                '${_formatPrice(e.debt)} TL',
-                '${_formatPrice(e.payments)} TL',
-                e.sessionLabel.isNotEmpty ? e.sessionLabel : '-',
-              ])
+          .map(
+            (e) => [
+              e.name,
+              '${_formatPrice(e.balance)} TL',
+              '${_formatPrice(e.debt)} TL',
+              '${_formatPrice(e.payments)} TL',
+              e.sessionLabel.isNotEmpty ? e.sessionLabel : '-',
+            ],
+          )
           .toList(),
     );
   }
@@ -532,17 +544,12 @@ class _StudentAccountEntry {
 }
 
 class _PackageSummary {
-  _PackageSummary({
-    this.hasUnlimited = false,
-    this.totalSessions = 0,
-    this.remainingSessions = 0,
-    this.activePackageCount = 0,
-  });
+  _PackageSummary();
 
-  bool hasUnlimited;
-  int totalSessions;
-  int remainingSessions;
-  int activePackageCount;
+  bool hasUnlimited = false;
+  int totalSessions = 0;
+  int remainingSessions = 0;
+  int activePackageCount = 0;
 
   bool get hasActivePackage => activePackageCount > 0;
 }

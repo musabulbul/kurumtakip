@@ -1,117 +1,80 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isStaff() {
-      return isSignedIn() && request.auth.token.staff == true;
-    }
-
-    // Slug çözümleme için herkese açık.
-    match /orgSlugs/{slug} {
-      allow read: if true;
-      allow write: if isSignedIn();
-    }
-
-    // Public booking ekranının ihtiyaç duyduğu org alanları okunabilir.
-    // Not: Hassas alanlar ayrı dokümanda tutulmalıdır.
-    match /orgs/{orgId} {
-      allow get: if true;
-      allow list: if false;
-      allow write: if isStaff();
-
-      match /services/{serviceId} {
-        allow read: if true;
-        allow write: if isStaff();
+    function signed() { return request.auth != null; }
+    function actor() { return get(/databases/$(database)/documents/kullanicilar/$(request.auth.token.staffDocId)).data; }
+    function active() { return signed() && request.auth.token.staffDocId is string && actor().uid == request.auth.uid && !(actor().get('durum', 'aktif') in ['pasif', 'ayrildi', 'PASIF', 'AYRILDI']); }
+    function platform() { return active() && request.auth.token.get('platformAdmin', false) == true; }
+    function member(org) { return active() && (actor().kurumkodu == org || platform()); }
+    function manager(org) { return member(org) && (actor().get('rol', '') in ['YÖNETİCİ', 'YONETICI'] || platform()); }
+    function permission(org, key) { return member(org) && (manager(org) || key in actor().get('yetkiler', [])); }
+    function tenantDocument() { return member(resource.data.kurumId); }
+    match /kullanicilar/{id} {
+      allow read: if active() && (resource.data.kurumkodu == actor().kurumkodu || resource.data.uid == request.auth.uid || platform());
+      allow create: if manager(request.resource.data.kurumkodu) && !request.resource.data.keys().hasAny(['ustyonetici']);
+      allow update: if (manager(resource.data.kurumkodu) && request.resource.data.kurumkodu == resource.data.kurumkodu &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ustyonetici']) &&
+        (id != request.auth.token.staffDocId || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['rol', 'yetkiler', 'uid', 'durum'])) &&
+        // A linked sign-in account cannot be re-pointed to someone else.
+        (resource.data.get('uid', '') == '' || request.resource.data.get('uid', '') == resource.data.uid)) ||
+        (active() && id == request.auth.token.staffDocId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['adi', 'soyadi', 'kisaad', 'hakkinda', 'fotoUrl', 'fcmToken', 'fcmUpdatedAt', 'fcmTokenUpdatedAt', 'tema', 'telefon', 'adres', 'renk']));
+      allow delete: if manager(resource.data.kurumkodu) && id != request.auth.token.staffDocId;
+      match /{collection}/{doc} {
+        // Salary, payments and bonuses are visible to managers and the person only;
+        // leave records stay visible to colleagues for scheduling.
+        allow read: if active() && (id == request.auth.token.staffDocId ||
+          manager(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu) ||
+          (collection == 'izinler' && member(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu)));
+        allow write: if manager(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu) ||
+          (active() && collection == 'bildirimler' && (id == request.auth.token.staffDocId || member(get(/databases/$(database)/documents/kullanicilar/$(id)).data.kurumkodu)));
       }
     }
-
-    match /customers/{customerId} {
-      allow read, write: if isStaff();
-    }
-
-    // Public istemci doğrudan bookings yazmaz; backend endpoint / function kullanır.
-    match /bookings/{bookingId} {
-      allow create, update, delete: if false;
-      allow read: if isStaff();
-    }
-
-    match /bookingLocks/{lockId} {
-      allow read, write: if false;
-    }
-
-    // Ana uygulama – oturum açmış kullanıcılar kendi verilerine erişebilir.
-    match /kullanicilar/{userId} {
-      allow read, write: if isSignedIn();
-
-      match /bildirimler/{notifId} {
-        allow read, write: if isSignedIn();
+    match /kurumlar/{org} {
+      allow read: if member(org);
+      allow create, delete: if platform();
+      // License dates, plan and limits feed billing; only platform admins (or the backend) change them.
+      allow update: if platform() || (manager(org) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['bitisTarihi', 'baslangicTarihi', 'kurumkodu', 'kayitTipi', 'paket', 'aiBitisTarihi', 'limitler', 'smsAktif']));
+      match /rezervasyonlar/{id} {
+        allow read: if member(org);
+        allow create, delete: if permission(org, 'can_create_reservation');
+        allow update: if permission(org, 'can_update_reservation') ||
+          (member(org) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['whatsappHatirlatma']));
       }
-
-      match /pirimTanimlari/{doc} {
-        allow read, write: if isSignedIn();
+      match /danisanlar/{id} {
+        allow read: if member(org);
+        allow create, update: if permission(org, 'can_update_student') || permission(org, 'can_create_reservation') || permission(org, 'can_take_payment');
+        allow delete: if false;
+        match /{collection}/{doc} {
+          allow read: if member(org);
+          allow create, update: if member(org) && (!(collection in ['odemeler', 'islemler', 'paketler']) || request.resource.data.kurumId == org) && (collection == 'odemeler' ? permission(org, 'can_take_payment') :
+            collection == 'paketler' ? (permission(org, 'can_manage_packages') || permission(org, 'can_create_reservation')) :
+            permission(org, 'can_create_reservation') || permission(org, 'can_update_student') || permission(org, 'can_make_sale'));
+          allow delete: if manager(org);
+          match /{nested=**} { allow read: if member(org); allow write: if permission(org, 'can_create_reservation'); }
+        }
       }
-
-      match /pirimKayitlari/{doc} {
-        allow read, write: if isSignedIn();
-      }
-
-      match /izinler/{doc} {
-        allow read, write: if isSignedIn();
-      }
-
-      match /personelOdemeleri/{doc} {
-        allow read, write: if isSignedIn();
-      }
-
-      match /personelHakedisleri/{doc} {
-        allow read, write: if isSignedIn();
+      match /{collection}/{doc} {
+        allow read: if member(org);
+        allow write: if collection != 'danisanlar' && collection != 'rezervasyonlar' &&
+          (manager(org) || (collection in ['stokUrunler', 'stokHareketleri', 'tuketimUrunler', 'tuketimHareketleri'] && permission(org, 'can_make_sale')));
+        match /{nested=**} { allow read: if member(org); allow write: if collection != 'danisanlar' && manager(org); }
       }
     }
-
-    // Collection group sorguları için (ör: islemler raporu, gelirler raporu)
-    match /{path=**}/islemler/{islemId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+    match /{path=**}/islemler/{id} { allow read: if tenantDocument(); }
+    match /{path=**}/odemeler/{id} { allow read: if tenantDocument(); }
+    match /{path=**}/paketler/{id} { allow read: if tenantDocument(); }
+    match /{path=**}/ekbilgiler/{id} { allow read: if member(resource.data.institutionId); }
+    match /sistem/{id} { allow read, write: if platform(); }
+    match /orgSlugs/{id} { allow read: if active(); allow write: if platform(); }
+    match /orgs/{id} { allow read: if member(id); allow write: if manager(id); match /{doc=**} { allow read: if member(id); allow write: if manager(id); } }
+    // Billing and entitlements: written only by the backend (Admin SDK).
+    match /kurumHesaplari/{org} {
+      allow read: if manager(org);
+      allow write: if false;
+      match /{doc=**} { allow read: if manager(org); allow write: if false; }
     }
-
-    match /{path=**}/odemeler/{odemeId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
-    }
-
-    // Platform geneli ayarlar (AI sistem promptu vb.)
-    // Okuma: herkese açık (rezervasyon sayfası da okur).
-    // Yazma: oturum açmış kullanıcıya açık (UI tarafında admin kontrolü yapılıyor).
-    match /sistem/{docId} {
-      allow read: if true;
-      allow write: if isSignedIn();
-    }
-
-    match /kurumlar/{kurumId} {
-      allow read: if true;
-      allow write: if isSignedIn();
-
-      // Online rezervasyon: giriş yapılmadan da yazılabilir.
-      match /rezervasyonlar/{rezId} {
-        allow read: if true;
-        allow create: if true;
-        allow update, delete: if isSignedIn();
-      }
-
-      // Online danışan kaydı: giriş yapılmadan da oluşturulabilir.
-      match /danisanlar/{danisanId} {
-        allow read: if isSignedIn();
-        allow create: if true;
-        allow update, delete: if isSignedIn();
-      }
-
-      match /{document=**} {
-        allow read: if true;
-        allow write: if isSignedIn();
-      }
-    }
+    match /sms_providers/{id} { allow read, write: if platform(); }
+    match /{document=**} { allow read, write: if false; }
   }
 }

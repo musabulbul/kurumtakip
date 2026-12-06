@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class PerformansPage extends StatefulWidget {
   const PerformansPage({
@@ -60,8 +62,10 @@ class _PerformansPageState extends State<PerformansPage> {
       final start = DateTime(_yil, _ay);
       final end = DateTime(_yil, _ay + 1);
 
+      final person = await FirebaseFirestore.instance.collection('kullanicilar').doc(widget.userId).get();
+      final orgId = person.data()?['kurumkodu'] ?? '';
       final snap = await FirebaseFirestore.instance
-          .collectionGroup('islemler')
+          .collectionGroup('islemler').where('kurumId', isEqualTo: orgId)
           .where('performedById', isEqualTo: widget.userId)
           .where('completedAt',
               isGreaterThanOrEqualTo: Timestamp.fromDate(start))
@@ -112,7 +116,7 @@ class _PerformansPageState extends State<PerformansPage> {
       if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Yükleme hatası: $e')),
+        SnackBar(content: Text('Yükleme hatası: ${friendlyError(e)}')),
       );
     }
   }
@@ -190,7 +194,7 @@ class _PerformansPageState extends State<PerformansPage> {
                           'İşlem Sayısı',
                           _islemSayisi.toString(),
                           Icons.receipt_long_outlined,
-                          Colors.blue,
+                          context.status.info,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -199,7 +203,7 @@ class _PerformansPageState extends State<PerformansPage> {
                           'Toplam Ciro',
                           _fmt.format(_toplamCiro),
                           Icons.attach_money,
-                          Colors.green,
+                          context.status.success,
                         ),
                       ),
                     ],
@@ -223,10 +227,10 @@ class _PerformansPageState extends State<PerformansPage> {
                       ),
                     ),
                   ] else
-                    const Center(
+                    Center(
                       child: Text(
                         'Bu ay işlem kaydı bulunamadı.',
-                        style: TextStyle(color: Colors.grey),
+                        style: TextStyle(color: context.colors.onSurfaceVariant),
                       ),
                     ),
                 ],
@@ -251,8 +255,8 @@ class _PerformansPageState extends State<PerformansPage> {
                 style: const TextStyle(
                     fontWeight: FontWeight.bold, fontSize: 18)),
             Text(label,
-                style: const TextStyle(
-                    color: Colors.grey, fontSize: 12)),
+                style: TextStyle(
+                    color: context.colors.onSurfaceVariant, fontSize: 12)),
           ],
         ),
       ),
@@ -272,8 +276,8 @@ class _PerformansPageState extends State<PerformansPage> {
                     style: const TextStyle(
                         fontWeight: FontWeight.w500)),
                 Text('${k.count} işlem',
-                    style: const TextStyle(
-                        fontSize: 12, color: Colors.grey)),
+                    style: TextStyle(
+                        fontSize: 12, color: context.colors.onSurfaceVariant)),
               ],
             ),
           ),

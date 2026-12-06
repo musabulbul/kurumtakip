@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../models/pirim_model.dart';
 import '../../services/pirim_service.dart';
 import '../../widgets/home_icon_button.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
 
 class PirimTanimlariPage extends StatefulWidget {
   const PirimTanimlariPage({
@@ -216,7 +217,7 @@ class _PirimTanimlariPageState extends State<PirimTanimlariPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.percent, size: 48, color: Colors.grey),
+                      Icon(Icons.percent, size: 48, color: context.colors.onSurfaceVariant),
                       const SizedBox(height: 12),
                       const Text('Henüz pirim tanımı yok.'),
                       const SizedBox(height: 8),
@@ -240,7 +241,7 @@ class _PirimTanimlariPageState extends State<PirimTanimlariPage> {
                           tanim.isSatis
                               ? Icons.shopping_cart_outlined
                               : Icons.medical_services_outlined,
-                          color: tanim.isSatis ? Colors.blue : null,
+                          color: tanim.isSatis ? context.status.info : null,
                         ),
                         title: Text(tanim.kategoriAdi),
                         subtitle: Text('Pirim Oranı: %${_fmt(tanim.oran)}'),

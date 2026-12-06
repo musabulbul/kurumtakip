@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
@@ -6,6 +7,7 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class IslemlerPage extends StatefulWidget {
   const IslemlerPage({super.key});
@@ -188,7 +190,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
       });
       _showSnack('Kategori eklendi.');
     } catch (e) {
-      _showSnack('Kategori eklenemedi: $e');
+      _showSnack('Kategori eklenemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -204,7 +206,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
           );
       _showSnack('Kategori güncellendi.');
     } catch (e) {
-      _showSnack('Kategori güncellenemedi: $e');
+      _showSnack('Kategori güncellenemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -221,7 +223,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
       await _deleteCategoryWithItems(category);
       _showSnack('Kategori silindi.');
     } catch (e) {
-      _showSnack('Kategori silinemedi: $e');
+      _showSnack('Kategori silinemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -335,8 +337,8 @@ class _IslemlerPageState extends State<IslemlerPage> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Online randevuda aktif'),
-                    subtitle: const Text(
-                        'Danışanlar bu hizmeti online randevuda seçebilir'),
+                    subtitle: Text(
+                        '${Terms.many} bu hizmeti online randevuda seçebilir'),
                     value: onlineActive,
                     onChanged: (v) =>
                         setDialogState(() => onlineActive = v),
@@ -460,7 +462,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
                             } catch (e) {
                               if (ctx.mounted) {
                                 ScaffoldMessenger.of(ctx).showSnackBar(
-                                  SnackBar(content: Text('Malzemeler yüklenemedi: $e')),
+                                  SnackBar(content: Text('Malzemeler yüklenemedi: ${friendlyError(e)}')),
                                 );
                               }
                             }
@@ -602,6 +604,10 @@ class _IslemlerPageState extends State<IslemlerPage> {
                 }
                 final durationMinutes =
                     int.tryParse(durationController.text.trim()) ?? 0;
+                final personelBilgi = _personeller
+                    .where((p) => selectedPersonelIds.contains(p.id))
+                    .map((p) => {'id': p.id, 'ad': p.name})
+                    .toList();
                 Navigator.of(context).pop(_OperationFormResult(
                   name: name,
                   price: parsedPrice,
@@ -610,6 +616,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
                   onlineActive: onlineActive,
                   mekanIds: selectedMekanIds.toList(),
                   personelIds: selectedPersonelIds.toList(),
+                  personelBilgi: personelBilgi,
                   malzemeKullan: malzemeKullan,
                   malzemeler: List<Map<String, dynamic>>.from(malzemeler),
                 ));
@@ -637,6 +644,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
         'onlineAktif': result.onlineActive,
         'mekanIds': result.mekanIds,
         'personelIds': result.personelIds,
+        'personelBilgi': result.personelBilgi,
         'malzemeKullan': result.malzemeKullan,
         'malzemeler': result.malzemeler,
         'createdAt': FieldValue.serverTimestamp(),
@@ -644,7 +652,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
       });
       _showSnack('İşlem eklendi.');
     } catch (e) {
-      _showSnack('İşlem eklenemedi: $e');
+      _showSnack('İşlem eklenemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -669,6 +677,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
               'onlineAktif': result.onlineActive,
               'mekanIds': result.mekanIds,
               'personelIds': result.personelIds,
+              'personelBilgi': result.personelBilgi,
               'malzemeKullan': result.malzemeKullan,
               'malzemeler': result.malzemeler,
               'updatedAt': FieldValue.serverTimestamp(),
@@ -677,7 +686,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
           );
       _showSnack('İşlem güncellendi.');
     } catch (e) {
-      _showSnack('İşlem güncellenemedi: $e');
+      _showSnack('İşlem güncellenemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -699,7 +708,7 @@ class _IslemlerPageState extends State<IslemlerPage> {
           .delete();
       _showSnack('İşlem silindi.');
     } catch (e) {
-      _showSnack('İşlem silinemedi: $e');
+      _showSnack('İşlem silinemedi: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -1157,6 +1166,7 @@ class _OperationFormResult {
     required this.onlineActive,
     required this.mekanIds,
     this.personelIds = const [],
+    this.personelBilgi = const [],
     this.malzemeKullan = false,
     this.malzemeler = const [],
   });
@@ -1168,6 +1178,7 @@ class _OperationFormResult {
   final bool onlineActive;
   final List<String> mekanIds;
   final List<String> personelIds;
+  final List<Map<String, dynamic>> personelBilgi;
   final bool malzemeKullan;
   final List<Map<String, dynamic>> malzemeler;
 }

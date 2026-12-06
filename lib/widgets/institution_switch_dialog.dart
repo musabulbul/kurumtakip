@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../controllers/institution_controller.dart';
 import '../controllers/user_controller.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class InstitutionSwitchResult {
   final bool reset;
@@ -84,8 +86,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
         final kisaAd = (data['kisaad'] ?? '').toString();
         return {
           'id': doc.id,
-          'displayName':
-              kisaAd.isNotEmpty ? '$kurumAdi ($kisaAd)' : kurumAdi,
+          'displayName': kisaAd.isNotEmpty ? '$kurumAdi ($kisaAd)' : kurumAdi,
           'kurumAdi': kurumAdi,
         };
       }).toList();
@@ -97,7 +98,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
     } catch (e) {
       setState(() {
         _loadingInstitutions = false;
-        _error = 'Kurumlar yüklenirken hata oluştu: $e';
+        _error = 'Kurumlar yüklenirken hata oluştu: ${friendlyError(e)}';
       });
     }
   }
@@ -131,7 +132,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
       });
     } catch (e) {
       setState(() {
-        _error = 'Roller yüklenirken hata oluştu: $e';
+        _error = 'Roller yüklenirken hata oluştu: ${friendlyError(e)}';
       });
     } finally {
       setState(() {
@@ -157,8 +158,9 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
     });
 
     try {
-      await widget.institutionController
-          .switchInstitution(_selectedInstitutionId!);
+      await widget.institutionController.switchInstitution(
+        _selectedInstitutionId!,
+      );
       widget.userController.impersonate(
         role: _selectedRole!,
         institutionId: _selectedInstitutionId!,
@@ -176,7 +178,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
       }
     } catch (e) {
       setState(() {
-        _error = 'Geçiş sırasında hata oluştu: $e';
+        _error = 'Geçiş sırasında hata oluştu: ${friendlyError(e)}';
         _submitting = false;
       });
     }
@@ -185,10 +187,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
   void _resetToOriginal() {
     widget.userController.clearImpersonation();
     widget.institutionController.clearImpersonation();
-    Navigator.pop(
-      context,
-      InstitutionSwitchResult(reset: true),
-    );
+    Navigator.pop(context, InstitutionSwitchResult(reset: true));
   }
 
   @override
@@ -200,8 +199,8 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
         child: _loadingInstitutions
             ? const Center(child: CircularProgressIndicator())
             : _institutions.isEmpty
-                ? const Center(child: Text('Kayıtlı kurum bulunamadı.'))
-                : SingleChildScrollView(
+            ? const Center(child: Text('Kayıtlı kurum bulunamadı.'))
+            : SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -272,7 +271,7 @@ class _InstitutionSwitchDialogState extends State<_InstitutionSwitchDialog> {
                     if (_error != null)
                       Text(
                         _error!,
-                        style: const TextStyle(color: Colors.red),
+                        style: TextStyle(color: context.colors.error),
                       ),
                   ],
                 ),

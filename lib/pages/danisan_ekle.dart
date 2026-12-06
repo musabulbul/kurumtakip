@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:kurum_takip/utils/org_terms.dart';
+import 'package:crypto/crypto.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -6,8 +9,11 @@ import 'package:kurum_takip/widgets/home_icon_button.dart';
 
 import '../controllers/institution_controller.dart';
 import '../controllers/user_controller.dart';
+import '../services/customer_service.dart';
 import '../utils/phone_utils.dart';
 import '../utils/text_utils.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class DanisanEklePage extends StatefulWidget {
   const DanisanEklePage({
@@ -30,8 +36,10 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
   final _dogumTarihiController = TextEditingController();
   final InstitutionController _kurum = Get.find<InstitutionController>();
   final UserController _user = Get.find<UserController>();
+  final CustomerService _customerService = CustomerService();
 
-  String? _selectedGender;
+  /// Tek cinsiyete hizmet veren kurumlarda ön tanımlı gelir, karmada boştur.
+  String? _selectedGender = Terms.defaultGender;
   DateTime? _selectedBirthDate;
   bool _submitting = false;
 
@@ -61,7 +69,7 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Danışan Ekle'),
+        title: Text('${Terms.one} Ekle'),
         actions: const [HomeIconButton()],
       ),
       body: SafeArea(
@@ -104,6 +112,7 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: _selectedGender,
+                    hint: const Text('Seçiniz'),
                     decoration: const InputDecoration(
                       labelText: 'Cinsiyet',
                       prefixIcon: Icon(Icons.person_search_outlined),
@@ -232,6 +241,24 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
     final normalizedPhone = normalizePhone(_telefonController.text.trim());
     final ekleyenAdi = '${_user.data['adi'] ?? ''} ${_user.data['soyadi'] ?? ''}'.trim();
 
+    if (normalizedPhone.isNotEmpty) {
+      final existing = await _customerService.findByPhone(
+        orgId: kurumKodu,
+        phone: normalizedPhone,
+      );
+      if (existing != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Bu telefon numarası zaten kayıtlı: ${existing.fullName}',
+            ),
+            backgroundColor: context.colors.error,
+          ),
+        );
+        return;
+      }
+    }
+
     setState(() {
       _submitting = true;
     });
@@ -241,14 +268,17 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
           .collection('kurumlar')
           .doc(kurumKodu)
           .collection('danisanlar');
-      final docRef = studentsRef.doc();
+      final digits = _customerService.normalizePhone(normalizedPhone);
+      final docRef = digits.isEmpty ? studentsRef.doc() : studentsRef.doc('online_${sha256.convert(utf8.encode(digits))}');
       final kayitTarihi = DateFormat('yyyy-MM-dd').format(DateTime.now());
 
-      await docRef.set({
+      await FirebaseFirestore.instance.runTransaction((transaction) async {
+        if ((await transaction.get(docRef)).exists) throw StateError('Bu telefonla ${Terms.lower} zaten kayıtlı.');
+        transaction.set(docRef, {
         'id': docRef.id,
         'adi': firstName,
         'soyadi': surname,
-        'telefon': normalizedPhone.isNotEmpty ? '+90$normalizedPhone' : '',
+        'telefon': normalizedPhone,
         if (_selectedGender != null) 'cinsiyet': _selectedGender,
         'adres': _adresController.text.trim(),
         'aciklama': _aciklamaController.text.trim(),
@@ -258,6 +288,7 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
         'kurumkodu': kurumKodu,
         if (ekleyenAdi.isNotEmpty) 'ekleyen': ekleyenAdi,
         'olusturulmaZamani': Timestamp.now(),
+        });
       });
 
       if (!mounted) {
@@ -269,7 +300,7 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Danışan kaydedilemedi: $error')),
+        SnackBar(content: Text('${Terms.one} kaydedilemedi: ${friendlyError(error)}')),
       );
     } finally {
       if (mounted) {

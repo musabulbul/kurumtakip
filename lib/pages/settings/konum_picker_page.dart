@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class KonumPickerPage extends StatefulWidget {
   const KonumPickerPage({super.key, this.initialLocation});
@@ -107,7 +108,7 @@ class _KonumPickerPageState extends State<KonumPickerPage> {
     } on TimeoutException {
       if (mounted) _showToast('Arama zaman aşımına uğradı.');
     } catch (e) {
-      if (mounted) _showToast('Arama hatası: $e');
+      if (mounted) _showToast('Arama hatası: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSearching = false);
     }

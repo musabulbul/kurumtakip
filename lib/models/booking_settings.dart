@@ -18,10 +18,17 @@ class BannerImage {
 
 // ─── Booking Ayarları ─────────────────────────────────────────────────────────
 
+/// Same default as the backend (`/booking/cancel`).
+const defaultCancelHoursBefore = 2;
+
 class BookingSettings {
   final bool enabled;
   final int maxDaysAhead;
   final int minHoursBefore;
+
+  /// Customers can cancel online until this many hours before the start;
+  /// 0 means until the appointment starts.
+  final int cancelHoursBefore;
   final int slotMinutes;
   final bool allowSameDay;
   final bool weekendOpen;
@@ -32,7 +39,7 @@ class BookingSettings {
   final String? successText;
 
   // AI Asistan ayarları
-  /// AI asistanın rezervasyon sayfasında görünüp görünmeyeceğini belirler.
+  /// AI asistanın randevu sayfasında görünüp görünmeyeceğini belirler.
   final bool aiAssistantEnabled;
   /// Asistana verilecek kuruma özel talimatlar ve ek bilgiler.
   final String? aiExtraContext;
@@ -47,6 +54,7 @@ class BookingSettings {
     required this.enabled,
     required this.maxDaysAhead,
     required this.minHoursBefore,
+    this.cancelHoursBefore = defaultCancelHoursBefore,
     required this.slotMinutes,
     required this.allowSameDay,
     required this.weekendOpen,
@@ -67,10 +75,14 @@ class BookingSettings {
       enabled: source['enabled'] == true,
       maxDaysAhead: (source['maxDaysAhead'] as num?)?.toInt() ?? 30,
       minHoursBefore: (source['minHoursBefore'] as num?)?.toInt() ?? 2,
+      cancelHoursBefore:
+          (source['cancelHoursBefore'] as num?)?.toInt() ??
+          defaultCancelHoursBefore,
       slotMinutes: (source['slotMinutes'] as num?)?.toInt() ?? 15,
       allowSameDay: source['allowSameDay'] != false,
       weekendOpen: source['weekendOpen'] == true,
-      authMode: (source['authMode'] as String?) == 'otp' ? 'otp' : 'phone_birthdate',
+      // Backend decides: 'whatsapp' (AI add-on + connected number) or 'birthdate'.
+      authMode: source['authMode'] == 'whatsapp' ? 'whatsapp' : 'birthdate',
       showServicePrices: source['showServicePrices'] == true,
       showAccountStatement: source['showAccountStatement'] == true,
       publicInfoText: source['publicInfoText'] as String?,
@@ -90,6 +102,7 @@ class BookingSettings {
       'enabled': enabled,
       'maxDaysAhead': maxDaysAhead,
       'minHoursBefore': minHoursBefore,
+      'cancelHoursBefore': cancelHoursBefore,
       'slotMinutes': slotMinutes,
       'allowSameDay': allowSameDay,
       'weekendOpen': weekendOpen,

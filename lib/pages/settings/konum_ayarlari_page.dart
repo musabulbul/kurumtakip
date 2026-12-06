@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:kurum_takip/widgets/home_icon_button.dart';
@@ -9,6 +10,7 @@ import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/permission_utils.dart';
 import 'konum_picker_page.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class KonumAyarlariPage extends StatefulWidget {
   const KonumAyarlariPage({super.key});
@@ -99,7 +101,7 @@ class _KonumAyarlariPageState extends State<KonumAyarlariPage> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Bilgiler yüklenemedi: $e';
+        _errorMessage = 'Bilgiler yüklenemedi: ${friendlyError(e)}';
       });
     }
   }
@@ -131,7 +133,7 @@ class _KonumAyarlariPageState extends State<KonumAyarlariPage> {
       _showSnack('Konum bilgileri kaydedildi.');
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Kaydetme başarısız: $e');
+      _showSnack('Kaydetme başarısız: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -299,7 +301,7 @@ class _KonumAyarlariPageState extends State<KonumAyarlariPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Haritadan konum seçerek danışanların kurumunuzu kolayca bulmasını sağlayabilirsiniz.',
+              'Haritadan konum seçerek ${Terms.manyGenitiveLower} kurumunuzu kolayca bulmasını sağlayabilirsiniz.',
               style: TextStyle(
                 fontSize: 13,
                 color: cs.onSurfaceVariant,

@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:kurum_takip/utils/permission_utils.dart';
+import 'phone_verification_service.dart';
 
 // ─── Model ────────────────────────────────────────────────────────────────────
 
@@ -20,7 +22,7 @@ class AppNotification {
 
   final String id;
 
-  /// Kısa başlık, örn. "Yeni Rezervasyon".
+  /// Kısa başlık, örn. "Yeni Randevu".
   final String baslik;
 
   /// Açıklama metni.
@@ -55,8 +57,8 @@ class AppNotification {
 
 class NotificationService {
   NotificationService({FirebaseFirestore? firestore, String? notifUrl})
-      : _firestore = firestore ?? FirebaseFirestore.instance,
-        _notifUrl = notifUrl ?? const String.fromEnvironment('NOTIFICATION_URL');
+    : _firestore = firestore ?? FirebaseFirestore.instance,
+      _notifUrl = notifUrl ?? backendBaseUrl;
 
   final FirebaseFirestore _firestore;
   final String _notifUrl;
@@ -88,8 +90,10 @@ class NotificationService {
     };
   }
 
-  CollectionReference<Map<String, dynamic>> _ref(String userId) =>
-      _firestore.collection('kullanicilar').doc(userId).collection('bildirimler');
+  CollectionReference<Map<String, dynamic>> _ref(String userId) => _firestore
+      .collection('kullanicilar')
+      .doc(userId)
+      .collection('bildirimler');
 
   bool _isSameUser(
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
@@ -104,31 +108,17 @@ class NotificationService {
     return uid == target || email == target;
   }
 
-  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _queryInstitutionUsers(
-    String kurumkodu,
-  ) async {
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+  _queryInstitutionUsers(String kurumkodu) async {
     final byKurumKodu = await _firestore
         .collection('kullanicilar')
         .where('kurumkodu', isEqualTo: kurumkodu)
         .get();
 
-    // Bazı eski/yeni kayıtlarda kurum alanı orgId olarak tutulabiliyor.
-    final byOrgId = await _firestore
-        .collection('kullanicilar')
-        .where('orgId', isEqualTo: kurumkodu)
-        .get();
-
-    final byId = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
-    for (final doc in byKurumKodu.docs) {
-      byId[doc.id] = doc;
-    }
-    for (final doc in byOrgId.docs) {
-      byId[doc.id] = doc;
-    }
-    return byId.values.toList(growable: false);
+    return byKurumKodu.docs;
   }
 
-  /// Rezervasyon açılış bildirimi ve atama bildirimi alıcılarını
+  /// Randevu açılış bildirimi ve atama bildirimi alıcılarını
   /// kullanıcı yetkilerine göre belirleyerek gönderir.
   Future<void> sendBookingNotifications({
     required String kurumkodu,
@@ -201,7 +191,8 @@ class NotificationService {
         }
 
         if (assignedDoc != null &&
-            (excludeUserId == null || !_isSameUser(assignedDoc, excludeUserId)) &&
+            (excludeUserId == null ||
+                !_isSameUser(assignedDoc, excludeUserId)) &&
             !recipients.contains(assignedDoc.id) &&
             canReceiveAssignedReservationNotifications(assignedDoc.data())) {
           _log('atanan kullanıcıya özel bildirim eklendi', {
@@ -220,7 +211,8 @@ class NotificationService {
           _log('atanan kullanıcıya özel bildirim gönderilmedi', {
             'assignedCandidate': assignedCandidate,
             'assignedFound': assignedDoc != null,
-            'alreadyRecipient': assignedDoc != null && recipients.contains(assignedDoc.id),
+            'alreadyRecipient':
+                assignedDoc != null && recipients.contains(assignedDoc.id),
           });
         }
       }
@@ -249,7 +241,10 @@ class NotificationService {
     }
     _log('canReceiveAssignmentNotification başladı', {'userId': trimmed});
     try {
-      final doc = await _firestore.collection('kullanicilar').doc(trimmed).get();
+      final doc = await _firestore
+          .collection('kullanicilar')
+          .doc(trimmed)
+          .get();
       if (doc.exists) {
         final allowed = canReceiveAssignedReservationNotifications(doc.data());
         _log('canReceiveAssignmentNotification doc detay', {
@@ -269,8 +264,9 @@ class NotificationService {
           .limit(1)
           .get();
       if (uidQuery.docs.isNotEmpty) {
-        final allowed =
-            canReceiveAssignedReservationNotifications(uidQuery.docs.first.data());
+        final allowed = canReceiveAssignedReservationNotifications(
+          uidQuery.docs.first.data(),
+        );
         _log('canReceiveAssignmentNotification uid detay', {
           'userId': uidQuery.docs.first.id,
           ..._permissionDebug(uidQuery.docs.first.data()),
@@ -288,8 +284,9 @@ class NotificationService {
           .limit(1)
           .get();
       if (emailQuery.docs.isNotEmpty) {
-        final allowed =
-            canReceiveAssignedReservationNotifications(emailQuery.docs.first.data());
+        final allowed = canReceiveAssignedReservationNotifications(
+          emailQuery.docs.first.data(),
+        );
         _log('canReceiveAssignmentNotification email detay', {
           'userId': emailQuery.docs.first.id,
           ..._permissionDebug(emailQuery.docs.first.data()),
@@ -300,7 +297,9 @@ class NotificationService {
         });
         return allowed;
       }
-      _log('canReceiveAssignmentNotification kullanıcı bulunamadı', {'userId': trimmed});
+      _log('canReceiveAssignmentNotification kullanıcı bulunamadı', {
+        'userId': trimmed,
+      });
       return false;
     } catch (e) {
       _log('canReceiveAssignmentNotification hata', {
@@ -364,13 +363,15 @@ class NotificationService {
   }) async {
     try {
       final endpoint = '$_notifUrl/send-fcm';
-      _log('_sendFcm başladı', {
-        'uid': userId,
-        'endpoint': endpoint,
-      });
+      _log('_sendFcm başladı', {'uid': userId, 'endpoint': endpoint});
       final response = await http.post(
         Uri.parse(endpoint),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          if (FirebaseAuth.instance.currentUser != null)
+            'Authorization':
+                'Bearer ${await FirebaseAuth.instance.currentUser!.getIdToken()}',
+        },
         body: jsonEncode({'userId': userId, 'title': baslik, 'body': mesaj}),
       );
       final responseBody = response.body.length > 500
@@ -415,42 +416,53 @@ class NotificationService {
           .where('kurumkodu', isEqualTo: kurumkodu)
           .get();
 
-      debugPrint('[Notif] kullanicilar sorgusu döndü — ${snapshot.docs.length} belge bulundu.');
+      debugPrint(
+        '[Notif] kullanicilar sorgusu döndü — ${snapshot.docs.length} belge bulundu.',
+      );
 
       final futures = <Future<void>>[];
       for (final doc in snapshot.docs) {
         final data = doc.data();
         final rolRaw = (data['rol'] as String? ?? '').trim();
         final uid = (data['uid'] as String? ?? '').trim();
-        debugPrint('[Notif]   belge=${doc.id} | rol="$rolRaw" | uid="$uid" | docId="${doc.id}"');
+        debugPrint(
+          '[Notif]   belge=${doc.id} | rol="$rolRaw" | uid="$uid" | docId="${doc.id}"',
+        );
 
         if (!isManagerUser(data)) {
           debugPrint('[Notif]   → yönetici değil, atlandı.');
           continue;
         }
         if (!canReceiveAllReservationNotifications(data)) {
-          debugPrint('[Notif]   → yöneticide tüm rezervasyon bildirimi yetkisi yok, atlandı.');
+          debugPrint(
+            '[Notif]   → yöneticide tüm randevu bildirimi yetkisi yok, atlandı.',
+          );
           continue;
         }
         // Bildirim çanı user.data['uid']'i kullanır; UserController bunu
         // doc.id (Firestore document ID) ile üzerine yazar, bu yüzden doc.id kullanıyoruz.
         final docId = doc.id;
-        if (excludeUserId != null && (docId == excludeUserId || uid == excludeUserId)) {
+        if (excludeUserId != null &&
+            (docId == excludeUserId || uid == excludeUserId)) {
           debugPrint('[Notif]   → tetikleyen kişi, atlandı.');
           continue;
         }
 
         debugPrint('[Notif]   → bildirim gönderiliyor docId=$docId');
-        futures.add(sendToUser(
-          userId: docId,
-          baslik: baslik,
-          mesaj: mesaj,
-          tip: tip,
-          veri: veri,
-        ));
+        futures.add(
+          sendToUser(
+            userId: docId,
+            baslik: baslik,
+            mesaj: mesaj,
+            tip: tip,
+            veri: veri,
+          ),
+        );
       }
       await Future.wait(futures);
-      debugPrint('[Notif] sendToManagers tamamlandı — ${futures.length} bildirim gönderildi.');
+      debugPrint(
+        '[Notif] sendToManagers tamamlandı — ${futures.length} bildirim gönderildi.',
+      );
     } catch (e, st) {
       debugPrint('[Notif] sendToManagers HATA: $e\n$st');
     }
@@ -494,8 +506,7 @@ class NotificationService {
   Future<void> markAllRead(String userId) async {
     if (userId.isEmpty) return;
     try {
-      final unread =
-          await _ref(userId).where('okundu', isEqualTo: false).get();
+      final unread = await _ref(userId).where('okundu', isEqualTo: false).get();
       if (unread.docs.isEmpty) return;
       final batch = _firestore.batch();
       for (final doc in unread.docs) {
@@ -503,10 +514,7 @@ class NotificationService {
       }
       await batch.commit();
     } catch (e) {
-      _log('markAllRead hata', {
-        'userId': userId,
-        'error': e.toString(),
-      });
+      _log('markAllRead hata', {'userId': userId, 'error': e.toString()});
     }
   }
 }

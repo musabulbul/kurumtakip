@@ -4,17 +4,16 @@ import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:http/http.dart' as http;
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
+import '../../services/ai_proxy_service.dart';
 import '../../models/booking_settings.dart';
 import '../../models/org_public_profile.dart';
 import '../../models/org_service.dart';
 import '../../services/booking_api_service.dart';
 import '../../services/gemini_service.dart';
 
-/// AI rezervasyon asistanı.
+/// AI randevu asistanı.
 /// Mod seçimi olmadan doğrudan sohbet ekranı açılır.
 /// Metin girişi ve sesli konuşma aynı ekranda yan yana çalışır.
 /// Danışan doğrulaması sohbet akışı içinde Gemini araçları üzerinden yapılır.
@@ -27,6 +26,8 @@ class AiBookingAssistant extends StatefulWidget {
     required this.bookingSettings,
     required this.workingHours,
     this.aiExtraContext,
+    this.mekanlar = const [],
+    this.availableStaff = const [],
   });
 
   final OrgPublicProfile orgProfile;
@@ -37,6 +38,8 @@ class AiBookingAssistant extends StatefulWidget {
 
   /// Yönetici tarafından tanımlanan kuruma özel talimatlar.
   final String? aiExtraContext;
+  final List<Map<String, dynamic>> mekanlar;
+  final List<Map<String, dynamic>> availableStaff;
 
   @override
   State<AiBookingAssistant> createState() => _AiBookingAssistantState();
@@ -64,11 +67,6 @@ class _AiBookingAssistantState extends State<AiBookingAssistant> {
   final AudioPlayer _audioPlayer = AudioPlayer();
   bool _isSpeaking = false;
   bool _voiceReplyEnabled = false;
-  String? _cachedApiKey;
-
-  static const _ttsEndpoint =
-      'https://generativelanguage.googleapis.com/v1beta/models/'
-      'gemini-2.5-pro-preview-tts:generateContent';
 
   @override
   void initState() {
@@ -80,6 +78,8 @@ class _AiBookingAssistantState extends State<AiBookingAssistant> {
       bookingSettings: widget.bookingSettings,
       workingHours: widget.workingHours,
       aiExtraContext: widget.aiExtraContext,
+      mekanlar: widget.mekanlar,
+      availableStaff: widget.availableStaff,
     );
     _initAudio();
     _initSpeech();
@@ -136,22 +136,6 @@ class _AiBookingAssistantState extends State<AiBookingAssistant> {
 
   // ── API Anahtarı ─────────────────────────────────────────────────────────
 
-  Future<String> _getApiKey() async {
-    if (_cachedApiKey != null) return _cachedApiKey!;
-    const compiled =
-        String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
-    if (compiled.isNotEmpty) {
-      _cachedApiKey = compiled;
-      return _cachedApiKey!;
-    }
-    try {
-      if (!dotenv.isInitialized) await dotenv.load(fileName: '.env');
-      _cachedApiKey = dotenv.env['GEMINI_API_KEY'] ?? '';
-    } catch (_) {
-      _cachedApiKey = '';
-    }
-    return _cachedApiKey!;
-  }
 
   // ── Gemini TTS ───────────────────────────────────────────────────────────
 
@@ -200,15 +184,12 @@ class _AiBookingAssistantState extends State<AiBookingAssistant> {
   Future<void> _speak(String text) async {
     if (!_voiceReplyEnabled || text.isEmpty) return;
     final truncated = _truncateToWords(text, 150);
-    final apiKey = await _getApiKey();
-    if (apiKey.isEmpty) return;
 
     if (mounted) setState(() => _isSpeaking = true);
     try {
-      final res = await http.post(
-        Uri.parse('$_ttsEndpoint?key=$apiKey'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
+      final res = await AiProxyService.generate(
+        orgId: widget.orgProfile.id, tts: true,
+        request: {
           'contents': [
             {
               'parts': [
@@ -224,7 +205,7 @@ class _AiBookingAssistantState extends State<AiBookingAssistant> {
               }
             }
           }
-        }),
+        },
       );
 
       if (res.statusCode == 200) {

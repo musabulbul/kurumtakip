@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'ai_platform_settings_page.dart';
+import 'online_service_rules.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -10,6 +13,8 @@ import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../models/booking_settings.dart';
 import '../../utils/permission_utils.dart';
+import '../../utils/membership.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class OnlineBookingSettingsPage extends StatefulWidget {
   const OnlineBookingSettingsPage({super.key});
@@ -19,8 +24,7 @@ class OnlineBookingSettingsPage extends StatefulWidget {
       _OnlineBookingSettingsPageState();
 }
 
-class _OnlineBookingSettingsPageState
-    extends State<OnlineBookingSettingsPage> {
+class _OnlineBookingSettingsPageState extends State<OnlineBookingSettingsPage> {
   final _user = Get.find<UserController>();
   final _institution = Get.find<InstitutionController>();
 
@@ -31,14 +35,13 @@ class _OnlineBookingSettingsPageState
   // Genel
   bool _bookingEnabled = false;
   final _slugController = TextEditingController();
-  bool _hasSmsProvider = false;
 
   // Doğrulama
-  String _authMode = 'phone_birthdate';
 
   // Kurallar
   int _maxDaysAhead = 30;
   int _minHoursBefore = 2;
+  int _cancelHoursBefore = defaultCancelHoursBefore;
   int _slotMinutes = 30;
   bool _allowSameDay = true;
   bool _weekendOpen = false;
@@ -54,7 +57,9 @@ class _OnlineBookingSettingsPageState
 
   // AI Asistan
   bool _aiAssistantEnabled = false;
-  final _aiExtraContextController = TextEditingController();
+
+  /// The booking AI assistant is part of the Mebs AI add-on.
+  bool _aiAddonActive = false;
 
   // Görseller
   String _logoUrl = '';
@@ -70,6 +75,9 @@ class _OnlineBookingSettingsPageState
   final Map<int, bool> _dayOpen = {};
   final Map<int, String> _dayStart = {};
   final Map<int, String> _dayEnd = {};
+  // Additional windows (e.g. after a lunch break) are not edited here but must
+  // survive a save; only the first window is shown in this screen.
+  final Map<int, List<Map<String, dynamic>>> _extraWindows = {};
   List<String> _closedDates = [];
 
   static const _dayNames = {
@@ -95,7 +103,8 @@ class _OnlineBookingSettingsPageState
       if (!isManagerUser(_user.data)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Bu sayfaya sadece yöneticiler erişebilir.')),
+            content: Text('Bu sayfaya sadece yöneticiler erişebilir.'),
+          ),
         );
         Navigator.of(context).maybePop();
         return;
@@ -109,15 +118,13 @@ class _OnlineBookingSettingsPageState
     _slugController.dispose();
     _publicInfoController.dispose();
     _successTextController.dispose();
-    _aiExtraContextController.dispose();
     for (final c in _bannerCaptions) {
       c.dispose();
     }
     super.dispose();
   }
 
-  String _institutionId() =>
-      (_institution.data['kurumkodu'] ?? '').toString();
+  String _institutionId() => (_institution.data['kurumkodu'] ?? '').toString();
 
   Map<String, dynamic> _asMap(dynamic v) {
     if (v is Map<String, dynamic>) return v;
@@ -151,24 +158,22 @@ class _OnlineBookingSettingsPageState
           : _asMap(_asMap(data['settings'])['onlineBooking']);
 
       _bookingEnabled = data['bookingEnabled'] == true;
+      _aiAddonActive = Membership.of(data).aiActive;
       _slugController.text = (data['slug'] as String?) ?? '';
-      _hasSmsProvider =
-          (data['smsProviderId'] as String?)?.trim().isNotEmpty == true;
 
-      _authMode =
-          (bs['authMode'] as String?) == 'otp' ? 'otp' : 'phone_birthdate';
       _showServicePrices = bs['showServicePrices'] == true;
       _showAccountStatement = bs['showAccountStatement'] == true;
       _allowStaffSelection = bs['allowStaffSelection'] == true;
       _maxDaysAhead = (bs['maxDaysAhead'] as num?)?.toInt() ?? 30;
       _minHoursBefore = (bs['minHoursBefore'] as num?)?.toInt() ?? 2;
+      _cancelHoursBefore =
+          (bs['cancelHoursBefore'] as num?)?.toInt() ?? defaultCancelHoursBefore;
       _slotMinutes = (bs['slotMinutes'] as num?)?.toInt() ?? 30;
       _allowSameDay = bs['allowSameDay'] != false;
       _weekendOpen = bs['weekendOpen'] == true;
       _publicInfoController.text = (bs['publicInfoText'] as String?) ?? '';
       _successTextController.text = (bs['successText'] as String?) ?? '';
       _aiAssistantEnabled = bs['aiAssistantEnabled'] == true;
-      _aiExtraContextController.text = (bs['aiExtraContext'] as String?) ?? '';
 
       // Görseller
       _logoUrl = (data['logoUrl'] as String?) ?? '';
@@ -187,10 +192,13 @@ class _OnlineBookingSettingsPageState
       for (var i = 1; i <= 7; i++) {
         final cfg = wh.days[i];
         _dayOpen[i] = cfg?.isOpen ?? (i <= 5);
-        final win =
-            cfg?.windows.isNotEmpty == true ? cfg!.windows.first : null;
+        final win = cfg?.windows.isNotEmpty == true ? cfg!.windows.first : null;
         _dayStart[i] = win?.start ?? '09:00';
         _dayEnd[i] = win?.end ?? '18:00';
+        _extraWindows[i] = (cfg?.windows ?? const [])
+            .skip(1)
+            .map((w) => w.toMap())
+            .toList();
       }
       _closedDates = List<String>.from(wh.closedDates);
 
@@ -199,7 +207,7 @@ class _OnlineBookingSettingsPageState
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Ayarlar yüklenemedi: $e';
+        _errorMessage = 'Ayarlar yüklenemedi: ${friendlyError(e)}';
       });
     }
   }
@@ -211,17 +219,38 @@ class _OnlineBookingSettingsPageState
       _showSnack('Kurum bilgisine ulaşılamadı.');
       return;
     }
+    const dayNames = [
+      '',
+      'Pazartesi',
+      'Salı',
+      'Çarşamba',
+      'Perşembe',
+      'Cuma',
+      'Cumartesi',
+      'Pazar',
+    ];
+    for (var i = 1; i <= 7; i++) {
+      if ((_dayOpen[i] ?? false) &&
+          (_dayStart[i] ?? '09:00').compareTo(_dayEnd[i] ?? '18:00') >= 0) {
+        _showSnack(
+          '${dayNames[i]}: başlangıç saati bitiş saatinden önce olmalı.',
+        );
+        return;
+      }
+    }
     setState(() => _isSaving = true);
     try {
       final whMap = <String, dynamic>{};
       for (var i = 1; i <= 7; i++) {
+        final end = _dayEnd[i] ?? '18:00';
         whMap['$i'] = {
           'isOpen': _dayOpen[i] ?? false,
           'windows': [
-            {
-              'start': _dayStart[i] ?? '09:00',
-              'end': _dayEnd[i] ?? '18:00',
-            }
+            {'start': _dayStart[i] ?? '09:00', 'end': end},
+            // Keep later windows that still start after the edited first one.
+            ...(_extraWindows[i] ?? const []).where(
+              (w) => (w['start'] ?? '').toString().compareTo(end) >= 0,
+            ),
           ],
         };
       }
@@ -233,64 +262,61 @@ class _OnlineBookingSettingsPageState
         return {'url': url, 'caption': _bannerCaptions[i].text.trim()};
       }).whereType<Map<String, dynamic>>().toList();
 
-      await FirebaseFirestore.instance
-          .collection('kurumlar')
-          .doc(id)
-          .set(
-            {
-              'bookingEnabled': _bookingEnabled,
-              'logoUrl': _logoUrl,
-              'bookingSettings': {
-                'enabled': _bookingEnabled,
-                'authMode': _authMode,
-                'showServicePrices': _showServicePrices,
-                'showAccountStatement': _showAccountStatement,
-                'allowStaffSelection': _allowStaffSelection,
-                'maxDaysAhead': _maxDaysAhead,
-                'minHoursBefore': _minHoursBefore,
-                'slotMinutes': _slotMinutes,
-                'allowSameDay': _allowSameDay,
-                'weekendOpen': _weekendOpen,
-                'publicInfoText': _publicInfoController.text.trim(),
-                'successText': _successTextController.text.trim(),
-                'aiAssistantEnabled': _aiAssistantEnabled,
-                'aiExtraContext': _aiExtraContextController.text.trim(),
-                'bannerImages': bannerList,
-              },
-              'workingHours': whMap,
-            },
-            SetOptions(merge: true),
-          );
+      await FirebaseFirestore.instance.collection('kurumlar').doc(id).set({
+        'bookingEnabled': _bookingEnabled,
+        'logoUrl': _logoUrl,
+        'bookingSettings': {
+          'enabled': _bookingEnabled,
+          'showServicePrices': _showServicePrices,
+          'showAccountStatement': _showAccountStatement,
+          'allowStaffSelection': _allowStaffSelection,
+          'maxDaysAhead': _maxDaysAhead,
+          'minHoursBefore': _minHoursBefore,
+          'cancelHoursBefore': _cancelHoursBefore,
+          'slotMinutes': _slotMinutes,
+          'allowSameDay': _allowSameDay,
+          'weekendOpen': _weekendOpen,
+          'publicInfoText': _publicInfoController.text.trim(),
+          'successText': _successTextController.text.trim(),
+          'aiAssistantEnabled': _aiAssistantEnabled,
+          'bannerImages': bannerList,
+        },
+        'workingHours': whMap,
+      }, SetOptions(merge: true));
       if (!mounted) return;
       _showSnack('Ayarlar kaydedildi.');
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Kaydetme başarısız: $e');
+      _showSnack('Kaydetme başarısız: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
   }
 
-  void _showSnack(String msg) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(msg)));
+  void _showSnack(String msg) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
 
   // ── Görsel Yükleme ───────────────────────────────────────────────────────────
 
   Future<String?> _uploadImage(String storagePath) async {
     try {
       final picker = ImagePicker();
-      final xFile =
-          await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+      final xFile = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
       if (xFile == null) return null;
 
       setState(() => _isUploadingImage = true);
       final bytes = await xFile.readAsBytes();
       final ref = FirebaseStorage.instance.ref(storagePath);
       final task = await ref.putData(
-          bytes, SettableMetadata(contentType: 'image/jpeg'));
+        bytes,
+        SettableMetadata(contentType: 'image/jpeg'),
+      );
       return await task.ref.getDownloadURL();
     } catch (e) {
-      if (mounted) _showSnack('Görsel yüklenemedi: $e');
+      if (mounted) _showSnack('Görsel yüklenemedi: ${friendlyError(e)}');
       return null;
     } finally {
       if (mounted) setState(() => _isUploadingImage = false);
@@ -309,9 +335,10 @@ class _OnlineBookingSettingsPageState
           Text(
             'Logo',
             style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: cs.onSurface),
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              color: cs.onSurface,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -324,8 +351,7 @@ class _OnlineBookingSettingsPageState
             isUploading: _isUploadingImage,
             cs: cs,
             onUpload: () async {
-              final url =
-                  await _uploadImage('$id/booking/logo.jpg');
+              final url = await _uploadImage('$id/booking/logo.jpg');
               if (url != null) setState(() => _logoUrl = url);
             },
             onRemove: () => setState(() => _logoUrl = ''),
@@ -337,9 +363,10 @@ class _OnlineBookingSettingsPageState
           Text(
             'Tanıtım Görselleri',
             style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: cs.onSurface),
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              color: cs.onSurface,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -377,7 +404,9 @@ class _OnlineBookingSettingsPageState
                 Text(
                   'Görsel ${i + 1}',
                   style: const TextStyle(
-                      fontWeight: FontWeight.w500, fontSize: 13),
+                    fontWeight: FontWeight.w500,
+                    fontSize: 13,
+                  ),
                 ),
               ],
             ),
@@ -388,8 +417,7 @@ class _OnlineBookingSettingsPageState
               isUploading: _isUploadingImage,
               cs: cs,
               onUpload: () async {
-                final url = await _uploadImage(
-                    '$id/booking/banner_$i.jpg');
+                final url = await _uploadImage('$id/booking/banner_$i.jpg');
                 if (url != null) setState(() => _bannerUrls[i] = url);
               },
               onRemove: () => setState(() => _bannerUrls[i] = ''),
@@ -404,7 +432,9 @@ class _OnlineBookingSettingsPageState
     final current = isStart ? _dayStart[day]! : _dayEnd[day]!;
     final parts = current.split(':');
     final initial = TimeOfDay(
-        hour: int.parse(parts[0]), minute: int.parse(parts[1]));
+      hour: int.parse(parts[0]),
+      minute: int.parse(parts[1]),
+    );
     final picked = await showTimePicker(
       context: context,
       initialTime: initial,
@@ -447,7 +477,18 @@ class _OnlineBookingSettingsPageState
     try {
       final d = DateTime.parse(iso);
       const m = [
-        'Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara'
+        'Oca',
+        'Şub',
+        'Mar',
+        'Nis',
+        'May',
+        'Haz',
+        'Tem',
+        'Ağu',
+        'Eyl',
+        'Eki',
+        'Kas',
+        'Ara',
       ];
       return '${d.day} ${m[d.month - 1]} ${d.year}';
     } catch (_) {
@@ -468,52 +509,55 @@ class _OnlineBookingSettingsPageState
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _errorMessage != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(_errorMessage!,
-                        style: TextStyle(color: cs.error)),
-                  ),
-                )
-              : Stack(
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_errorMessage!, style: TextStyle(color: cs.error)),
+              ),
+            )
+          : Stack(
+              children: [
+                ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                   children: [
-                    ListView(
-                      padding:
-                          const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                      children: [
-                        _StatusCard(
-                          enabled: _bookingEnabled,
-                          onChanged: (v) =>
-                              setState(() => _bookingEnabled = v),
-                        ),
-                        const SizedBox(height: 16),
-                        _buildSlugCard(cs),
-                        const SizedBox(height: 16),
-                        _buildAuthCard(),
-                        const SizedBox(height: 16),
-                        _buildRulesCard(),
-                        const SizedBox(height: 16),
-                        _buildDisplayCard(),
-                        const SizedBox(height: 16),
-                        _buildTextsCard(),
-                        const SizedBox(height: 16),
-                        _buildAiAssistantCard(cs),
-                        const SizedBox(height: 16),
-                        _buildImagesCard(cs),
-                        const SizedBox(height: 16),
-                        _buildWorkingHoursCard(cs),
-                        const SizedBox(height: 16),
-                        _buildClosedDatesCard(cs),
-                      ],
+                    _StatusCard(
+                      enabled: _bookingEnabled,
+                      onChanged: (v) => setState(() => _bookingEnabled = v),
                     ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: _buildSaveBar(cs),
+                    const SizedBox(height: 16),
+                    _buildSlugCard(cs),
+                    const SizedBox(height: 16),
+                    _buildAuthCard(),
+                    const SizedBox(height: 16),
+                    _buildRulesCard(),
+                    const SizedBox(height: 16),
+                    _Section(
+                      title: 'Hizmet Kuralları',
+                      icon: Icons.rule_folder_outlined,
+                      child: OnlineServiceRulesCard(orgId: _institutionId()),
                     ),
+                    const SizedBox(height: 16),
+                    _buildDisplayCard(),
+                    const SizedBox(height: 16),
+                    _buildTextsCard(),
+                    const SizedBox(height: 16),
+                    _buildAiAssistantCard(cs),
+                    const SizedBox(height: 16),
+                    _buildImagesCard(cs),
+                    const SizedBox(height: 16),
+                    _buildWorkingHoursCard(cs),
+                    const SizedBox(height: 16),
+                    _buildClosedDatesCard(cs),
                   ],
                 ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _buildSaveBar(cs),
+                ),
+              ],
+            ),
     );
   }
 
@@ -543,14 +587,15 @@ class _OnlineBookingSettingsPageState
                         : 'randevu.mebs.com.tr/$slug',
                     style: TextStyle(
                       fontSize: 13,
-                      color: slug.isEmpty
-                          ? cs.onSurfaceVariant
-                          : cs.onSurface,
+                      color: slug.isEmpty ? cs.onSurfaceVariant : cs.onSurface,
                     ),
                   ),
                 ),
-                Icon(Icons.lock_outline_rounded,
-                    size: 15, color: cs.onSurfaceVariant),
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 15,
+                  color: cs.onSurfaceVariant,
+                ),
               ],
             ),
           ),
@@ -564,8 +609,9 @@ class _OnlineBookingSettingsPageState
             onPressed: slug.isEmpty
                 ? null
                 : () {
-                    Clipboard.setData(ClipboardData(
-                        text: 'https://randevu.mebs.com.tr/$slug'));
+                    Clipboard.setData(
+                      ClipboardData(text: 'https://randevu.mebs.com.tr/$slug'),
+                    );
                     _showSnack('Link kopyalandı.');
                   },
             icon: const Icon(Icons.copy_rounded, size: 18),
@@ -578,89 +624,61 @@ class _OnlineBookingSettingsPageState
 
   Widget _buildAuthCard() {
     final cs = Theme.of(context).colorScheme;
+    Widget line(IconData icon, String title, String text, bool active) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: active ? cs.primary : cs.outline),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    active ? '$title (kullanılıyor)' : title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: active ? cs.primary : null,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(text, style: const TextStyle(fontSize: 12)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return _Section(
-      title: 'Kimlik Doğrulama',
+      title: 'Giriş Yöntemi',
       icon: Icons.verified_user_rounded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (!_hasSmsProvider) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: cs.errorContainer.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: cs.error.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.sms_failed_outlined, size: 18, color: cs.error),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: RichText(
-                      text: TextSpan(
-                        style: TextStyle(fontSize: 12, color: cs.onErrorContainer),
-                        children: const [
-                          TextSpan(
-                            text: 'SMS sağlayıcınız mevcut değildir. '
-                                'SMS gönderebilmek için temsilcinizle iletişime geçiniz.\n',
-                          ),
-                          TextSpan(
-                            text: 'mebssoftware@gmail.com',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
-          Opacity(
-            opacity: _hasSmsProvider ? 1.0 : 0.45,
-            child: IgnorePointer(
-              ignoring: !_hasSmsProvider,
-              child: _AuthOptionTile(
-                value: 'otp',
-                groupValue: _authMode,
-                icon: Icons.sms_rounded,
-                title: 'SMS Kodu (OTP)',
-                subtitle: 'Danışanın telefonuna doğrulama kodu gönderilir',
-                onChanged: (v) => setState(() => _authMode = v),
-              ),
-            ),
+          line(
+            Icons.chat_rounded,
+            'WhatsApp kodu',
+            'Mebs AI eklentisi ve bağlı WhatsApp Business numarası olan kurumlarda '
+                '${Terms.lower} telefonuna WhatsApp ile tek kullanımlık kod gider.',
+            _aiAddonActive,
           ),
-          const SizedBox(height: 8),
-          _AuthOptionTile(
-            value: 'phone_birthdate',
-            groupValue: _authMode,
-            icon: Icons.cake_rounded,
-            title: 'Telefon + Doğum Tarihi',
-            subtitle: 'SMS gönderilmez, doğum tarihi ile kimlik doğrulanır',
-            onChanged: (v) => setState(() => _authMode = v),
+          line(
+            Icons.cake_rounded,
+            'Telefon + doğum tarihi',
+            '${Terms.one} telefon numarası ve kayıttaki doğum tarihiyle giriş yapar. '
+                'Kayıtta doğum tarihi yoksa ilk online girişte girilen tarih kaydedilir; '
+                'sonraki girişlerde bu tarih istenir.',
+            !_aiAddonActive,
           ),
-          if (_authMode == 'otp' && _hasSmsProvider) ...[
-            const SizedBox(height: 16),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_outline_rounded, size: 15, color: cs.secondary),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'OTP kodu gönderimi için kurumun kayıtlı SMS sağlayıcısı kullanılır. '
-                    'Mesaj formatı: "[Kurum adı] online sistemine giris kodunuz: XXXXXX"',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
+          if (_aiAddonActive)
+            Text(
+              'WhatsApp numaranız henüz bağlanmadıysa giriş telefon + doğum tarihiyle yapılır.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             ),
-          ],
         ],
       ),
     );
@@ -668,7 +686,7 @@ class _OnlineBookingSettingsPageState
 
   Widget _buildRulesCard() {
     return _Section(
-      title: 'Rezervasyon Kuralları',
+      title: 'Randevu Kuralları',
       icon: Icons.rule_rounded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -703,8 +721,30 @@ class _OnlineBookingSettingsPageState
               return ChoiceChip(
                 label: Text(h == 0 ? 'Yok' : '${h}s'),
                 selected: _minHoursBefore == h,
-                onSelected: (_) =>
-                    setState(() => _minHoursBefore = h),
+                onSelected: (_) => setState(() => _minHoursBefore = h),
+              );
+            }).toList(),
+          ),
+          const Divider(height: 24),
+          // cancelHoursBefore
+          const Text('Online iptal: randevudan en az (saat) önce'),
+          const SizedBox(height: 4),
+          Text(
+            'Bu süreden sonra ${Terms.lower} randevusunu online iptal edemez; kurumu araması gerekir.',
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [0, 1, 2, 4, 6, 12, 24, 48].map((h) {
+              return ChoiceChip(
+                label: Text(h == 0 ? 'Başlayana kadar' : '${h}s'),
+                selected: _cancelHoursBefore == h,
+                onSelected: (_) => setState(() => _cancelHoursBefore = h),
               );
             }).toList(),
           ),
@@ -750,28 +790,27 @@ class _OnlineBookingSettingsPageState
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Hizmet fiyatlarını göster'),
-            subtitle: const Text(
-                'Danışan randevu sayfasında hizmet fiyatlarını görebilir'),
+            subtitle: Text(
+              '${Terms.one} randevu sayfasında hizmet fiyatlarını görebilir',
+            ),
             value: _showServicePrices,
             onChanged: (v) => setState(() => _showServicePrices = v),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Hesap ekstresi göster'),
-            subtitle: const Text(
-                'Danışan bakiye ve ödeme durumunu görebilir'),
+            subtitle: Text('${Terms.one} bakiye ve ödeme durumunu görebilir'),
             value: _showAccountStatement,
-            onChanged: (v) =>
-                setState(() => _showAccountStatement = v),
+            onChanged: (v) => setState(() => _showAccountStatement = v),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Personel seçimine izin ver'),
-            subtitle: const Text(
-                'Danışan randevu sırasında hizmet için tanımlı personeli seçebilir'),
+            subtitle: Text(
+              '${Terms.one} randevu sırasında hizmet için tanımlı personeli seçebilir',
+            ),
             value: _allowStaffSelection,
-            onChanged: (v) =>
-                setState(() => _allowStaffSelection = v),
+            onChanged: (v) => setState(() => _allowStaffSelection = v),
           ),
         ],
       ),
@@ -787,9 +826,9 @@ class _OnlineBookingSettingsPageState
           TextField(
             controller: _publicInfoController,
             maxLines: 3,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Randevu sayfası bilgi metni',
-              hintText: 'Randevu öncesi danışanlara gösterilecek bilgi...',
+              hintText: 'Randevu öncesi ${Terms.manyDativeLower} gösterilecek bilgi...',
               alignLabelWithHint: true,
             ),
           ),
@@ -810,7 +849,7 @@ class _OnlineBookingSettingsPageState
 
   Widget _buildAiAssistantCard(ColorScheme cs) {
     return _Section(
-      title: 'AI Rezervasyon Asistanı',
+      title: 'AI Randevu Asistanı',
       icon: Icons.smart_toy_rounded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -830,14 +869,15 @@ class _OnlineBookingSettingsPageState
               ),
             ),
             child: SwitchListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 2,
+              ),
               secondary: Icon(
                 _aiAssistantEnabled
                     ? Icons.smart_toy_rounded
                     : Icons.smart_toy_outlined,
-                color:
-                    _aiAssistantEnabled ? cs.primary : cs.onSurfaceVariant,
+                color: _aiAssistantEnabled ? cs.primary : cs.onSurfaceVariant,
               ),
               title: Text(
                 _aiAssistantEnabled ? 'AI Asistan aktif' : 'AI Asistan pasif',
@@ -849,8 +889,10 @@ class _OnlineBookingSettingsPageState
                 ),
               ),
               subtitle: Text(
-                _aiAssistantEnabled
-                    ? 'Danışanlar yapay zeka ile randevu alabilir'
+                !_aiAddonActive
+                    ? 'Mebs AI paketi gerekir. Paket yokken randevu sayfasında AI sekmesi gösterilmez; online randevu normal çalışır.'
+                    : _aiAssistantEnabled
+                    ? '${Terms.many} yapay zeka ile randevu alabilir'
                     : 'Randevu sayfasında AI sekmesi gösterilmez',
                 style: TextStyle(
                   fontSize: 12,
@@ -859,136 +901,30 @@ class _OnlineBookingSettingsPageState
                       : cs.onSurfaceVariant.withValues(alpha: 0.7),
                 ),
               ),
-              value: _aiAssistantEnabled,
-              onChanged: (v) => setState(() => _aiAssistantEnabled = v),
+              value: _aiAssistantEnabled && _aiAddonActive,
+              onChanged: _aiAddonActive
+                  ? (v) => setState(() => _aiAssistantEnabled = v)
+                  : null,
             ),
           ),
 
-          // Ek talimatlar alanı (yalnızca asistan aktifken gösterilir)
-          AnimatedSize(
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeInOut,
-            child: _aiAssistantEnabled
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 20),
-                      const Divider(height: 1),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Icon(Icons.tune_rounded,
-                              size: 16, color: cs.primary),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'Asistana Özel Talimatlar',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 14),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Asistanın nasıl davranacağını, hangi bilgileri '
-                        'kullanacağını buraya yazın. Bu bilgiler yalnızca '
-                        'AI asistanın sistem promptuna eklenir.',
-                        style: TextStyle(
-                            fontSize: 12, color: cs.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _aiExtraContextController,
-                        maxLines: 6,
-                        maxLength: 1500,
-                        decoration: const InputDecoration(
-                          hintText:
-                              'Örnek:\n'
-                              '• Cihazlar: Syneron Candela GentleMax Pro, 755nm Alexandrite + 1064nm Nd:YAG\n'
-                              '• Müşterileri öncelikle lazer epilasyon hizmetine yönlendir\n'
-                              '• 18 yaş altı için velinin yazılı onayı gereklidir\n'
-                              '• İlk seans öncesi patch test zorunludur',
-                          alignLabelWithHint: true,
-                          counterText: '',
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      const SizedBox(height: 4),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          '${_aiExtraContextController.text.length}/1500',
-                          style: TextStyle(
-                              fontSize: 11, color: cs.onSurfaceVariant),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      // Örnek kullanım ipuçları
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: cs.secondaryContainer.withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                              color:
-                                  cs.secondary.withValues(alpha: 0.2)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.lightbulb_outline_rounded,
-                                    size: 14, color: cs.secondary),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Ne yazabilirim?',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: cs.onSecondaryContainer,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            ...[
-                              'Kullandığınız cihaz/makine marka ve modelleri',
-                              'Öncelikli yönlendirmek istediğiniz hizmet',
-                              'Yaş sınırı, sağlık uyarısı gibi özel kurallar',
-                              'Asistanın vurgulayacağı avantajlar veya kampanyalar',
-                              'Seans arası bekleme süresi gibi teknik bilgiler',
-                            ].map(
-                              (tip) => Padding(
-                                padding: const EdgeInsets.only(bottom: 4),
-                                child: Row(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
-                                  children: [
-                                    Text('• ',
-                                        style: TextStyle(
-                                            color:
-                                                cs.onSecondaryContainer,
-                                            fontSize: 12)),
-                                    Expanded(
-                                      child: Text(
-                                        tip,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: cs.onSecondaryContainer
-                                              .withValues(alpha: 0.85),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  )
-                : const SizedBox.shrink(),
+          const SizedBox(height: 12),
+          Text(
+            'Asistana kuruma özel talimatları Ayarlar → AI Asistan Talimatları '
+            'ekranından girebilirsiniz.',
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const AiPlatformSettingsPage(),
+                ),
+              ),
+              icon: const Icon(Icons.psychology_rounded, size: 18),
+              label: const Text('AI Asistan Talimatları'),
+            ),
           ),
         ],
       ),
@@ -1044,8 +980,7 @@ class _OnlineBookingSettingsPageState
                 return Chip(
                   label: Text(_formatClosedDate(d)),
                   deleteIcon: const Icon(Icons.close_rounded, size: 16),
-                  onDeleted: () =>
-                      setState(() => _closedDates.remove(d)),
+                  onDeleted: () => setState(() => _closedDates.remove(d)),
                 );
               }).toList(),
             ),
@@ -1066,8 +1001,8 @@ class _OnlineBookingSettingsPageState
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
         border: Border(
-            top:
-                BorderSide(color: cs.outlineVariant.withValues(alpha: 0.4))),
+          top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.4)),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.07),
@@ -1082,19 +1017,23 @@ class _OnlineBookingSettingsPageState
           minimumSize: const Size.fromHeight(52),
           backgroundColor: cs.primary,
           foregroundColor: cs.onPrimary,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
         child: _isSaving
             ? const SizedBox(
                 width: 22,
                 height: 22,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2.5, color: Colors.white),
+                  strokeWidth: 2.5,
+                  color: Colors.white,
+                ),
               )
-            : const Text('Kaydet',
-                style: TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.w600)),
+            : const Text(
+                'Kaydet',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
       ),
     );
   }
@@ -1154,8 +1093,8 @@ class _StatusCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   enabled
-                      ? 'Danışanlar online randevu alabilir'
-                      : 'Danışanlar randevu alamaz, sayfa kapalıdır',
+                      ? '${Terms.many} online randevu alabilir'
+                      : '${Terms.many} randevu alamaz, sayfa kapalıdır',
                   style: TextStyle(
                     fontSize: 12,
                     color: enabled
@@ -1200,92 +1139,14 @@ class _Section extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 15),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
             child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AuthOptionTile extends StatelessWidget {
-  const _AuthOptionTile({
-    required this.value,
-    required this.groupValue,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onChanged,
-  });
-
-  final String value;
-  final String groupValue;
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final void Function(String) onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final selected = value == groupValue;
-    return GestureDetector(
-      onTap: () => onChanged(value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primaryContainer
-              : cs.surfaceContainerHighest.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? cs.primary : cs.outlineVariant,
-            width: selected ? 1.8 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              color: selected ? cs.primary : cs.onSurfaceVariant,
-              size: 28,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: selected
-                          ? cs.onPrimaryContainer
-                          : cs.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: selected
-                          ? cs.onPrimaryContainer.withValues(alpha: 0.72)
-                          : cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (selected)
-              Icon(Icons.check_circle_rounded,
-                  color: cs.primary, size: 20),
           ],
         ),
       ),
@@ -1325,36 +1186,25 @@ class _DayRow extends StatelessWidget {
           child: Text(
             dayName,
             style: TextStyle(
-              fontWeight:
-                  isOpen ? FontWeight.w600 : FontWeight.w400,
-              color: isOpen
-                  ? cs.onSurface
-                  : cs.onSurfaceVariant,
+              fontWeight: isOpen ? FontWeight.w600 : FontWeight.w400,
+              color: isOpen ? cs.onSurface : cs.onSurfaceVariant,
               fontSize: 14,
             ),
           ),
         ),
-        Switch(
-          value: isOpen,
-          onChanged: onOpenChanged,
-        ),
+        Switch(value: isOpen, onChanged: onOpenChanged),
         const SizedBox(width: 4),
         if (isOpen) ...[
-          _TimeChip(
-              label: start, onTap: onStartTap, cs: cs),
+          _TimeChip(label: start, onTap: onStartTap, cs: cs),
           Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 8),
-            child: Text('–',
-                style:
-                    TextStyle(color: cs.onSurfaceVariant)),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text('–', style: TextStyle(color: cs.onSurfaceVariant)),
           ),
           _TimeChip(label: end, onTap: onEndTap, cs: cs),
         ] else
           Text(
             'Kapalı',
-            style: TextStyle(
-                color: cs.onSurfaceVariant, fontSize: 13),
+            style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
           ),
       ],
     );
@@ -1399,57 +1249,63 @@ class _ImageUploadTile extends StatelessWidget {
             child: isUploading
                 ? const Center(child: CircularProgressIndicator())
                 : hasImage
-                    ? Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(9),
-                            child: Image.network(
-                              url,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Center(
-                                child: Icon(Icons.broken_image_rounded,
-                                    color: cs.onSurfaceVariant),
-                              ),
+                ? Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: Image.network(
+                          url,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Center(
+                            child: Icon(
+                              Icons.broken_image_rounded,
+                              color: cs.onSurfaceVariant,
                             ),
                           ),
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _ImageActionBtn(
-                                  icon: Icons.edit_rounded,
-                                  onTap: onUpload,
-                                  cs: cs,
-                                ),
-                                const SizedBox(width: 6),
-                                _ImageActionBtn(
-                                  icon: Icons.delete_rounded,
-                                  onTap: onRemove,
-                                  cs: cs,
-                                  isDelete: true,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.add_photo_alternate_rounded,
-                              size: 32, color: cs.onSurfaceVariant),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Görsel ekle',
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: cs.onSurfaceVariant),
-                          ),
-                        ],
+                        ),
                       ),
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _ImageActionBtn(
+                              icon: Icons.edit_rounded,
+                              onTap: onUpload,
+                              cs: cs,
+                            ),
+                            const SizedBox(width: 6),
+                            _ImageActionBtn(
+                              icon: Icons.delete_rounded,
+                              onTap: onRemove,
+                              cs: cs,
+                              isDelete: true,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.add_photo_alternate_rounded,
+                        size: 32,
+                        color: cs.onSurfaceVariant,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Görsel ekle',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
         if (captionController != null) ...[
@@ -1459,8 +1315,10 @@ class _ImageUploadTile extends StatelessWidget {
             decoration: const InputDecoration(
               hintText: 'Açıklama (isteğe bağlı)...',
               isDense: true,
-              contentPadding:
-                  EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
             ),
           ),
         ],
@@ -1508,10 +1366,7 @@ class _ImageActionBtn extends StatelessWidget {
 // ─── Saat Chip ────────────────────────────────────────────────────────────────
 
 class _TimeChip extends StatelessWidget {
-  const _TimeChip(
-      {required this.label,
-      required this.onTap,
-      required this.cs});
+  const _TimeChip({required this.label, required this.onTap, required this.cs});
 
   final String label;
   final VoidCallback onTap;
@@ -1523,8 +1378,7 @@ class _TimeChip extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(
-            horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
           color: cs.primaryContainer,
           borderRadius: BorderRadius.circular(8),
@@ -1541,4 +1395,3 @@ class _TimeChip extends StatelessWidget {
     );
   }
 }
-

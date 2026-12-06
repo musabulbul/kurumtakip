@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 
 import '../models/customer_profile.dart';
-import '../utils/text_utils.dart';
 
 class CustomerService {
   CustomerService({FirebaseFirestore? firestore})
@@ -79,85 +78,5 @@ class CustomerService {
       address: (data['adres'] as String?)?.trim(),
       bakiye: (data['bakiye'] as num?)?.toDouble() ?? 0,
     );
-  }
-
-  /// Creates or updates a danisan in `kurumlar/{orgId}/danisanlar`.
-  ///
-  /// [ekleyen] is stored only when creating a new record:
-  ///   - pass `'Online'` for self-registration via the booking page
-  ///   - pass the staff user's name when added manually
-  Future<CustomerProfile> upsertCustomer({
-    required String orgId,
-    required String phone,
-    required String fullName,
-    DateTime? birthDate,
-    String? gender,
-    String? address,
-    String? ekleyen,
-  }) async {
-    final normalized = normalizePhone(phone);
-    final titledName = toTitleCaseTr(fullName);
-    final candidates = _phoneCandidates(normalized);
-    final ref = _danisanlarRef(orgId);
-
-    final existing = candidates.length == 1
-        ? await ref.where('telefon', isEqualTo: candidates.first).limit(1).get()
-        : await ref.where('telefon', whereIn: candidates).limit(1).get();
-
-    final parts =
-        titledName.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    var firstName = titledName;
-    var lastName = '';
-    if (parts.length >= 2) {
-      lastName = parts.removeLast();
-      firstName = parts.join(' ');
-    }
-
-    final updatePayload = <String, dynamic>{
-      'telefon': '+90$normalized',
-      'adi': firstName,
-      'soyadi': lastName,
-      'adres': address ?? '',
-      'kurumkodu': orgId,
-      if (gender != null && gender.isNotEmpty) 'cinsiyet': gender,
-      if (birthDate != null) 'dogumtarihi': DateFormat('yyyy-MM-dd').format(birthDate),
-      'guncellenmeZamani': FieldValue.serverTimestamp(),
-    };
-
-    final String docId;
-    if (existing.docs.isNotEmpty) {
-      docId = existing.docs.first.id;
-      await ref.doc(docId).set(updatePayload, SetOptions(merge: true));
-    } else {
-      final doc = ref.doc();
-      docId = doc.id;
-      await doc.set({
-        ...updatePayload,
-        'id': docId,
-        if (ekleyen != null && ekleyen.isNotEmpty) 'ekleyen': ekleyen,
-        'kayittarihi': DateFormat('yyyy-MM-dd').format(DateTime.now()),
-        'olusturulmaZamani': FieldValue.serverTimestamp(),
-      });
-    }
-
-    return CustomerProfile(
-      id: docId,
-      orgId: orgId,
-      fullName: titledName,
-      phone: normalized,
-      birthDate: birthDate,
-      gender: gender,
-      address: address,
-    );
-  }
-
-  bool birthDateMatches({
-    required DateTime? expected,
-    required DateTime? actual,
-  }) {
-    if (expected == null || actual == null) return false;
-    return expected.year == actual.year &&
-        expected.month == actual.month &&
-        expected.day == actual.day;
   }
 }

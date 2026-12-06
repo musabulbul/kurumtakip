@@ -51,3 +51,14 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+
+# Local tooling state - never commit (may contain tokens or local permissions)
+node_modules/
+.tmp_config/
+.claude/
+.claude-flow/
+.firebase/
+firebase-debug.log
+firestore-debug.log
+firepit-log.txt
+firepit-log.txt

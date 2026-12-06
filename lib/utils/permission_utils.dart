@@ -43,7 +43,7 @@ List<String> _readPermissions(dynamic source) {
   if (raw is Iterable) {
     return raw
         .map((item) => item?.toString().trim())
-        .where((item) => item != null && item!.isNotEmpty)
+        .where((item) => item != null && item.isNotEmpty)
         .cast<String>()
         .toList();
   }

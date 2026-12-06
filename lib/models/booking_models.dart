@@ -21,8 +21,8 @@ class BookingSlot {
 
   factory BookingSlot.fromMap(Map<String, dynamic> map) {
     return BookingSlot(
-      start: DateTime.parse(map['start'] as String),
-      end: DateTime.parse(map['end'] as String),
+      start: DateTime.parse(map['start'] as String).toLocal(),
+      end: DateTime.parse(map['end'] as String).toLocal(),
       mekanId: map['mekanId'] as String?,
     );
   }

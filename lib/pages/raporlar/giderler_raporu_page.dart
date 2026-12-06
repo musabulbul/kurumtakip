@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 import '../../controllers/institution_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../utils/export_utils.dart';
+import 'package:kurum_takip/utils/permission_utils.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 class GiderlerRaporuPage extends StatefulWidget {
   const GiderlerRaporuPage({super.key});
@@ -69,7 +71,7 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
         .collection('giderTurleri')
         .snapshots();
 
-    final isAdmin = (_user.data['rol'] ?? '').toString() == 'YÖNETİCİ';
+    final isAdmin = isManagerUser(_user.data);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Giderler'),
@@ -98,9 +100,9 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
         builder: (context, snapshot) {
           final customTypes = snapshot.hasData
               ? snapshot.data!.docs
-                  .map((doc) => (doc.data()['name'] ?? '').toString().trim())
-                  .where((name) => name.isNotEmpty)
-                  .toList()
+                    .map((doc) => (doc.data()['name'] ?? '').toString().trim())
+                    .where((name) => name.isNotEmpty)
+                    .toList()
               : <String>[];
           final expenseTypes = _mergeExpenseTypes(customTypes);
           return FloatingActionButton.extended(
@@ -117,7 +119,7 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
             return const Center(child: Text('Gider türleri yüklenemedi.'));
           }
           if (!typeSnapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const AppLoadingList();
           }
 
           final customTypes = typeSnapshot.data!.docs
@@ -154,23 +156,28 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
                 entries.map((entry) => entry.paidByName).toList(),
               );
 
-              final selectedType =
-                  typeOptions.contains(_selectedExpenseType) ? _selectedExpenseType : _allFilter;
-              final selectedPayment = paymentOptions.contains(_selectedPaymentType)
+              final selectedType = typeOptions.contains(_selectedExpenseType)
+                  ? _selectedExpenseType
+                  : _allFilter;
+              final selectedPayment =
+                  paymentOptions.contains(_selectedPaymentType)
                   ? _selectedPaymentType
                   : _allFilter;
-              final selectedPaidBy =
-                  paidByOptions.contains(_selectedPaidBy) ? _selectedPaidBy : _allFilter;
+              final selectedPaidBy = paidByOptions.contains(_selectedPaidBy)
+                  ? _selectedPaidBy
+                  : _allFilter;
 
               final filtered = entries.where((entry) {
-                if (selectedType != _allFilter && entry.typeLabel != selectedType) {
+                if (selectedType != _allFilter &&
+                    entry.typeLabel != selectedType) {
                   return false;
                 }
                 if (selectedPayment != _allFilter &&
                     entry.paymentTypeLabel != selectedPayment) {
                   return false;
                 }
-                if (selectedPaidBy != _allFilter && entry.paidByName != selectedPaidBy) {
+                if (selectedPaidBy != _allFilter &&
+                    entry.paidByName != selectedPaidBy) {
                   return false;
                 }
                 final createdAt = entry.createdAt;
@@ -184,8 +191,10 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
                 return true;
               }).toList();
 
-              final totalAmount =
-                  filtered.fold<double>(0, (sum, item) => sum + item.amount);
+              final totalAmount = filtered.fold<double>(
+                0,
+                (sum, item) => sum + item.amount,
+              );
               _cachedFiltered = filtered;
 
               return ListView(
@@ -292,12 +301,7 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
     return DropdownButtonFormField<String>(
       value: value,
       items: options
-          .map(
-            (option) => DropdownMenuItem(
-              value: option,
-              child: Text(option),
-            ),
-          )
+          .map((option) => DropdownMenuItem(value: option, child: Text(option)))
           .toList(),
       onChanged: (selected) {
         if (selected == null) {
@@ -318,14 +322,8 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
       spacing: 8,
       runSpacing: 8,
       children: [
-        OutlinedButton(
-          onPressed: _setYesterdayRange,
-          child: const Text('Dün'),
-        ),
-        OutlinedButton(
-          onPressed: _setTodayRange,
-          child: const Text('Bugün'),
-        ),
+        OutlinedButton(onPressed: _setYesterdayRange, child: const Text('Dün')),
+        OutlinedButton(onPressed: _setTodayRange, child: const Text('Bugün')),
         OutlinedButton(
           onPressed: _setThisMonthRange,
           child: const Text('Bu Ay'),
@@ -379,7 +377,9 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
   }
 
   void _setYesterdayRange() {
-    final yesterday = DateUtils.dateOnly(DateTime.now().subtract(const Duration(days: 1)));
+    final yesterday = DateUtils.dateOnly(
+      DateTime.now().subtract(const Duration(days: 1)),
+    );
     setState(() {
       _startDate = yesterday;
       _endDate = yesterday;
@@ -595,18 +595,20 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
           .doc(institutionId)
           .collection('giderTurleri')
           .add({
-        'name': result.trim(),
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+            'name': result.trim(),
+            'createdAt': FieldValue.serverTimestamp(),
+          });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gider türü eklendi.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Gider türü eklendi.')));
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gider türü eklenemedi: $error')),
+          SnackBar(
+            content: Text('Gider türü eklenemedi: ${friendlyError(error)}'),
+          ),
         );
       }
     }
@@ -619,9 +621,12 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
     final titleController = TextEditingController();
     final amountController = TextEditingController();
     final noteController = TextEditingController();
-    final availableTypes = expenseTypes.isNotEmpty ? expenseTypes : _defaultExpenseTypes;
-    var selectedType =
-        availableTypes.contains('Diğer') ? 'Diğer' : availableTypes.first;
+    final availableTypes = expenseTypes.isNotEmpty
+        ? expenseTypes
+        : _defaultExpenseTypes;
+    var selectedType = availableTypes.contains('Diğer')
+        ? 'Diğer'
+        : availableTypes.first;
     var selectedPaymentType = 'cash';
     final paidByName = _resolveUserDisplayName(_user.data);
     final paidByController = TextEditingController(text: paidByName);
@@ -696,7 +701,9 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
                     const SizedBox(height: 12),
                     TextField(
                       controller: amountController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       decoration: const InputDecoration(
                         labelText: 'Tutar',
                         border: OutlineInputBorder(),
@@ -773,24 +780,27 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
           .doc(institutionId)
           .collection('giderler')
           .add({
-        'title': result.title,
-        'type': result.type,
-        'paymentType': result.paymentType,
-        'amount': result.amount,
-        'note': result.note,
-        'paidByName': result.paidByName,
-        'createdAt': FieldValue.serverTimestamp(),
-        'createdById': (_user.data['email'] ?? _user.data['uid'] ?? '').toString(),
-      });
+            'title': result.title,
+            'type': result.type,
+            'paymentType': result.paymentType,
+            'amount': result.amount,
+            'note': result.note,
+            'paidByName': result.paidByName,
+            'createdAt': FieldValue.serverTimestamp(),
+            'createdById': (_user.data['email'] ?? _user.data['uid'] ?? '')
+                .toString(),
+          });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gider kaydedildi.')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Gider kaydedildi.')));
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gider kaydedilemedi: $error')),
+          SnackBar(
+            content: Text('Gider kaydedilemedi: ${friendlyError(error)}'),
+          ),
         );
       }
     }
@@ -800,19 +810,29 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
     ExportUtils.shareExcel(
       context: context,
       fileBaseName: 'giderler_raporu',
-      headers: const ['Gider', 'Tür', 'Ödeme Çeşidi', 'Tutar (TL)', 'Ödemeyi Yapan', 'Açıklama', 'Tarih'],
+      headers: const [
+        'Gider',
+        'Tür',
+        'Ödeme Çeşidi',
+        'Tutar (TL)',
+        'Ödemeyi Yapan',
+        'Açıklama',
+        'Tarih',
+      ],
       rows: _cachedFiltered
-          .map((e) => [
-                e.title.isNotEmpty ? e.title : 'Gider',
-                e.typeLabel,
-                e.paymentTypeLabel,
-                _formatPrice(e.amount),
-                e.paidByName,
-                e.note,
-                e.createdAt != null
-                    ? DateFormat('dd.MM.yyyy HH:mm').format(e.createdAt!)
-                    : '',
-              ])
+          .map(
+            (e) => [
+              e.title.isNotEmpty ? e.title : 'Gider',
+              e.typeLabel,
+              e.paymentTypeLabel,
+              _formatPrice(e.amount),
+              e.paidByName,
+              e.note,
+              e.createdAt != null
+                  ? DateFormat('dd.MM.yyyy HH:mm').format(e.createdAt!)
+                  : '',
+            ],
+          )
           .toList(),
     );
   }
@@ -823,16 +843,18 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
       title: 'Giderler Raporu',
       headers: const ['Gider', 'Tür', 'Ödeme', 'Tutar', 'Yapan', 'Tarih'],
       rows: _cachedFiltered
-          .map((e) => [
-                e.title.isNotEmpty ? e.title : 'Gider',
-                e.typeLabel,
-                e.paymentTypeLabel,
-                '${_formatPrice(e.amount)} TL',
-                e.paidByName,
-                e.createdAt != null
-                    ? DateFormat('dd.MM.yyyy HH:mm').format(e.createdAt!)
-                    : '',
-              ])
+          .map(
+            (e) => [
+              e.title.isNotEmpty ? e.title : 'Gider',
+              e.typeLabel,
+              e.paymentTypeLabel,
+              '${_formatPrice(e.amount)} TL',
+              e.paidByName,
+              e.createdAt != null
+                  ? DateFormat('dd.MM.yyyy HH:mm').format(e.createdAt!)
+                  : '',
+            ],
+          )
           .toList(),
     );
   }

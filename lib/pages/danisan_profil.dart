@@ -1,4 +1,6 @@
 import 'dart:typed_data';
+import 'package:kurum_takip/utils/org_terms.dart';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -15,12 +17,15 @@ import '../controllers/institution_controller.dart';
 import '../controllers/user_controller.dart';
 import '../widgets/home_icon_button.dart';
 import '../utils/image_utils.dart';
+import '../utils/stock_consumption_utils.dart';
 import '../utils/phone_utils.dart';
 import '../utils/permission_utils.dart';
 import '../utils/text_utils.dart';
 import '../services/notification_service.dart';
 import '../services/photo_storage_service.dart';
-import '../services/sms_service.dart';
+import '../services/admin_reservation_service.dart';
+import 'package:kurum_takip/core/theme/app_tokens.dart';
+import 'package:kurum_takip/widgets/app_states.dart';
 
 enum _ProfileMenuAction { delete }
 
@@ -83,25 +88,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
   final UserController user = Get.find<UserController>();
   final InstitutionController kurum = Get.find<InstitutionController>();
   Map<String, dynamic>? _danisanData;
-  Future<String?> _resolveStorageUrl({
-    required String storagePath,
-    required String fallbackUrl,
-  }) async {
-    final cleanedPath = storagePath.trim();
-    if (cleanedPath.isEmpty) {
-      return fallbackUrl.trim().isEmpty ? null : fallbackUrl;
-    }
-    try {
-      return await FirebaseStorage.instance.ref(cleanedPath).getDownloadURL();
-    } on FirebaseException catch (error) {
-      debugPrint('[Photo] resolve url failed path=$cleanedPath code=${error.code}');
-      return fallbackUrl.trim().isEmpty ? null : fallbackUrl;
-    } catch (error) {
-      debugPrint('[Photo] resolve url failed path=$cleanedPath error=$error');
-      return fallbackUrl.trim().isEmpty ? null : fallbackUrl;
-    }
-  }
-
   Future<_ResolvedStorageImage?> _resolveStorageImage({
     required String storagePath,
     required String fallbackUrl,
@@ -158,9 +144,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
           .doc(kurum.data['kurumkodu'])
           .collection('danisanlar')
           .doc(widget.id);
-
-  CollectionReference<Map<String, dynamic>> get _extraInfoCollection =>
-      _danisanDoc.collection('ekbilgiler');
 
   CollectionReference<Map<String, dynamic>> get _reservationCollection =>
       FirebaseFirestore.instance
@@ -291,7 +274,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final studentData = snapshot.data();
     if (studentData == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Danışan bilgisi bulunamadı.')),
+        SnackBar(content: Text('${Terms.one} bilgisi bulunamadı.')),
       );
       return;
     }
@@ -302,7 +285,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
     if (locations.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Rezervasyon için mekan bulunamadı.')),
+        const SnackBar(content: Text('Randevu için mekan bulunamadı.')),
       );
       return;
     }
@@ -323,9 +306,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
       orElse: () => locations.first,
     );
     final resolvedLocation = selectedLocation;
-    if (resolvedLocation == null) {
-      return;
-    }
 
     final day = DateUtils.dateOnly(prefill.day);
     final endMinutes = prefill.endMinutes > prefill.startMinutes
@@ -357,10 +337,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
           _confirmDeleteStudent();
         }
       },
-      itemBuilder: (context) => const [
+      itemBuilder: (context) => [
         PopupMenuItem(
           value: _ProfileMenuAction.delete,
-          child: Text('Danışanı Sil'),
+          child: Text('${Terms.accusative} Arşivle'),
         ),
       ],
       icon: const Icon(Icons.more_vert),
@@ -371,7 +351,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Danışan Profili'),
+        title: Text('${Terms.one} Profili'),
         actions: [
           if (_isManager) _buildAppBarMenu(),
           const HomeIconButton(),
@@ -381,13 +361,13 @@ class _DanisanProfilState extends State<DanisanProfil> {
         future: _profileFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(child: Text('Danışan bilgisi alınamadı: ${snapshot.error}'));
+            return Center(child: Text('${Terms.one} bilgisi alınamadı: ${snapshot.error}'));
           }
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
           if (!snapshot.hasData || !snapshot.data!.exists) {
-            return const Center(child: Text('Danışan bulunamadı.'));
+            return Center(child: Text('${Terms.one} bulunamadı.'));
           }
 
           final fetchedData = snapshot.data!.data() ?? {};
@@ -401,20 +381,25 @@ class _DanisanProfilState extends State<DanisanProfil> {
               _ensurePhotoInitialized(data);
             });
           }
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              _buildPhotoHeader(data),
-              const SizedBox(height: 12),
-              _buildBalanceSection(data),
-              const SizedBox(height: 16),
-              _buildReservationsSection(data),
-              const SizedBox(height: 16),
-              _buildPackagesSection(data),
-              const SizedBox(height: 16),
-              _buildCompletedOperationsSection(),
-            ],
-          );
+          // Genel sekmesi: temel bilgiler, altında aktif paketler ve randevular.
+          return DefaultTabController(length: 2, child: Column(children: [
+            Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: _buildBalanceSection(data)),
+            const TabBar(tabs: [Tab(text: 'Genel'), Tab(text: 'İşlemler')]),
+            Expanded(child: TabBarView(children: [
+              ListView(padding: const EdgeInsets.all(16), children: [
+                _buildPhotoHeader(data),
+                if (data['arsivlendi'] == true) FilledButton.icon(onPressed: () async {
+                  await _danisanDoc.update({'arsivlendi': false});
+                  if (mounted) setState(() => _danisanData = {...data, 'arsivlendi': false});
+                }, icon: const Icon(Icons.unarchive_outlined), label: const Text('Arşivden çıkar')),
+                const SizedBox(height: 12),
+                _buildPackagesSection(data),
+                const SizedBox(height: 12),
+                _buildReservationsSection(data),
+              ]),
+              ListView(padding: const EdgeInsets.all(16), children: [_buildCompletedOperationsSection()]),
+            ])),
+          ]));
         },
       ),
     );
@@ -517,8 +502,12 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final address = (data['adres'] ?? '').toString().trim();
     final note = (data['aciklama'] ?? '').toString().trim();
     final birthDate = _parseDate(data['dogumtarihi']) ?? _parseTimestamp(data['dogumtarihi']);
-    final birthDateLabel =
-        birthDate != null ? DateFormat('dd.MM.yyyy').format(birthDate) : '-';
+    final birthDateLabel = birthDate == null
+        ? '-'
+        : data['dogumtarihiOnlineGirildi'] == true
+        // İlk online randevuda müşterinin kendisinin girdiği tarih.
+        ? '${DateFormat('dd.MM.yyyy').format(birthDate)} (online girildi)'
+        : DateFormat('dd.MM.yyyy').format(birthDate);
     final lastOperationTimestamp = _parseTimestamp(data['sonislemtarihi']);
     final lastOperationDate =
         lastOperationTimestamp ?? _parseDate(data['sonislemtarihi']);
@@ -536,41 +525,34 @@ class _DanisanProfilState extends State<DanisanProfil> {
           final theme = Theme.of(context);
 
           final photoAvatar = Stack(
+            clipBehavior: Clip.none,
             alignment: Alignment.center,
             children: [
               GestureDetector(
                 onTap: _photoUrl == null ? null : _showPhotoDialog,
                 child: Hero(
                   tag: 'danisan-photo-${widget.id}',
-                  child: _buildProfileAvatar(radius: isWide ? 84 : 56),
+                  child: _buildProfileAvatar(radius: isWide ? 48 : 36),
                 ),
               ),
               if (_canUpdateStudent)
                 Positioned(
-                  top: -6,
-                  left: -6,
+                  top: -10,
+                  left: -10,
                   child: _buildPhotoPickerButton(),
                 ),
             ],
           );
 
-          final photoColumn = Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              photoAvatar,
-            ],
-          );
-
-          final infoColumn = Column(
-            crossAxisAlignment: isWide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+          // Temel bilgiler: ad soyad, telefon ve iletişim ikonları.
+          final basics = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Text(
-                      fullName.isEmpty ? 'İsimsiz Danışan' : fullName,
-                      textAlign: isWide ? TextAlign.start : TextAlign.center,
+                      fullName.isEmpty ? 'İsimsiz ${Terms.one}' : fullName,
                       style: TextStyle(
                         fontSize: isWide ? 20 : 18,
                         fontWeight: FontWeight.w700,
@@ -580,118 +562,65 @@ class _DanisanProfilState extends State<DanisanProfil> {
                   ),
                   if (_canUpdateStudent)
                     IconButton(
-                      tooltip: 'Danışanı güncelle',
+                      tooltip: '${Terms.accusative} güncelle',
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: () => _showEditDetailsDialog(data),
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
               Text(
-                'Kayıt Tarihi: $formattedDate',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
+                canViewContactInfo
+                    ? (phone.isEmpty ? 'Telefon kayıtlı değil' : phone)
+                    : 'Telefon: -',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 12),
-              _buildInfoGrid(
-                context,
-                [
-                  MapEntry('Cinsiyet', gender.isEmpty ? '-' : gender),
-                  MapEntry('Doğum Tarihi', birthDateLabel),
-                  MapEntry('Son İşlem Tarihi', lastOperationLabel),
-                  if (canViewContactInfo)
-                    MapEntry('Adres', address.isEmpty ? '-' : address),
-                  MapEntry('Açıklama', note.isEmpty ? '-' : note),
-                ],
-              ),
-              const SizedBox(height: 8),
-              _buildPhoneInfoRow(phone),
+              if (canViewContactInfo && phone.isNotEmpty)
+                _buildContactActions(phone),
             ],
           );
 
-          if (isWide) {
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                photoColumn,
-                const SizedBox(width: 32),
-                Expanded(child: infoColumn),
-              ],
-            );
-          }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   photoAvatar,
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                fullName.isEmpty ? 'İsimsiz Danışan' : fullName,
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        if (_canUpdateStudent)
-                          IconButton(
-                            tooltip: 'Danışanı güncelle',
-                            icon: const Icon(Icons.edit_outlined),
-                            onPressed: () => _showEditDetailsDialog(data),
-                          ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Kayıt Tarihi: $formattedDate',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: theme.textTheme.bodySmall?.color?.withOpacity(0.7),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        _buildPhoneInfoRow(phone),
-                      ],
-                    ),
-                  ),
+                  SizedBox(width: isWide ? 24 : 12),
+                  Expanded(child: basics),
                 ],
               ),
-              const SizedBox(height: 8),
-              const SizedBox(height: 4),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(bottom: 4),
-                title: Text(
-                  'Detaylar',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+              // Diğer bilgiler yalnız "Detaylar" açılınca görünür.
+              Theme(
+                data: theme.copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 4),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  leading: const Icon(Icons.info_outline),
+                  title: Text(
+                    'Detaylar',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
+                  children: [
+                    _buildInfoGrid(
+                      context,
+                      [
+                        MapEntry('Kayıt Tarihi', formattedDate),
+                        MapEntry('Cinsiyet', gender.isEmpty ? '-' : gender),
+                        MapEntry('Doğum Tarihi', birthDateLabel),
+                        MapEntry('Son İşlem Tarihi', lastOperationLabel),
+                        if (canViewContactInfo)
+                          MapEntry('Adres', address.isEmpty ? '-' : address),
+                        MapEntry('Açıklama', note.isEmpty ? '-' : note),
+                      ],
+                    ),
+                  ],
                 ),
-                children: [
-                  _buildInfoGrid(
-                    context,
-                    [
-                      MapEntry('Cinsiyet', gender.isEmpty ? '-' : gender),
-                      MapEntry('Doğum Tarihi', birthDateLabel),
-                      MapEntry('Son İşlem Tarihi', lastOperationLabel),
-                      if (canViewContactInfo)
-                        MapEntry('Adres', address.isEmpty ? '-' : address),
-                      MapEntry('Açıklama', note.isEmpty ? '-' : note),
-                    ],
-                  ),
-                ],
               ),
             ],
           );
@@ -792,7 +721,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Paketler',
+                      _showPastPackages ? 'Geçmiş Paketler' : 'Aktif Paketler',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -825,11 +754,14 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 ],
               ),
               if (visibleItems.isEmpty) ...[
-                if (_showPastPackages)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: Text('Geçmiş paket bulunmuyor.'),
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    _showPastPackages
+                        ? 'Geçmiş paket bulunmuyor.'
+                        : 'Aktif paket bulunmuyor.',
                   ),
+                ),
               ] else ...[
                 const SizedBox(height: 12),
                 ListView.separated(
@@ -948,7 +880,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
-                  child: const Text('Rezervasyon Ekle'),
+                  child: const Text('Randevu Ekle'),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.tonal(
@@ -1103,6 +1035,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         remainingSessions = 0;
       }
       if (opId == operationId) {
+        if (!unlimited && remainingSessions <= 0) return null;
         doneSessions += 1;
         if (!unlimited) {
           remainingSessions = remainingSessions > 0 ? remainingSessions - 1 : 0;
@@ -1764,6 +1697,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'suresiz': unlimited,
       'fiyat': price,
       'islemler': operations.map((op) => op.toStudentMap()).toList(),
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'durum': 'aktif',
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -1796,7 +1730,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Paket oluşturulamadı: $error')),
+          SnackBar(content: Text('Paket oluşturulamadı: ${friendlyError(error)}')),
         );
       }
     }
@@ -2114,7 +2048,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Paket güncellenemedi: $error')),
+          SnackBar(content: Text('Paket güncellenemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -2378,12 +2312,11 @@ class _DanisanProfilState extends State<DanisanProfil> {
     required String note,
     required Map<String, dynamic> studentData,
   }) async {
-    final operationsRef = _danisanDoc.collection('islemler').doc();
-    final packageRef = _studentPackageCollection.doc(package.id);
     final performedById = _currentUserId();
     final performedByName = _currentUserDisplayName();
 
     final payload = <String, dynamic>{
+      'locationId': location.id,
       'locationName': location.name,
       'operationId': operation.operationId,
       'operationName': operation.operationName,
@@ -2395,6 +2328,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'performedById': performedById,
       'performedByName': performedByName,
       'note': note,
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'entryType': 'direct',
       'paketId': package.id,
       'paketKodu': package.code,
@@ -2403,21 +2337,11 @@ class _DanisanProfilState extends State<DanisanProfil> {
     };
 
     try {
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        final packageSnapshot = await transaction.get(packageRef);
-        if (!packageSnapshot.exists) return;
-        transaction.set(operationsRef, payload);
-        transaction.update(_danisanDoc, {
-          'sonislemtarihi': FieldValue.serverTimestamp(),
-        });
-        final usageUpdate = _buildPackageUsageUpdate(
-          packageSnapshot.data() ?? {},
-          operation.operationId,
-        );
-        if (usageUpdate != null) {
-          transaction.update(packageRef, usageUpdate);
-        }
-      });
+      final institutionId = (kurum.data['kurumkodu'] ?? '').toString();
+      await AdminReservationService().save(
+        orgId: institutionId, customerId: widget.id, reservationId: '',
+        update: false, payload: payload, directPackage: true,
+      );
       // Atanan kullanıcıya bildirim (kendisi kaydediyorsa gerek yok).
       if (assignedUserId.isNotEmpty && assignedUserId != performedById) {
         final studentName = _getStudentDisplayName();
@@ -2440,7 +2364,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('İşlem kaydedilemedi: $error')),
+          SnackBar(content: Text('İşlem kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -2482,6 +2406,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'suresiz': unlimited,
       'fiyat': definition.price,
       'islemler': definition.operations.map((operation) => operation.toStudentMap()).toList(),
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'durum': 'aktif',
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -2514,7 +2439,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Paket eklenemedi: $error')),
+          SnackBar(content: Text('Paket eklenemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -3338,7 +3263,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
           'performedById': performedById,
           'performedByName': performedByName,
           'note': note,
-          'entryType': 'sale',
+          'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
+      'entryType': 'sale',
           'quantity': quantity,
           'unit': product.unit,
           'unitPrice': unitPrice,
@@ -3363,7 +3289,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Satış kaydedilemedi: $error')),
+          SnackBar(content: Text('Satış kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -3697,7 +3623,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Rezervasyonlar',
+                      'Randevular',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(
@@ -3739,14 +3665,14 @@ class _DanisanProfilState extends State<DanisanProfil> {
   ) {
     final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString();
     if (kurumkodu.isEmpty) {
-      return const Text('Rezervasyonlar yüklenemedi.');
+      return const Text('Randevular yüklenemedi.');
     }
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _reservationCollection.where('customerId', isEqualTo: widget.id).snapshots(),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Text('Rezervasyonlar alınamadı.');
+          return const Text('Randevular alınamadı.');
         }
         if (!snapshot.hasData) {
           return const LinearProgressIndicator(minHeight: 2);
@@ -3772,8 +3698,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
         if (visibleEntries.isEmpty) {
           return Text(
             _showPastReservations
-                ? 'Geçmiş rezervasyon bulunmuyor.'
-                : 'Henüz rezervasyon bulunmuyor.',
+                ? 'Geçmiş randevu bulunmuyor.'
+                : 'Henüz randevu bulunmuyor.',
           );
         }
 
@@ -3870,7 +3796,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                   final packageName = (data['paketAdi'] ?? '').toString().trim();
                   final priceLabel = _canViewPrice
                       ? (packageName.isNotEmpty
-                          ? '0 TL'
+                          ? packageName
                           : (price != null ? '${_formatPrice(price)} TL' : '-'))
                       : '-';
                   final completedAt = _formatDateTime(_readTimestamp(data['completedAt']));
@@ -4179,9 +4105,12 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 final operationName = operation.operationName?.isNotEmpty == true
                     ? operation.operationName!
                     : 'İşlem';
-                final operationPrice = _canViewPrice && operation.operationPrice != null
-                    ? '${_formatPrice(operation.operationPrice!)} TL'
-                    : '-';
+                final operationPackageName = (operation.packageName ?? '').trim();
+                final operationPrice = operationPackageName.isNotEmpty
+                    ? operationPackageName
+                    : (_canViewPrice && operation.operationPrice != null
+                        ? '${_formatPrice(operation.operationPrice!)} TL'
+                        : '-');
                 final assignedUserRaw =
                     operation.assignedUserName?.isNotEmpty == true
                         ? operation.assignedUserName!
@@ -4450,6 +4379,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     var isSaving = false;
     final execMalzemeler = <Map<String, dynamic>>[...operation.malzemeler];
 
+    if (!mounted) return;
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -4480,7 +4410,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                       Text('Paket: $packageLabel'),
                     ],
                     const SizedBox(height: 6),
-                    Text('Rezervasyon: $locationLabel • $dateLabel'),
+                    Text('Randevu: $locationLabel • $dateLabel'),
                     const SizedBox(height: 12),
                     Text('Atanan: $assignedLabel'),
                     const SizedBox(height: 12),
@@ -4785,7 +4715,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
       return false;
     }
 
-    final operationsRef = _danisanDoc.collection('islemler').doc();
+    final completionKey = base64Url.encode(utf8.encode(jsonEncode([
+      entry.id, operation.operationId, operation.packageInstanceId,
+    ])));
+    final operationsRef = _danisanDoc.collection('islemler').doc('reservation_$completionKey');
     final isPackageOperation = operation.packageInstanceId?.isNotEmpty == true;
     final packageRef = isPackageOperation
         ? _studentPackageCollection.doc(operation.packageInstanceId)
@@ -4803,6 +4736,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'performedById': performedById,
       'performedByName': performedByName,
       'note': note,
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'entryType': 'reservation',
       'completedAt': FieldValue.serverTimestamp(),
       if (isPackageOperation) 'paketId': operation.packageInstanceId,
@@ -4814,30 +4748,74 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
 
     try {
-      if (isPackageOperation && packageRef != null) {
-        await FirebaseFirestore.instance.runTransaction((transaction) async {
-          transaction.set(operationsRef, payload);
-          transaction.update(_danisanDoc, {
-            'sonislemtarihi': FieldValue.serverTimestamp(),
-          });
+      final quantities = groupMaterialQuantities(malzemeler);
+      final institutionRef = FirebaseFirestore.instance.collection('kurumlar').doc(kurumkodu);
+      // Recognize completions created before deterministic operation IDs.
+      final previous = await _danisanDoc.collection('islemler')
+          .where('reservationId', isEqualTo: entry.id).get();
+      if (previous.docs.any((doc) =>
+          doc.data()['operationId'] == operation.operationId &&
+          (doc.data()['paketId'] ?? '') == (operation.packageInstanceId ?? ''))) return true;
+      final created = await FirebaseFirestore.instance.runTransaction<bool>((transaction) async {
+        final existing = await transaction.get(operationsRef);
+        if (existing.exists) return false;
+        Map<String, dynamic>? packageUpdate;
+        if (packageRef != null) {
           final packageSnapshot = await transaction.get(packageRef);
-          if (packageSnapshot.exists) {
-            final update =
-                _buildPackageUsageUpdate(packageSnapshot.data() ?? {}, operation.operationId);
-            if (update != null) {
-              transaction.update(packageRef, update);
-            }
-          }
-        });
-      } else {
-        final batch = FirebaseFirestore.instance.batch();
-        batch.set(operationsRef, payload);
-        batch.update(_danisanDoc, {
-          'bakiye': FieldValue.increment(price),
+          if (!packageSnapshot.exists) throw StateError('Paket bulunamadı.');
+          packageUpdate = _buildPackageUsageUpdate(packageSnapshot.data() ?? {}, operation.operationId);
+          if (packageUpdate == null) throw StateError('Paketin bu işlem için kalan seansı bulunmuyor.');
+        }
+        final products = <String, Map<String, dynamic>>{};
+        final stockUpdates = <String, double>{};
+        // Complete every read before any writes, including package and all products.
+        for (final material in quantities.entries) {
+          final productRef = institutionRef.collection('tuketimUrunler').doc(material.key);
+          final snapshot = await transaction.get(productRef);
+          if (!snapshot.exists) throw StateError('Kullanılan malzeme bulunamadı.');
+          final data = snapshot.data()!;
+          final stock = (data['stok'] as num?)?.toDouble() ?? 0;
+          final content = (data['icerikMiktari'] as num?)?.toDouble() ?? 1;
+          stockUpdates[material.key] = stockAfterConsumption(
+            stock: stock, quantity: material.value, contentQuantity: content,
+          );
+          products[material.key] = data;
+        }
+        transaction.set(operationsRef, payload);
+        transaction.update(_danisanDoc, {
+          if (!isPackageOperation) 'bakiye': FieldValue.increment(price),
           'sonislemtarihi': FieldValue.serverTimestamp(),
         });
-        await batch.commit();
-      }
+        if (packageRef != null && packageUpdate != null) {
+          transaction.update(packageRef, packageUpdate);
+        }
+        for (final material in quantities.entries) {
+          final data = products[material.key]!;
+          final content = (data['icerikMiktari'] as num?)?.toDouble() ?? 1;
+          final movementId = base64Url.encode(utf8.encode(jsonEncode([operationsRef.id, material.key])));
+          transaction.update(institutionRef.collection('tuketimUrunler').doc(material.key), {
+            'stok': stockUpdates[material.key],
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+          transaction.set(institutionRef.collection('tuketimHareketleri').doc(movementId), {
+            'urunId': material.key,
+            'urunAdi': (data['ad'] ?? '').toString(),
+            'cikisUnit': (data['cikisUnit'] ?? '').toString(),
+            'icerikMiktari': content,
+            'cikisMiktar': material.value,
+            'girisDusum': material.value / content,
+            'tip': 'tuketim',
+            'operationRecordId': operationsRef.id,
+            'reservationId': entry.id,
+            'note': 'İşlem: ${operation.operationName ?? ''}',
+            'createdAt': FieldValue.serverTimestamp(),
+            'createdById': performedById,
+            'createdByName': performedByName,
+          });
+        }
+        return true;
+      });
+      if (!created) return true;
       if (mounted && _danisanData != null) {
         setState(() {
           final currentBalance = _parsePriceValue(_danisanData?['bakiye']);
@@ -4848,66 +4826,11 @@ class _DanisanProfilState extends State<DanisanProfil> {
           };
         });
       }
-      // Malzeme stok düşümü
-      if (malzemeler.isNotEmpty) {
-        final createdByName2 = [
-          (user.data['adi'] ?? '').toString().trim(),
-          (user.data['soyadi'] ?? '').toString().trim(),
-        ].where((p) => p.isNotEmpty).join(' ');
-        final createdById2 =
-            (user.data['email'] ?? user.data['uid'] ?? '').toString();
-        for (final m in malzemeler) {
-          try {
-            final urunId = (m['urunId'] ?? '').toString();
-            if (urunId.isEmpty) continue;
-            final cikisMiktar = m['miktar'] is num
-                ? (m['miktar'] as num).toDouble()
-                : 0.0;
-            final icerikMiktari = m['icerikMiktari'] is num
-                ? (m['icerikMiktari'] as num).toDouble()
-                : 1.0;
-            if (cikisMiktar <= 0 || icerikMiktari <= 0) continue;
-            final girisDusum = cikisMiktar / icerikMiktari;
-            final urunRef = FirebaseFirestore.instance
-                .collection('kurumlar')
-                .doc(kurumkodu)
-                .collection('tuketimUrunler')
-                .doc(urunId);
-            await FirebaseFirestore.instance.runTransaction((tx) async {
-              final snap = await tx.get(urunRef);
-              if (!snap.exists) return;
-              tx.update(urunRef, {
-                'stok': FieldValue.increment(-girisDusum),
-                'updatedAt': FieldValue.serverTimestamp(),
-              });
-            });
-            await FirebaseFirestore.instance
-                .collection('kurumlar')
-                .doc(kurumkodu)
-                .collection('tuketimHareketleri')
-                .add({
-              'urunId': urunId,
-              'urunAdi': (m['urunAdi'] ?? '').toString(),
-              'cikisUnit': (m['cikisUnit'] ?? '').toString(),
-              'icerikMiktari': icerikMiktari,
-              'cikisMiktar': cikisMiktar,
-              'girisDusum': girisDusum,
-              'tip': 'tuketim',
-              'note': 'İşlem: ${operation.operationName ?? ''}',
-              'createdAt': FieldValue.serverTimestamp(),
-              'createdById': createdById2,
-              'createdByName': createdByName2,
-            });
-          } catch (_) {
-            // Malzeme düşümü başarısız olsa bile işlem kaydını bozmayalım
-          }
-        }
-      }
       return true;
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('İşlem kaydedilemedi: $error')),
+          SnackBar(content: Text('İşlem kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -4942,7 +4865,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final endMinutes = sorted.last + intervalMinutes;
     final slotDateTime = DateTime(day.year, day.month, day.day)
         .add(Duration(minutes: startMinutes));
-    await _reservationCollection.add({
+    await AdminReservationService().save(orgId: (kurum.data['kurumkodu'] ?? '').toString(), customerId: '__blocked__', reservationId: _reservationCollection.doc().id, update: false, action: 'block', payload: {
       'date': Timestamp.fromDate(slotDateTime),
       'startMinutes': startMinutes,
       'endMinutes': endMinutes,
@@ -4973,7 +4896,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
     if (locations.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Rezervasyon için mekan bulunamadı.')),
+        const SnackBar(content: Text('Randevu için mekan bulunamadı.')),
       );
       return null;
     }
@@ -5025,7 +4948,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Rezervasyon Tablosu',
+                              'Randevu Tablosu',
                               style: Theme.of(context)
                                   .textTheme
                                   .titleMedium
@@ -5046,7 +4969,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                         builder: (context, snapshot) {
                           if (snapshot.hasError) {
                             return const Center(
-                              child: Text('Rezervasyonlar yüklenemedi.'),
+                              child: Text('Randevular yüklenemedi.'),
                             );
                           }
                           if (!snapshot.hasData) {
@@ -5118,8 +5041,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
                                     final customerId = reservation.customerId;
                                     if (customerId.isEmpty) {
                                       ScaffoldMessenger.of(parentContext).showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Müşteri bilgisi bulunamadı.'),
+                                        SnackBar(
+                                          content: Text('${Terms.one} bilgisi bulunamadı.'),
                                         ),
                                       );
                                       return;
@@ -5166,7 +5089,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                                       '${_formatMinutes(selection.startMinutes)} - '
                                       '${_formatMinutes(selection.endMinutes)}';
                                 } else {
-                                  statusText = 'Rezervasyon için bir hücre seçin.';
+                                  statusText = 'Randevu için bir hücre seçin.';
                                 }
                                 return Container(
                                   decoration: BoxDecoration(
@@ -5221,7 +5144,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                                                 final messenger =
                                                     ScaffoldMessenger.of(context);
                                                 setState(() => blockedSelection = null);
-                                                await _reservationCollection.doc(id).delete();
+                                                await AdminReservationService().save(orgId: (kurum.data['kurumkodu'] ?? '').toString(), customerId: '', reservationId: id, update: true, payload: {}, action: 'remove');
                                                 if (mounted) {
                                                   messenger.showSnackBar(
                                                     const SnackBar(
@@ -5516,33 +5439,22 @@ class _DanisanProfilState extends State<DanisanProfil> {
                     : () async {
                         setDlg(() => isSaving = true);
                         try {
-                          final updatedOps = entry.operations.asMap().entries.map((e) {
-                            if (e.key != opIndex) return e.value;
-                            final op = e.value;
-                            return _ReservationOperationData(
-                              operationId: op.operationId,
-                              operationName: op.operationName,
-                              operationCategoryId: op.operationCategoryId,
-                              operationCategoryName: op.operationCategoryName,
-                              operationPrice: op.operationPrice,
-                              assignedUserId: op.assignedUserId,
-                              assignedUserName: op.assignedUserName,
-                              note: op.note,
-                              packageInstanceId: op.packageInstanceId,
-                              packageCode: op.packageCode,
-                              packageName: op.packageName,
-                              malzemeKullan: op.malzemeKullan,
-                              malzemeler: List<Map<String, dynamic>>.from(malzemeler),
-                            );
-                          }).toList();
-                          await _reservationCollection.doc(entry.id).update({
-                            'operations': updatedOps.map((o) => o.toMap()).toList(),
-                          });
+                          final operation = entry.operations[opIndex];
+                          await AdminReservationService().save(
+                            orgId: kurumkodu, customerId: widget.id, reservationId: entry.id,
+                            update: true, materialsOnly: true,
+                            payload: {
+                              'opIndex': opIndex,
+                              'operationId': operation.operationId ?? '',
+                              'paketId': operation.packageInstanceId ?? '',
+                              'malzemeler': List<Map<String, dynamic>>.from(malzemeler),
+                            },
+                          );
                           if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                         } catch (e) {
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Malzemeler kaydedilemedi: $e')),
+                              SnackBar(content: Text('Malzemeler kaydedilemedi: ${friendlyError(e)}')),
                             );
                           }
                           setDlg(() => isSaving = false);
@@ -5925,7 +5837,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf silinemedi: $error')),
+          SnackBar(content: Text('Fotoğraf silinemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -5975,7 +5887,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     if (widget.id.trim().isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Danışan kimliği bulunamadı.')),
+          SnackBar(content: Text('${Terms.one} kimliği bulunamadı.')),
         );
       }
       return;
@@ -6044,7 +5956,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf eklenemedi: $error')),
+          SnackBar(content: Text('Fotoğraf eklenemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -6099,7 +6011,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     if (widget.id.trim().isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Danışan kimliği bulunamadı.')),
+          SnackBar(content: Text('${Terms.one} kimliği bulunamadı.')),
         );
       }
       return;
@@ -6173,7 +6085,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf eklenemedi: $error')),
+          SnackBar(content: Text('Fotoğraf eklenemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -6224,9 +6136,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }).toList();
     final users = await _fetchUserOptions(kurumkodu);
     final isPackageReservation = package != null;
-    final smsProviderId = (kurum.data['smsProviderId'] ?? '').toString().trim();
-    final canSendReservationInfo = smsProviderId.isNotEmpty &&
-        await _hasValidSmsProvider(smsProviderId);
+    // Reservation info goes out via WhatsApp with the stored template.
+    final canSendReservationInfo = _resolvePhone(data).isNotEmpty;
 
     if (!mounted) {
       return;
@@ -6294,7 +6205,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
             final timeLabel =
                 '${_formatMinutes(selection.startMinutes)} - ${_formatMinutes(selection.endMinutes)}';
             return AlertDialog(
-              title: const Text('Rezervasyon Kartı'),
+              title: const Text('Randevu Kartı'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -6451,10 +6362,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
                                 sendReservationInfo = value ?? true;
                               });
                             },
-                      title: const Text('Rezervasyon bilgisi gönder'),
+                      title: const Text('Randevu bilgisini WhatsApp ile gönder'),
                       subtitle: canSendReservationInfo
-                          ? null
-                          : const Text('SMS sağlayıcısı tanımlı değil'),
+                          ? const Text('WhatsApp numaranız bağlıysa otomatik gönderilir; değilse mesaj hazır metinle WhatsApp\'ta açılır.')
+                          : Text('${Terms.genitive} telefon numarası kayıtlı değil'),
                       controlAffinity: ListTileControlAffinity.leading,
                     ),
                   ],
@@ -6584,8 +6495,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rezervasyon Silinsin mi?'),
-        content: const Text('Bu rezervasyonu silmek istediğinize emin misiniz?'),
+        title: const Text('Randevu Silinsin mi?'),
+        content: const Text('Bu randevuyu silmek istediğinize emin misiniz?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -6604,16 +6515,16 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
 
     try {
-      await _reservationCollection.doc(entry.id).delete();
+      await AdminReservationService().save(orgId: (kurum.data['kurumkodu'] ?? '').toString(), customerId: widget.id, reservationId: entry.id, update: true, payload: {}, action: 'remove');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Rezervasyon silindi.')),
+          const SnackBar(content: Text('Randevu silindi.')),
         );
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rezervasyon silinemedi: $error')),
+          SnackBar(content: Text('Randevu silinemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -6631,7 +6542,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     if (entry.operations.any((op) => op.packageInstanceId?.isNotEmpty == true)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Paketli rezervasyonlar düzenlenemez.')),
+          const SnackBar(content: Text('Paketli randevular düzenlenemez.')),
         );
       }
       return;
@@ -6655,7 +6566,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
     if (locations.isEmpty || operations.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Rezervasyon bilgileri yüklenemedi.')),
+        const SnackBar(content: Text('Randevu bilgileri yüklenemedi.')),
       );
       return;
     }
@@ -6821,7 +6732,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text('Rezervasyonu Güncelle'),
+              title: const Text('Randevuyu Güncelle'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -7235,10 +7146,15 @@ class _DanisanProfilState extends State<DanisanProfil> {
     };
 
     try {
-      final docRef = await _reservationCollection.add(payload);
+      final docRef = _reservationCollection.doc();
+      final saved = await AdminReservationService().save(orgId: kurumkodu, customerId: widget.id,
+        reservationId: docRef.id, update: false, payload: payload,
+        notify: sendReservationInfo);
+      // AI eklentisi + bağlı numarada mesaj arka planda gitti.
+      final notifiedAutomatically = saved['notified'] == true;
       _logReservation('save success', {'docId': docRef.id});
 
-      // Fire-and-forget — bildirim hataları rezervasyon kaydını etkilemez.
+      // Fire-and-forget — bildirim hataları randevu kaydını etkilemez.
       _sendReservationNotifications(
         docId: docRef.id,
         kurumkodu: kurumkodu,
@@ -7249,20 +7165,20 @@ class _DanisanProfilState extends State<DanisanProfil> {
         assignedUserName: (primaryOperation.assignedUserName ?? '').trim(),
       ).ignore();
 
-      SmsServiceResult? smsResult;
-      if (sendReservationInfo) {
-        smsResult = await _sendReservationInfoSms(
+      String? whatsAppError;
+      if (sendReservationInfo && !notifiedAutomatically) {
+        whatsAppError = await _openReservationInfoWhatsApp(
           selection: selection,
           studentData: studentData,
           operations: operations,
         );
       }
       if (mounted) {
-        final message = smsResult == null
-            ? 'Rezervasyon kaydedildi.'
-            : (smsResult.success
-                ? 'Rezervasyon kaydedildi. Bilgilendirme SMSi gönderildi.'
-                : 'Rezervasyon kaydedildi ancak SMS gönderilemedi: ${smsResult.message}');
+        final message = whatsAppError == null
+            ? (notifiedAutomatically
+                  ? 'Randevu kaydedildi, bilgi WhatsApp ile gönderildi.'
+                  : 'Randevu kaydedildi.')
+            : 'Randevu kaydedildi ancak WhatsApp açılamadı: $whatsAppError';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(message)),
         );
@@ -7275,7 +7191,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rezervasyon kaydedilemedi: $error')),
+          SnackBar(content: Text('Randevu kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -7315,7 +7231,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     try {
       await notif.sendBookingNotifications(
         kurumkodu: kurumkodu,
-        reservationTitle: 'Yeni Rezervasyon',
+        reservationTitle: 'Yeni Randevu',
         reservationMessage: '$customerName — $dateStr',
         assignmentTitle: 'Yeni İşlem Ataması',
         assignmentMessage:
@@ -7357,6 +7273,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final receivedById = _currentUserId();
 
     final payload = <String, dynamic>{
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'amount': amount,
       'type': type.name,
       'note': note,
@@ -7388,7 +7305,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Ödeme kaydedilemedi: $error')),
+          SnackBar(content: Text('Ödeme kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -7425,6 +7342,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       'performedById': performedById,
       'performedByName': performedByName,
       'note': note,
+      'kurumId': (kurum.data['kurumkodu'] ?? '').toString(),
       'entryType': entryType,
       'completedAt': FieldValue.serverTimestamp(),
     };
@@ -7469,7 +7387,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('İşlem kaydedilemedi: $error')),
+          SnackBar(content: Text('İşlem kaydedilemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -7527,7 +7445,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     };
 
     try {
-      await _reservationCollection.doc(entry.id).set(payload, SetOptions(merge: true));
+      await AdminReservationService().save(orgId: kurumkodu, customerId: widget.id,
+        reservationId: entry.id, update: true, payload: payload);
 
       final currentUserId = _currentUserId();
       final assignmentChanged = nextAssignedUserId.isNotEmpty &&
@@ -7565,7 +7484,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
             userId: nextAssignedUserId,
             baslik: 'Yeni İşlem Ataması',
             mesaj:
-                '${studentName.isNotEmpty ? studentName : 'Danışan'} için $dateStr tarihli işlem $assignedLabel\'a atandı',
+                '${studentName.isNotEmpty ? studentName : Terms.one} için $dateStr tarihli işlem $assignedLabel\'a atandı',
             tip: 'atama',
             veri: {
               'rezervasyonId': entry.id,
@@ -7581,14 +7500,14 @@ class _DanisanProfilState extends State<DanisanProfil> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Rezervasyon güncellendi.')),
+          const SnackBar(content: Text('Randevu güncellendi.')),
         );
       }
       return true;
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rezervasyon güncellenemedi: $error')),
+          SnackBar(content: Text('Randevu güncellenemedi: ${friendlyError(error)}')),
         );
       }
       return false;
@@ -7729,13 +7648,13 @@ class _DanisanProfilState extends State<DanisanProfil> {
     );
     DateTime? selectedBirthDate = birthDate;
     String? genderValue = (data['cinsiyet'] ?? '').toString().trim().isEmpty
-        ? null
+        ? Terms.defaultGender
         : (data['cinsiyet'] ?? '').toString().trim();
 
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Danışanı Güncelle'),
+        title: Text('${Terms.accusative} Güncelle'),
         content: SingleChildScrollView(
           child: Form(
             key: formKey,
@@ -7757,6 +7676,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   value: genderValue,
+                  hint: const Text('Seçiniz'),
                   decoration: const InputDecoration(labelText: 'Cinsiyet'),
                   items: const [
                     DropdownMenuItem(value: 'KADIN', child: Text('Kadın')),
@@ -7846,6 +7766,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
     if (selectedBirthDate != null) {
       updatedPayload['dogumtarihi'] = DateFormat('yyyy-MM-dd').format(selectedBirthDate!);
+      if (birthDate == null || !DateUtils.isSameDay(birthDate, selectedBirthDate)) {
+        // Personel tarihi düzelttiyse artık "online girildi" değildir.
+        updatedPayload['dogumtarihiOnlineGirildi'] = FieldValue.delete();
+      }
     }
 
     await _danisanDoc.update(updatedPayload);
@@ -7857,7 +7781,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
       };
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Danışan bilgileri güncellendi.')),
+      SnackBar(content: Text('${Terms.one} bilgileri güncellendi.')),
     );
   }
 
@@ -7937,7 +7861,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         first = parts.first;
       }
     }
-    return first.isNotEmpty ? first : 'Danışan';
+    return first.isNotEmpty ? first : Terms.one;
   }
 
   String _buildReservationMessageFromTemplate({
@@ -7984,7 +7908,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final phone = (_danisanData?['telefon'] ?? '').toString().trim();
     if (phone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Danışanın telefon numarası kayıtlı değil.')),
+        SnackBar(content: Text('${Terms.genitive} telefon numarası kayıtlı değil.')),
       );
       return;
     }
@@ -8068,7 +7992,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         IconButton(
           tooltip: 'Ara',
           onPressed: phone.isEmpty ? null : () => _launchExternalUrl('tel:$phone'),
-          icon: const Icon(Icons.call, color: Colors.green),
+          icon: Icon(Icons.call, color: context.status.success),
         ),
         IconButton(
           tooltip: 'WhatsApp',
@@ -8087,7 +8011,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
           tooltip: 'Konum Gönder',
           onPressed:
               phone.isEmpty ? null : () => _sendLocationViaWhatsApp(phone),
-          icon: const Icon(Icons.location_on_rounded, color: Colors.orange),
+          icon: Icon(Icons.location_on_rounded, color: context.status.warning),
         ),
         if (!kIsWeb && _canAddToContacts)
           _savingToContacts
@@ -8194,7 +8118,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
           height: diameter,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: Colors.grey.shade200,
+            color: context.colors.surfaceContainerHighest,
             border: Border.all(color: Colors.black.withOpacity(0.04)),
           ),
           child: ClipOval(
@@ -8208,9 +8132,9 @@ class _DanisanProfilState extends State<DanisanProfil> {
         if (_photoLoading)
           Positioned.fill(
             child: DecoratedBox(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.black26,
+                color: context.colors.outline,
               ),
               child: const Center(
                 child: SizedBox(
@@ -8271,7 +8195,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final isDisabled = _photoLoading || !_canUpdateStudent;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: isDisabled ? Colors.black26 : Colors.black54,
+        color: isDisabled ? context.colors.outline : context.colors.onSurfaceVariant,
         shape: BoxShape.circle,
       ),
       child: IconButton(
@@ -8384,53 +8308,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
   }
 
-  Future<void> _deletePhoto({bool silent = false}) async {
-    final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString();
-    if (kurumkodu.isEmpty) {
-      return;
-    }
-    final ref = PhotoStorageService.studentProfileRef(kurumkodu, widget.id);
-    setState(() {
-      _photoLoading = true;
-    });
-    try {
-      debugPrint('[Photo] delete profile start path=${ref.fullPath}');
-      await ref.delete();
-      debugPrint('[Photo] delete profile done path=${ref.fullPath}');
-      _profilePhotoCache.remove(widget.id);
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _photoUrl = null;
-      });
-      if (!silent) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Fotoğraf silindi.')),
-        );
-      }
-    } on FirebaseException catch (error) {
-      if (!mounted) {
-        return;
-      }
-      if (!silent && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Fotoğraf silinemedi: ${error.message ?? 'Bilinmeyen hata'}')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _photoLoading = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _refreshPhoto(Map<String, dynamic> data) async {
-    await _loadPhoto(data);
-  }
-
   Future<void> _confirmDeleteStudent() async {
     if (_isDeletingStudent) {
       return;
@@ -8438,8 +8315,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Danışanı Sil'),
-        content: const Text('Bu danışanı kalıcı olarak silmek istediğinize emin misiniz?'),
+        title: Text('${Terms.accusative} Arşivle'),
+        content: Text('${Terms.one} aktif listeden kaldırılacak. Hesap hareketleri ve randevu geçmişi korunacak.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -8460,23 +8337,19 @@ class _DanisanProfilState extends State<DanisanProfil> {
     try {
       setState(() => _isDeletingStudent = true);
 
-      final batch = FirebaseFirestore.instance.batch();
-      final extraDocs = await _extraInfoCollection.get();
-      for (final doc in extraDocs.docs) {
-        batch.delete(doc.reference);
-      }
-      batch.delete(_danisanDoc);
-      await batch.commit();
-      await _deletePhoto(silent: true);
+      await _danisanDoc.update({
+        'arsivlendi': true, 'arsivlenmeZamani': FieldValue.serverTimestamp(),
+        'arsivleyen': _currentUserId(),
+      });
 
       if (!mounted) {
         return;
       }
       Get.snackbar(
         'Başarılı',
-        'Danışan silindi.',
+        '${Terms.one} arşivlendi.',
         snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.green.shade600,
+        backgroundColor: context.status.success,
         colorText: Colors.white,
         margin: const EdgeInsets.all(16),
       );
@@ -8487,9 +8360,9 @@ class _DanisanProfilState extends State<DanisanProfil> {
       }
       Get.snackbar(
         'Hata',
-        'Danışan silinemedi: $error',
+        '${Terms.one} arşivlenemedi: ${friendlyError(error)}',
         snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Colors.red.shade600,
+        backgroundColor: context.colors.error,
         colorText: Colors.white,
         margin: const EdgeInsets.all(16),
       );
@@ -8500,19 +8373,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
   }
 
-  Widget _buildPhoneInfoRow(String phone) {
-    if (!_canViewContactInfo) {
-      return _buildInfoRow('Telefon', '-');
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildInfoRow('Telefon', phone.isEmpty ? '-' : phone),
-        if (phone.isNotEmpty) _buildContactActions(phone),
-      ],
-    );
-  }
-
   Widget _buildInfoRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -8521,10 +8381,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: Colors.black54,
+              color: context.colors.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 2),
@@ -8597,7 +8457,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final theme = Theme.of(context);
     final backgroundColor = theme.brightness == Brightness.dark
         ? theme.colorScheme.surfaceVariant.withOpacity(0.3)
-        : Colors.grey.shade50;
+        : context.colors.surfaceContainerHigh;
     return Card(
       elevation: 1,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -8623,7 +8483,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final surname = (data['soyadi'] ?? '').toString().trim();
     final fullName =
         [name, surname].where((part) => part.isNotEmpty).join(' ').trim();
-    return fullName.isEmpty ? 'İsimsiz Danışan' : fullName;
+    return fullName.isEmpty ? 'İsimsiz ${Terms.one}' : fullName;
   }
 
   DateTime? _parseDate(dynamic value) {
@@ -8664,18 +8524,6 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final hour = (normalizedMinutes ~/ 60).toString().padLeft(2, '0');
     final minute = (normalizedMinutes % 60).toString().padLeft(2, '0');
     return '$hour:$minute';
-  }
-
-  String _buildReservationTimeLabel(_ReservationEntry entry) {
-    final date = entry.date;
-    final dateLabel =
-        date != null ? DateFormat('dd.MM.yyyy').format(date) : 'Tarih belirtilmedi';
-    final startMinutes = entry.startMinutes;
-    final endMinutes = entry.endMinutes;
-    final timeLabel = startMinutes != null && endMinutes != null
-        ? '${_formatMinutes(startMinutes)} - ${_formatMinutes(endMinutes)}'
-        : 'Saat belirtilmedi';
-    return '$dateLabel $timeLabel';
   }
 
   String _buildReservationDateLabel(_ReservationEntry entry) {
@@ -8726,60 +8574,33 @@ class _DanisanProfilState extends State<DanisanProfil> {
           ].join('\n');
   }
 
-  Future<SmsServiceResult> _sendReservationInfoSms({
+  /// Opens WhatsApp with the reservation template; returns an error text or null.
+  Future<String?> _openReservationInfoWhatsApp({
     required _ReservationSelection selection,
     required Map<String, dynamic> studentData,
     required List<_ReservationOperationData> operations,
   }) async {
-    final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString().trim();
-    if (kurumkodu.isEmpty) {
-      return SmsServiceResult(success: false, message: 'Kurum bilgisi bulunamadı.');
-    }
-
-    final providerId = (kurum.data['smsProviderId'] ?? '').toString().trim();
-    if (providerId.isEmpty) {
-      return SmsServiceResult(success: false, message: 'SMS sağlayıcısı tanımlı değil.');
-    }
-
-    final phone = _resolvePhone(studentData);
-    if (phone.isEmpty) {
-      return SmsServiceResult(success: false, message: 'Geçerli telefon numarası bulunamadı.');
-    }
-
+    final phone = _resolvePhone(studentData).replaceAll(RegExp(r'[^0-9]'), '');
+    if (phone.isEmpty) return 'Geçerli telefon numarası bulunamadı.';
     final reservationEntry = _buildReservationEntryForSend(
       selection: selection,
       operations: operations,
     );
     final firstName = (studentData['adi'] ?? '').toString().trim();
     final fullName = _resolveStudentName(studentData);
-    final targetName = firstName.isNotEmpty ? firstName : fullName;
     final message = _composeReservationMessage(
-      name: targetName,
+      name: firstName.isNotEmpty ? firstName : fullName,
       entry: reservationEntry,
       isReminder: false,
     );
-
-    return SmsService().sendSms(
-      kurumId: kurumkodu,
-      providerId: providerId,
-      phones: [phone],
-      message: message,
-    );
-  }
-
-  Future<bool> _hasValidSmsProvider(String providerId) async {
-    final trimmedId = providerId.trim();
-    if (trimmedId.isEmpty) {
-      return false;
-    }
     try {
-      final providerDoc = await FirebaseFirestore.instance
-          .collection('sms_providers')
-          .doc(trimmedId)
-          .get();
-      return providerDoc.exists;
-    } catch (_) {
-      return false;
+      final opened = await launcher.launchUrl(
+        Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(message)}'),
+        mode: launcher.LaunchMode.externalApplication,
+      );
+      return opened ? null : 'WhatsApp bulunamadı.';
+    } catch (e) {
+      return '${friendlyError(e)}';
     }
   }
 
@@ -8943,14 +8764,13 @@ class _AccountStatementEntry {
     required this.label,
     required this.debit,
     required this.credit,
-    this.balance = 0,
   });
 
   final DateTime? date;
   final String label;
   final double debit;
   final double credit;
-  double balance;
+  double balance = 0;
 }
 
 class _ReservationEntry {
@@ -9726,7 +9546,6 @@ String _buildShortNameFromFullName(String fullName) {
 
 class _ReservationTable extends StatefulWidget {
   const _ReservationTable({
-    super.key,
     required this.selectedDay,
     required this.locations,
     required this.reservations,

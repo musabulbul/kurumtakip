@@ -19,34 +19,21 @@ String get backendBaseUrl {
   const configured = String.fromEnvironment('NOTIFICATION_URL');
   return configured.isNotEmpty
       ? configured
-      : SmsOtpPhoneVerificationService.defaultBaseUrl;
+      : BookingAuthService.defaultBaseUrl;
 }
 
-class BypassPhoneVerificationService implements PhoneVerificationService {
-  @override
-  Future<String> requestCode(String phone) async {
-    return 'bypass-token';
-  }
-
-  @override
-  Future<bool> verifyCode({
-    required String verificationToken,
-    required String smsCode,
-  }) async {
-    return true;
-  }
-}
-
-/// Backend SMS servisi üzerinden OTP gönderir.
-/// Backend `/sms/otp` endpoint'i kurumun kayıtlı SMS sağlayıcısını kullanarak
-/// kodu gönderir ve yalnızca sunucudaki doğrulama isteğinin kimliğini döner.
-class SmsOtpPhoneVerificationService implements PhoneVerificationService {
-  SmsOtpPhoneVerificationService({
+/// Online randevu girişi (backend oturumu).
+///
+/// - AI eklentisi ve bağlı WhatsApp numarası olan kurumda: `/booking/otp`
+///   WhatsApp ile tek kullanımlık kod gönderir, `/sms/verify-otp` doğrular.
+/// - Diğer kurumlarda: `/booking/login` telefon + doğum tarihiyle giriş yapar.
+///
+/// İki yol da aynı müşteri oturumunu (sessionToken) verir. SMS kullanılmaz.
+class BookingAuthService implements PhoneVerificationService {
+  BookingAuthService({
     required String orgId,
-    required String orgName,
     String? baseUrl,
   }) : _orgId = orgId,
-       _orgName = orgName,
        _baseUrl = (baseUrl ?? defaultBaseUrl).replaceAll(RegExp(r'/+$'), '');
 
   static const defaultBaseUrl = String.fromEnvironment(
@@ -55,45 +42,90 @@ class SmsOtpPhoneVerificationService implements PhoneVerificationService {
   );
 
   final String _orgId;
-  final String _orgName;
   final String _baseUrl;
 
   @override
   Future<String> requestCode(String phone) async {
     _lastPhone = phone;
     _sessionToken = null;
-    final response = await http.post(
-      Uri.parse('$_baseUrl/sms/otp'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'kurum_id': _orgId,
-        'phone': phone,
-        'org_name': _orgName,
-      }),
-    );
-
-    Map<String, dynamic> decoded = const {};
-    try {
-      final raw = jsonDecode(response.body);
-      if (raw is Map<String, dynamic>) decoded = raw;
-    } catch (_) {}
-
-    if (response.statusCode >= 200 &&
-        response.statusCode < 300 &&
-        decoded['ok'] == true) {
+    final response = await http
+        .post(
+          Uri.parse('$_baseUrl/booking/otp'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'orgId': _orgId, 'phone': phone}),
+        )
+        .timeout(const Duration(seconds: 20));
+    final decoded = _decode(response.body);
+    if (response.statusCode == 200 && decoded['ok'] == true) {
       final challengeId = (decoded['challengeId'] as String?)?.trim() ?? '';
       if (challengeId.isNotEmpty) return challengeId;
     }
-
-    final errCode = (decoded['error'] as String?)?.trim() ?? '';
-    final msg = switch (errCode) {
-      'sms_provider_missing' => 'SMS sağlayıcısı tanımlı değil.',
-      'sms_provider_not_found' => 'SMS sağlayıcısı bulunamadı.',
-      'sms_provider_failed' => 'SMS gönderilemedi. Lütfen tekrar deneyin.',
-      _ => (decoded['message'] as String?)?.trim() ?? 'OTP kodu gönderilemedi.',
-    };
-    throw Exception(msg);
+    throw Exception(switch ((decoded['error'] as String?) ?? '') {
+      'invalid_phone' => 'Geçerli bir cep telefonu numarası girin.',
+      'otp_rate_limited' =>
+        'Çok sık kod istendi. Lütfen bir dakika sonra tekrar deneyin.',
+      'booking_closed' => 'Online randevu şu an kapalı.',
+      'whatsapp_send_failed' =>
+        'WhatsApp kodu gönderilemedi. Numaranızın WhatsApp kullandığından emin olun.',
+      _ => 'Doğrulama kodu gönderilemedi. Lütfen tekrar deneyin.',
+    });
   }
+
+  /// Telefon + doğum tarihiyle giriş. Hata durumunda açıklayıcı mesajla
+  /// [Exception] fırlatır.
+  Future<void> loginWithBirthDate({
+    required String phone,
+    required DateTime birthDate,
+  }) async {
+    _lastPhone = phone;
+    _sessionToken = null;
+    final response = await http
+        .post(
+          Uri.parse('$_baseUrl/booking/login'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'orgId': _orgId,
+            'phone': phone,
+            'birthDate': _isoDate(birthDate),
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    final decoded = _decode(response.body);
+    final token = decoded['sessionToken'] as String?;
+    if (response.statusCode == 200 && token != null) {
+      _sessionToken = token;
+      return;
+    }
+    final remaining = (decoded['remaining'] as num?)?.toInt();
+    throw Exception(switch ((decoded['error'] as String?) ?? '') {
+      'invalid_phone' => 'Geçerli bir cep telefonu numarası girin.',
+      'invalid_birth_date' => 'Geçerli bir doğum tarihi girin.',
+      'birth_date_mismatch' =>
+        remaining != null && remaining > 0
+            ? 'Doğum tarihi kayıtla eşleşmedi. $remaining deneme hakkınız kaldı.'
+            : 'Doğum tarihi kayıtla eşleşmedi.',
+      'too_many_attempts' =>
+        'Çok fazla hatalı deneme yapıldı. Lütfen kurumu arayın veya yarın tekrar deneyin.',
+      'birth_date_not_on_file' =>
+        'Kaydınızda doğum tarihi bulunmuyor. Online randevu için lütfen kurumu arayıp doğum tarihinizi kaydettirin.',
+      'customer_archived' =>
+        'Kaydınız aktif değil. Lütfen kurumla iletişime geçin.',
+      'booking_closed' => 'Online randevu şu an kapalı.',
+      'rate_limited' => 'Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.',
+      _ => 'Giriş yapılamadı. Lütfen tekrar deneyin.',
+    });
+  }
+
+  static Map<String, dynamic> _decode(String body) {
+    try {
+      final raw = jsonDecode(body);
+      if (raw is Map<String, dynamic>) return raw;
+    } catch (_) {}
+    return const {};
+  }
+
+  static String _isoDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
   @override
   Future<bool> verifyCode({
@@ -132,7 +164,7 @@ class SmsOtpPhoneVerificationService implements PhoneVerificationService {
     String? address,
   }) async {
     if (_sessionToken == null)
-      throw StateError('Telefon doğrulaması gerekiyor.');
+      throw StateError('Giriş yapmanız gerekiyor.');
     final response = await http
         .post(
           Uri.parse('$_baseUrl/booking/customer/save'),
@@ -143,9 +175,7 @@ class SmsOtpPhoneVerificationService implements PhoneVerificationService {
           body: jsonEncode({
             'orgId': _orgId,
             'fullName': fullName,
-            if (birthDate != null)
-              'birthDate':
-                  '${birthDate.year.toString().padLeft(4, '0')}-${birthDate.month.toString().padLeft(2, '0')}-${birthDate.day.toString().padLeft(2, '0')}',
+            if (birthDate != null) 'birthDate': _isoDate(birthDate),
             if (gender != null) 'gender': gender,
             if (address != null) 'address': address,
           }),
@@ -153,7 +183,7 @@ class SmsOtpPhoneVerificationService implements PhoneVerificationService {
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
       throw Exception(
-        'Kaydınız oluşturulamadı. Telefonunuzu tekrar doğrulayın.',
+        'Kaydınız oluşturulamadı. Lütfen tekrar giriş yapın.',
       );
     }
     final customer = await fetchVerifiedCustomer();
@@ -163,7 +193,7 @@ class SmsOtpPhoneVerificationService implements PhoneVerificationService {
 
   Future<CustomerProfile?> fetchVerifiedCustomer() async {
     if (_sessionToken == null)
-      throw StateError('Telefon doğrulaması gerekiyor.');
+      throw StateError('Giriş yapmanız gerekiyor.');
     final response = await http
         .post(
           Uri.parse('$_baseUrl/booking/customer'),
@@ -176,7 +206,7 @@ class SmsOtpPhoneVerificationService implements PhoneVerificationService {
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
       throw Exception(
-        'Bilgileriniz alınamadı. Telefonunuzu tekrar doğrulayın.',
+        'Bilgileriniz alınamadı. Lütfen tekrar giriş yapın.',
       );
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;

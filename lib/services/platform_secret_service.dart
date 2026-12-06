@@ -10,7 +10,7 @@ class PlatformSecretService {
     final response = await http
         .post(
           Uri.parse(
-            '${SmsOtpPhoneVerificationService.defaultBaseUrl}/admin/secrets',
+            '${BookingAuthService.defaultBaseUrl}/admin/secrets',
           ),
           headers: {
             'Content-Type': 'application/json',

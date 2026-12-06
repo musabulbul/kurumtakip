@@ -502,8 +502,12 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final address = (data['adres'] ?? '').toString().trim();
     final note = (data['aciklama'] ?? '').toString().trim();
     final birthDate = _parseDate(data['dogumtarihi']) ?? _parseTimestamp(data['dogumtarihi']);
-    final birthDateLabel =
-        birthDate != null ? DateFormat('dd.MM.yyyy').format(birthDate) : '-';
+    final birthDateLabel = birthDate == null
+        ? '-'
+        : data['dogumtarihiOnlineGirildi'] == true
+        // İlk online randevuda müşterinin kendisinin girdiği tarih.
+        ? '${DateFormat('dd.MM.yyyy').format(birthDate)} (online girildi)'
+        : DateFormat('dd.MM.yyyy').format(birthDate);
     final lastOperationTimestamp = _parseTimestamp(data['sonislemtarihi']);
     final lastOperationDate =
         lastOperationTimestamp ?? _parseDate(data['sonislemtarihi']);
@@ -7757,6 +7761,10 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
     if (selectedBirthDate != null) {
       updatedPayload['dogumtarihi'] = DateFormat('yyyy-MM-dd').format(selectedBirthDate!);
+      if (birthDate == null || !DateUtils.isSameDay(birthDate, selectedBirthDate)) {
+        // Personel tarihi düzelttiyse artık "online girildi" değildir.
+        updatedPayload['dogumtarihiOnlineGirildi'] = FieldValue.delete();
+      }
     }
 
     await _danisanDoc.update(updatedPayload);

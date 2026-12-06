@@ -19,16 +19,17 @@ class BookingFlowController extends ChangeNotifier {
     required OrgPublicService orgService,
     required CustomerService customerService,
     required BookingApiService bookingApiService,
-    required PhoneVerificationService phoneVerification,
   }) : _orgService = orgService,
        _customerService = customerService,
-       _bookingApiService = bookingApiService,
-       _phoneVerification = phoneVerification;
+       _bookingApiService = bookingApiService;
 
   final OrgPublicService _orgService;
   final CustomerService _customerService;
   final BookingApiService _bookingApiService;
-  PhoneVerificationService _phoneVerification;
+  BookingAuthService? _auth;
+
+  /// 'whatsapp': WhatsApp ile kod; 'birthdate': telefon + doğum tarihi.
+  String get loginMethod => org?.bookingSettings.authMode ?? 'birthdate';
   bool _isDisposed = false;
 
   void _notify() {
@@ -56,6 +57,10 @@ class BookingFlowController extends ChangeNotifier {
   CustomerProfile? customer;
   List<Map<String, dynamic>> pastReservations = const [];
   List<CustomerPackage> customerPackages = const [];
+
+  /// Girişten sonra alınamayan hizmetler ve nedeni (kurum kuralları).
+  Map<String, String> blockedServices = const {};
+  String? blockedReason(OrgService service) => blockedServices[service.id];
   String notes = '';
   OrgService? selectedService;
   String? selectedPackageId;
@@ -97,13 +102,7 @@ class BookingFlowController extends ChangeNotifier {
         step = BookingStep.phone;
       }
 
-      // OTP modu aktifse backend SMS servisi üzerinden doğrulama yap.
-      if (org!.bookingSettings.authMode == 'otp') {
-        _phoneVerification = SmsOtpPhoneVerificationService(
-          orgId: org!.id,
-          orgName: org!.name,
-        );
-      }
+      _auth = BookingAuthService(orgId: org!.id);
     } catch (e) {
       errorMessage = 'Kurum bilgileri yüklenemedi: ${friendlyError(e)}';
     } finally {
@@ -115,35 +114,44 @@ class BookingFlowController extends ChangeNotifier {
   Future<void> requestOtp(String inputPhone) async {
     _bookingApiService.clearCustomerSession();
     phone = _customerService.normalizePhone(inputPhone);
-    verificationToken = await _phoneVerification.requestCode(phone);
+    verificationToken = await _auth!.requestCode(phone);
     errorMessage = null;
     _notify();
   }
 
   Future<bool> verifyOtp(String code) async {
-    if (verificationToken == null) return false;
-    final ok = await _phoneVerification.verifyCode(
+    if (verificationToken == null || _auth == null) return false;
+    final ok = await _auth!.verifyCode(
       verificationToken: verificationToken!,
       smsCode: code,
     );
-    if (ok) {
-      final verification = _phoneVerification;
-      if (verification is SmsOtpPhoneVerificationService &&
-          verification.sessionToken != null) {
-        _bookingApiService.setCustomerSession(
-          token: verification.sessionToken!,
-          baseUrl: verification.baseUrl,
-        );
-      }
-      await _loadExistingCustomer(skipBirthDateValidation: true);
-    }
+    if (ok) await _startSession();
     return ok;
   }
 
-  Future<void> continueWithoutOtp(String inputPhone) async {
+  /// Telefon + doğum tarihiyle giriş (WhatsApp kodu olmayan kurumlar).
+  Future<void> loginWithBirthDate({
+    required String inputPhone,
+    required DateTime birthDate,
+  }) async {
+    if (_auth == null) return;
+    _bookingApiService.clearCustomerSession();
     phone = _customerService.normalizePhone(inputPhone);
+    inputBirthDate = birthDate;
+    isSubmitting = true;
     errorMessage = null;
-    await _loadExistingCustomer(skipBirthDateValidation: true);
+    _notify();
+    try {
+      await _auth!.loginWithBirthDate(phone: phone, birthDate: birthDate);
+      await _startSession();
+    } catch (e) {
+      errorMessage = e is Exception
+          ? e.toString().replaceFirst('Exception: ', '')
+          : friendlyError(e);
+    } finally {
+      isSubmitting = false;
+      _notify();
+    }
   }
 
   String mekanName(String? mekanId) {
@@ -152,63 +160,18 @@ class BookingFlowController extends ChangeNotifier {
     return (found?['adi'] as String?) ?? mekanId;
   }
 
-  Future<void> continueWithoutOtpWithBirthDate({
-    required String inputPhone,
-    DateTime? birthDate,
-  }) async {
-    phone = _customerService.normalizePhone(inputPhone);
-    inputBirthDate = birthDate;
-    errorMessage = null;
-    await _loadExistingCustomer(skipBirthDateValidation: false);
-  }
-
-  Future<void> _loadExistingCustomer({
-    required bool skipBirthDateValidation,
-  }) async {
-    if (org == null) return;
-    final verification = _phoneVerification;
-    customer =
-        org!.bookingSettings.authMode == 'otp' &&
-            verification is SmsOtpPhoneVerificationService
-        ? await verification.fetchVerifiedCustomer()
-        : await _customerService.findByPhone(orgId: org!.id, phone: phone);
-    if (customer == null) {
-      step = BookingStep.customer;
-      _notify();
-      return;
-    }
-
-    if (!skipBirthDateValidation) {
-      if (customer!.birthDate == null) {
-        // Kayıtta doğum tarihi yok — girilmişse sisteme kaydet, devam et
-        if (inputBirthDate != null) {
-          unawaited(
-            _customerService.updateBirthDate(
-              orgId: org!.id,
-              customerId: customer!.id,
-              birthDate: inputBirthDate!,
-            ),
-          );
-        }
-      } else {
-        // Kayıtta doğum tarihi var — doğrula
-        final matches = _customerService.birthDateMatches(
-          expected: inputBirthDate,
-          actual: customer!.birthDate,
-        );
-        if (!matches) {
-          customer = null;
-          errorMessage = 'Doğum tarihini hatalı girdiniz.';
-          step = BookingStep.phone;
-          _notify();
-          return;
-        }
-      }
-    }
-
+  Future<void> _startSession() async {
+    final auth = _auth!;
+    blockedServices = const {};
+    _bookingApiService.setCustomerSession(
+      token: auth.sessionToken!,
+      baseUrl: auth.baseUrl,
+    );
+    customer = await auth.fetchVerifiedCustomer();
+    step = customer == null ? BookingStep.customer : BookingStep.service;
     if (customer != null) {
-      step = BookingStep.service;
       _loadCustomerData();
+      unawaited(_loadBlockedServices());
     }
     _notify();
   }
@@ -238,33 +201,36 @@ class BookingFlowController extends ChangeNotifier {
     String? gender,
     String? address,
   }) async {
-    if (org == null) return;
-    final verification = _phoneVerification;
-    if (org!.bookingSettings.authMode == 'otp' &&
-        verification is SmsOtpPhoneVerificationService) {
-      customer = await verification.saveVerifiedCustomer(
-        fullName: fullName,
-        birthDate: birthDate ?? inputBirthDate,
-        gender: gender,
-        address: address,
-      );
-    } else {
-      customer = await _customerService.upsertCustomer(
-        orgId: org!.id,
-        phone: phone,
-        fullName: fullName,
-        birthDate: birthDate ?? inputBirthDate,
-        gender: gender,
-        address: address,
-        ekleyen: 'Online',
-      );
-    }
+    if (org == null || _auth == null) return;
+    customer = await _auth!.saveVerifiedCustomer(
+      fullName: fullName,
+      birthDate: birthDate ?? inputBirthDate,
+      gender: gender,
+      address: address,
+    );
+    unawaited(_loadBlockedServices());
     step = BookingStep.service;
     errorMessage = null;
     _notify();
   }
 
+  Future<void> _loadBlockedServices() async {
+    if (org == null || customer == null) return;
+    try {
+      blockedServices = await _bookingApiService.fetchBlockedServices(
+        orgId: org!.id,
+        customerId: customer!.id,
+      );
+      final selected = selectedService;
+      if (selected != null && blockedServices.containsKey(selected.id)) {
+        selectedService = null;
+      }
+      _notify();
+    } catch (_) {}
+  }
+
   void selectService(OrgService service) {
+    if (blockedServices.containsKey(service.id)) return;
     selectedService = service;
     selectedPackageId = null;
     selectedPackageName = null;

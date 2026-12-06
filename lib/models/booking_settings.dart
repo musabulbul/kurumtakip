@@ -81,7 +81,8 @@ class BookingSettings {
       slotMinutes: (source['slotMinutes'] as num?)?.toInt() ?? 15,
       allowSameDay: source['allowSameDay'] != false,
       weekendOpen: source['weekendOpen'] == true,
-      authMode: 'otp',
+      // Backend decides: 'whatsapp' (AI add-on + connected number) or 'birthdate'.
+      authMode: source['authMode'] == 'whatsapp' ? 'whatsapp' : 'birthdate',
       showServicePrices: source['showServicePrices'] == true,
       showAccountStatement: source['showAccountStatement'] == true,
       publicInfoText: source['publicInfoText'] as String?,

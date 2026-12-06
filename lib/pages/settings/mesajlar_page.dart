@@ -334,8 +334,8 @@ class _MesajlarPageState extends State<MesajlarPage> {
             child: Text(
               'Bu şablonlar ${Terms.yourManyDativeLower} WhatsApp ile gönderilen mesajlarda kullanılır. '
               'Takvimdeki randevu kartından veya randevu kaydederken mesaj hazır metinle WhatsApp\'ta açılır. '
-              'Otomatik hatırlatma ve doğum günü mesajları için Mebs AI eklentisi ve kurumunuzun bağlı WhatsApp numarası gerekir '
-              '(Ayarlar → WhatsApp ve Instagram).',
+              'Otomatik hatırlatma ve doğum günü mesajları, kurumunuz için SMS gönderimi açıldıysa SMS ile gider '
+              '(kendi SMS başlığınız ve krediniz için temsilcinizle iletişime geçin).',
             ),
           ),
         ],
@@ -463,7 +463,7 @@ class _MesajlarPageState extends State<MesajlarPage> {
                           },
                           title: const Text('Otomatik hatırlatma gönder'),
                           subtitle: const Text(
-                            'Mebs AI eklentisi ve bağlı WhatsApp numarası gerekir.',
+                            'Otomatik gönderim için kurumunuzda SMS gönderimi açık olmalıdır.',
                           ),
                         ),
                         TextField(
@@ -563,7 +563,7 @@ class _MesajlarPageState extends State<MesajlarPage> {
                             'Otomatik doğum günü mesajı gönder',
                           ),
                           subtitle: const Text(
-                            'Mebs AI eklentisi ve bağlı WhatsApp numarası gerekir.',
+                            'Otomatik gönderim için kurumunuzda SMS gönderimi açık olmalıdır.',
                           ),
                         ),
                         OutlinedButton(

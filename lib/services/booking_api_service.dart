@@ -108,7 +108,7 @@ class BookingApiService {
   }) async {
     final base = _baseUrl.isNotEmpty
         ? _baseUrl
-        : SmsOtpPhoneVerificationService.defaultBaseUrl;
+        : BookingAuthService.defaultBaseUrl;
     final response = await (_client?.post ?? http.post)(
       Uri.parse('${base.replaceAll(RegExp(r'/+$'), '')}/booking/availability'),
       headers: {'Content-Type': 'application/json'},
@@ -172,6 +172,13 @@ class BookingApiService {
       return decoded['bookingId'] as String;
     }
     final code = (decoded['error'] as String?)?.trim() ?? '';
+    if (code == 'service_not_allowed') {
+      throw Exception(
+        (decoded['message'] as String?)?.trim().isNotEmpty == true
+            ? decoded['message'] as String
+            : 'Bu hizmeti online randevuyla alamazsınız.',
+      );
+    }
     throw switch (code) {
       'staff_unavailable' => Exception(
         'Seçilen personel bu tarihte izinli, pasif veya çalışma saatleri dışında.',
@@ -257,6 +264,33 @@ class BookingApiService {
           .toList();
     }
     throw StateError('Telefon doğrulaması gerekiyor.');
+  }
+
+  /// Girişten sonra müşterinin alamayacağı online hizmetler: {hizmetId: neden}.
+  Future<Map<String, String>> fetchBlockedServices({
+    required String orgId,
+    required String customerId,
+  }) async {
+    if (_customerSessionToken == null) return const {};
+    final response = await http
+        .post(
+          Uri.parse('$_customerSessionBaseUrl/booking/eligibility'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $_customerSessionToken',
+          },
+          body: jsonEncode({'orgId': orgId, 'customerId': customerId}),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) return const {};
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    final blocked = body['blocked'];
+    if (blocked is! Map) return const {};
+    return {
+      for (final entry in blocked.entries)
+        entry.key.toString(): ((entry.value as Map?)?['message'] ?? '')
+            .toString(),
+    };
   }
 
   /// Danışanın geçmiş randevularını getirir (en yeni 10 tanesi).

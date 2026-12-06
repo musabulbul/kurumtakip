@@ -1305,12 +1305,23 @@ class _SearchPageState extends State<SearchPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            tooltip: 'WhatsApp ile Gönder',
+                            tooltip: r.reminderSent
+                                ? 'Hatırlatma gönderildi • ${_reminderSentLabel(r)}'
+                                : 'WhatsApp ile Gönder',
                             onPressed: () => _showReservationWhatsAppActions(r),
-                            icon: Image.asset(
-                              'assets/icons/whatsapp.png',
-                              width: 20,
-                              height: 20,
+                            icon: Badge(
+                              isLabelVisible: r.reminderSent,
+                              backgroundColor: Colors.green,
+                              label: const Icon(
+                                Icons.check,
+                                size: 10,
+                                color: Colors.white,
+                              ),
+                              child: Image.asset(
+                                'assets/icons/whatsapp.png',
+                                width: 20,
+                                height: 20,
+                              ),
                             ),
                             visualDensity: VisualDensity.compact,
                           ),
@@ -1490,8 +1501,20 @@ class _SearchPageState extends State<SearchPage> {
                 onTap: () => Navigator.of(sheetContext).pop(false),
               ),
               ListTile(
-                leading: const Icon(Icons.notifications_active_outlined),
-                title: const Text('Randevu Hatırlatma'),
+                leading: Icon(
+                  reservation.reminderSent
+                      ? Icons.mark_chat_read_outlined
+                      : Icons.notifications_active_outlined,
+                  color: reservation.reminderSent ? Colors.green : null,
+                ),
+                title: Text(
+                  reservation.reminderSent
+                      ? 'Hatırlatmayı Tekrar Gönder'
+                      : 'Randevu Hatırlatma',
+                ),
+                subtitle: reservation.reminderSent
+                    ? Text(_reminderSentLabel(reservation))
+                    : null,
                 onTap: () => Navigator.of(sheetContext).pop(true),
               ),
             ],
@@ -1501,6 +1524,43 @@ class _SearchPageState extends State<SearchPage> {
     );
     if (selected == null) return;
     await _sendReservationViaWhatsApp(reservation, isReminder: selected);
+  }
+
+  String _reminderSentLabel(Reservation reservation) {
+    final at = reservation.reminderSentAt;
+    if (at == null) return '';
+    final parts = [
+      'Gönderildi: ${DateFormat('dd.MM HH:mm').format(at)}',
+      if (reservation.reminderSentBy != null) reservation.reminderSentBy!,
+      if (reservation.reminderCount > 1) '${reservation.reminderCount} kez',
+    ];
+    return parts.join(' • ');
+  }
+
+  /// WhatsApp açıldıktan sonra randevuya "hatırlatma gönderildi" işareti koyar.
+  /// Mesajın gerçekten gönderildiğini bilemeyiz; WhatsApp'ın açılması esas alınır.
+  Future<void> _markReminderSent(String kurumkodu, Reservation reservation) async {
+    final byName = [
+      (user.data['adi'] ?? user.data['ad'] ?? '').toString().trim(),
+      (user.data['soyadi'] ?? user.data['soyad'] ?? '').toString().trim(),
+    ].where((p) => p.isNotEmpty).join(' ');
+    try {
+      await FirebaseFirestore.instance
+          .collection('kurumlar')
+          .doc(kurumkodu)
+          .collection('rezervasyonlar')
+          .doc(reservation.id)
+          .update({
+            'whatsappHatirlatma': {
+              'sentAt': FieldValue.serverTimestamp(),
+              'byUserId': _currentUserId(),
+              'byName': byName,
+              'count': reservation.reminderCount + 1,
+            },
+          });
+    } catch (error) {
+      debugPrint('Hatırlatma işareti kaydedilemedi: $error');
+    }
   }
 
   String _buildReservationDateLabel(Reservation reservation) {
@@ -1644,10 +1704,13 @@ class _SearchPageState extends State<SearchPage> {
         'https://wa.me/$cleanPhone?text=${Uri.encodeComponent(message)}',
       );
       if (await launcher.canLaunchUrl(uri)) {
-        await launcher.launchUrl(
+        final opened = await launcher.launchUrl(
           uri,
           mode: launcher.LaunchMode.externalApplication,
         );
+        if (opened && isReminder) {
+          await _markReminderSent(kurumkodu, reservation);
+        }
       }
     } catch (error) {
       if (!mounted) return;
@@ -1913,6 +1976,9 @@ class Reservation {
     this.assignedUserName,
     this.isBlocked = false,
     this.status = '',
+    this.reminderSentAt,
+    this.reminderSentBy,
+    this.reminderCount = 0,
   });
 
   final String id;
@@ -1929,6 +1995,13 @@ class Reservation {
   final bool isBlocked;
   final String status;
   final DateTime? date;
+
+  /// Elle gönderilen son WhatsApp hatırlatması (takvim listesinden).
+  final DateTime? reminderSentAt;
+  final String? reminderSentBy;
+  final int reminderCount;
+
+  bool get reminderSent => reminderSentAt != null;
 
   factory Reservation.fromSnapshot(
     QueryDocumentSnapshot<Map<String, dynamic>> snapshot,
@@ -1976,6 +2049,10 @@ class Reservation {
     final rawCustomerId = (data['customerId'] ?? '').toString().trim();
     final status = (data['status'] ?? '').toString().trim();
     final isBlocked = status == 'blocked' || rawCustomerId == '__blocked__';
+    final reminder = data['whatsappHatirlatma'] is Map
+        ? Map<String, dynamic>.from(data['whatsappHatirlatma'] as Map)
+        : const <String, dynamic>{};
+    final reminderBy = (reminder['byName'] ?? '').toString().trim();
     return Reservation(
       id: snapshot.id,
       customerId: rawCustomerId,
@@ -1991,6 +2068,9 @@ class Reservation {
       isBlocked: isBlocked,
       status: status,
       date: _readTimestamp(data['date']),
+      reminderSentAt: _readTimestamp(reminder['sentAt']),
+      reminderSentBy: reminderBy.isNotEmpty ? reminderBy : null,
+      reminderCount: _readInt(reminder['count']) ?? 0,
     );
   }
 }

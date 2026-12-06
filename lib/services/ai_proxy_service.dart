@@ -10,7 +10,7 @@ class AiProxyService {
   }) => http
       .post(
         Uri.parse(
-          '${SmsOtpPhoneVerificationService.defaultBaseUrl}/ai/generate',
+          '${BookingAuthService.defaultBaseUrl}/ai/generate',
         ),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'orgId': orgId, 'request': request, 'tts': tts}),

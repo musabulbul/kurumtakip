@@ -67,11 +67,8 @@ class GeminiService {
   final List<Map<String, dynamic>> _history = [];
 
   // Önbelleğe alınmış API anahtarı ve sistem promptu
-  late final SmsOtpPhoneVerificationService _phoneService =
-      SmsOtpPhoneVerificationService(
-        orgId: orgProfile.id,
-        orgName: orgProfile.name,
-      );
+  late final BookingAuthService _phoneService =
+      BookingAuthService(orgId: orgProfile.id);
   CustomerProfile? _aiCustomer;
   String? _systemPrompt;
   // Platform genelinde geçerli global prompt (sistem/ai_ayarlari)
@@ -154,7 +151,10 @@ class GeminiService {
           final aciklama = (s.description ?? '').isNotEmpty
               ? '\n    Açıklama: ${s.description}'
               : '';
-          return '  • ${s.name}$fiyat$sure$aciklama';
+          final kural = s.eligibilityNote != null
+              ? '\n    Kural: ${s.eligibilityNote}'
+              : '';
+          return '  • ${s.name}$fiyat$sure$aciklama$kural';
         })
         .join('\n');
 
@@ -239,19 +239,15 @@ $fiyatNotu- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi ver
 - Müşteri randevu almak isteyince şu sırayı takip et:
   1. Telefon numarasını sor (10 hane, başında 0 olmadan).
   2. dogrulama_gonder ile telefonu gönder.
-  ${authMode == 'otp'
-            ? '''3. (OTP modu) Kullanıcıdan SMS kodunu iste, dogrulama_kontrol ile deger=kod olarak doğrula.
-  4. Doğrulama başarılıysa: müşteri kayıtlıysa adını zaten bilirsin, kayıtlı değilse adını sor.'''
-            : authMode == 'phone_only'
-            ? '''3. (Sadece telefon modu) dogrulama_gonder yeterli, dogrulama_kontrol çağırmaya gerek yok.
-     Yanıtta musteri_kayitli=true ise adını zaten bilirsin, false ise adını sor.'''
-            : '''3. (Doğum tarihi modu) Yanıtta dogrulama_gerekli=true ise GG.AA.YYYY formatında doğum tarihini iste,
-     dogrulama_kontrol ile deger=doğum_tarihi olarak doğrula.
-     dogrulama_gerekli=false ise bu adımı atla (müşteri zaten tanındı).
-  4. Doğrulama başarılıysa: müşteri kayıtlıysa adını zaten bilirsin, kayıtlı değilse adını sor.'''}
+  ${authMode == 'whatsapp'
+            ? '''3. (WhatsApp kodu) Kullanıcıya WhatsApp'a gelen 6 haneli kodu sor, dogrulama_kontrol ile deger=kod olarak doğrula.'''
+            : '''3. (Doğum tarihi) Kullanıcıdan GG.AA.YYYY formatında doğum tarihini iste,
+     dogrulama_kontrol ile deger=doğum_tarihi olarak doğrula.'''}
+  4. Doğrulama başarılıysa: müşteri kayıtlıysa adını zaten bilirsin, kayıtlı değilse adını sor.
   5. Tarih sor${bookingSettings.allowStaffSelection ? ' → isterler ise personel sor' : ''} → musait_saatleri_getir çağır → saati seç.
   6. Özet göster ve onayla → rezervasyon_olustur ile kaydet.
-  7. SMS'in otomatik gideceğini belirt.
+- Kuralı olan hizmetlerde kurala uy: yeni müşteriye yalnızca yeni müşteriler için olan hizmeti (ör. deneme/ön muayene) öner;
+  ön koşulu olan hizmet için önce ön koşul hizmetini öner. Randevu sırasında kural hatası dönerse müşteriye nedenini açıkla.
 - Müşteri doğrulandıktan sonra paket sorarsa danisan_paketleri_getir çağır.
 - Randevu sorgusu veya iptali için ilgili araçları kullan.
 ''';
@@ -373,8 +369,8 @@ $fiyatNotu- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi ver
           _funcDecl(
             name: 'dogrulama_gonder',
             description:
-                'OTP modunda telefona SMS kodu gönderir. '
-                'Doğum tarihi modunda müşteriyi sorgular ve doğum tarihi istenmesi gerekip gerekmediğini döner. '
+                'WhatsApp kodu modunda telefona WhatsApp ile kod gönderir. '
+                'Doğum tarihi modunda telefonu kaydeder; ardından doğum tarihi istenir. '
                 'Randevu oluşturmadan önce mutlaka çağrılmalıdır.',
             properties: {
               'telefon': {
@@ -387,12 +383,12 @@ $fiyatNotu- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi ver
           _funcDecl(
             name: 'dogrulama_kontrol',
             description:
-                'OTP modunda SMS kodunu, doğum tarihi modunda doğum tarihini doğrular ve müşteri kaydını sorgular.',
+                'WhatsApp kodunu veya doğum tarihini doğrular ve müşteri kaydını sorgular.',
             properties: {
               'deger': {
                 'type': 'string',
                 'description':
-                    'OTP modunda: kullanıcının girdiği SMS kodu. '
+                    'WhatsApp kodu modunda: kullanıcının girdiği 6 haneli kod. '
                     'Doğum tarihi modunda: GG.AA.YYYY formatında doğum tarihi.',
               },
             },
@@ -583,18 +579,56 @@ $fiyatNotu- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi ver
   Future<dynamic> _dogrulamaGonder(Map<String, dynamic> args) async {
     _verifiedPhone = null;
     _aiCustomer = null;
+    _otpToken = null;
     _otpPhone = _telefonNormalize((args['telefon'] ?? '').toString());
-    _otpToken = await _phoneService.requestCode(_otpPhone!);
-    return {'basarili': true, 'mesaj': 'SMS kodu gönderildi. Kodu girin.'};
+    if (bookingSettings.authMode != 'whatsapp') {
+      return {
+        'basarili': true,
+        'dogrulama_gerekli': true,
+        'mesaj': 'Doğum tarihini GG.AA.YYYY formatında isteyin.',
+      };
+    }
+    try {
+      _otpToken = await _phoneService.requestCode(_otpPhone!);
+    } catch (e) {
+      return {'hata': e.toString().replaceFirst('Exception: ', '')};
+    }
+    return {'basarili': true, 'mesaj': 'WhatsApp ile kod gönderildi. Kodu isteyin.'};
   }
 
   Future<dynamic> _dogrulamaKontrol(Map<String, dynamic> args) async {
-    if (_otpToken == null) return {'hata': 'Önce SMS kodu isteyin.'};
-    if (!await _phoneService.verifyCode(
-      verificationToken: _otpToken!,
-      smsCode: (args['deger'] ?? '').toString(),
-    )) {
-      return {'hata': 'Kod hatalı veya süresi dolmuş.'};
+    if (_otpPhone == null) return {'hata': 'Önce telefon numarasını alın.'};
+    final value = (args['deger'] ?? '').toString().trim();
+    if (bookingSettings.authMode != 'whatsapp') {
+      final match = RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$').firstMatch(value);
+      final birthDate = match == null
+          ? null
+          : DateTime(
+              int.parse(match.group(3)!),
+              int.parse(match.group(2)!),
+              int.parse(match.group(1)!),
+            );
+      if (birthDate == null ||
+          birthDate.day != int.parse(match!.group(1)!) ||
+          birthDate.month != int.parse(match.group(2)!)) {
+        return {'hata': 'Doğum tarihini GG.AA.YYYY formatında isteyin.'};
+      }
+      try {
+        await _phoneService.loginWithBirthDate(
+          phone: _otpPhone!,
+          birthDate: birthDate,
+        );
+      } catch (e) {
+        return {'hata': e.toString().replaceFirst('Exception: ', '')};
+      }
+    } else {
+      if (_otpToken == null) return {'hata': 'Önce kod gönderin.'};
+      if (!await _phoneService.verifyCode(
+        verificationToken: _otpToken!,
+        smsCode: value,
+      )) {
+        return {'hata': 'Kod hatalı veya süresi dolmuş.'};
+      }
     }
     bookingApiService.setCustomerSession(
       token: _phoneService.sessionToken!,
@@ -646,7 +680,7 @@ $fiyatNotu- Önce müşterinin ihtiyacını dinle, hizmetler hakkında bilgi ver
 
   Future<dynamic> _rezervasyonOlustur(Map<String, dynamic> args) async {
     if (_verifiedPhone == null)
-      return {'hata': 'Önce SMS ile doğrulama yapın.'};
+      return {'hata': 'Önce telefonunuzu doğrulayın.'};
     // Creation is deliberately performed by the explicit confirmation screen.
     return {
       'hata':

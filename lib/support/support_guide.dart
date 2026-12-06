@@ -90,7 +90,7 @@ const supportArticles = <SupportArticle>[
   SupportArticle(
     'notifications',
     'Müşteriye WhatsApp bildirimi',
-    'Randevu kartındaki WhatsApp düğmesi ve randevu kaydederken seçilen "Randevu bilgisini WhatsApp ile gönder" seçeneği, hazır mesajı WhatsApp\'ta açar; mesajı siz gönderirsiniz. Mesaj metinleri Ayarlar → Yönetici Ayarları → WhatsApp Şablonları ekranındadır. Otomatik hatırlatma ve doğum günü mesajları Mebs AI eklentisi ve kurumunuzun bağlı WhatsApp numarasıyla çalışır.',
+    'Randevu kartındaki WhatsApp düğmesi ve randevu kaydederken seçilen "Randevu bilgisini WhatsApp ile gönder" seçeneği, hazır mesajı WhatsApp\'ta açar; mesajı siz gönderirsiniz. Takvimin liste görünümünde hatırlatma gönderilen randevuda WhatsApp simgesinde yeşil tik görünür; isterseniz tekrar gönderebilirsiniz. Mesaj metinleri Ayarlar → Yönetici Ayarları → WhatsApp Şablonları ekranındadır. Otomatik hatırlatma ve doğum günü mesajları yalnızca kurumunuz için SMS gönderimi açıldıysa SMS ile gider.',
     ['whatsapp', 'mesaj', 'hatırlatma', 'bildirim', 'şablon', 'sms'],
     action: 'templates',
   ),

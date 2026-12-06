@@ -61,7 +61,7 @@ class StaffSessionService {
     try {
       response = await (client?.post ?? http.post)(
         Uri.parse(
-          '${baseUrl ?? SmsOtpPhoneVerificationService.defaultBaseUrl}/auth/session',
+          '${baseUrl ?? BookingAuthService.defaultBaseUrl}/auth/session',
         ),
         headers: {
           'Content-Type': 'application/json',

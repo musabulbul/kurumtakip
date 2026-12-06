@@ -3,6 +3,7 @@ import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'ai_platform_settings_page.dart';
+import 'online_service_rules.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -34,10 +35,8 @@ class _OnlineBookingSettingsPageState extends State<OnlineBookingSettingsPage> {
   // Genel
   bool _bookingEnabled = false;
   final _slugController = TextEditingController();
-  bool _hasSmsProvider = false;
 
   // Doğrulama
-  String _authMode = 'otp';
 
   // Kurallar
   int _maxDaysAhead = 30;
@@ -161,10 +160,7 @@ class _OnlineBookingSettingsPageState extends State<OnlineBookingSettingsPage> {
       _bookingEnabled = data['bookingEnabled'] == true;
       _aiAddonActive = Membership.of(data).aiActive;
       _slugController.text = (data['slug'] as String?) ?? '';
-      _hasSmsProvider =
-          (data['smsProviderId'] as String?)?.trim().isNotEmpty == true;
 
-      _authMode = 'otp';
       _showServicePrices = bs['showServicePrices'] == true;
       _showAccountStatement = bs['showAccountStatement'] == true;
       _allowStaffSelection = bs['allowStaffSelection'] == true;
@@ -271,7 +267,6 @@ class _OnlineBookingSettingsPageState extends State<OnlineBookingSettingsPage> {
         'logoUrl': _logoUrl,
         'bookingSettings': {
           'enabled': _bookingEnabled,
-          'authMode': _authMode,
           'showServicePrices': _showServicePrices,
           'showAccountStatement': _showAccountStatement,
           'allowStaffSelection': _allowStaffSelection,
@@ -536,6 +531,12 @@ class _OnlineBookingSettingsPageState extends State<OnlineBookingSettingsPage> {
                     const SizedBox(height: 16),
                     _buildRulesCard(),
                     const SizedBox(height: 16),
+                    _Section(
+                      title: 'Hizmet Kuralları',
+                      icon: Icons.rule_folder_outlined,
+                      child: OnlineServiceRulesCard(orgId: _institutionId()),
+                    ),
+                    const SizedBox(height: 16),
                     _buildDisplayCard(),
                     const SizedBox(height: 16),
                     _buildTextsCard(),
@@ -623,86 +624,61 @@ class _OnlineBookingSettingsPageState extends State<OnlineBookingSettingsPage> {
 
   Widget _buildAuthCard() {
     final cs = Theme.of(context).colorScheme;
+    Widget line(IconData icon, String title, String text, bool active) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: active ? cs.primary : cs.outline),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    active ? '$title (kullanılıyor)' : title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: active ? cs.primary : null,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(text, style: const TextStyle(fontSize: 12)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return _Section(
-      title: 'Kimlik Doğrulama',
+      title: 'Giriş Yöntemi',
       icon: Icons.verified_user_rounded,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (!_hasSmsProvider) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: cs.errorContainer.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: cs.error.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.sms_failed_outlined, size: 18, color: cs.error),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: RichText(
-                      text: TextSpan(
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: cs.onErrorContainer,
-                        ),
-                        children: const [
-                          TextSpan(
-                            text:
-                                'SMS sağlayıcınız mevcut değildir. '
-                                'SMS gönderebilmek için temsilcinizle iletişime geçiniz.\n',
-                          ),
-                          TextSpan(
-                            text: 'mebssoftware@gmail.com',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
-          Opacity(
-            opacity: _hasSmsProvider ? 1.0 : 0.45,
-            child: IgnorePointer(
-              ignoring: !_hasSmsProvider,
-              child: _AuthOptionTile(
-                value: 'otp',
-                groupValue: _authMode,
-                icon: Icons.sms_rounded,
-                title: 'SMS Kodu (OTP)',
-                subtitle: '${Terms.genitive} telefonuna doğrulama kodu gönderilir',
-                onChanged: (v) => setState(() => _authMode = v),
-              ),
-            ),
+          line(
+            Icons.chat_rounded,
+            'WhatsApp kodu',
+            'Mebs AI eklentisi ve bağlı WhatsApp Business numarası olan kurumlarda '
+                '${Terms.lower} telefonuna WhatsApp ile tek kullanımlık kod gider.',
+            _aiAddonActive,
           ),
-          const SizedBox(height: 8),
-          Text('Özel ${Terms.lower} verileri için SMS doğrulaması zorunludur.'),
-          if (_authMode == 'otp' && _hasSmsProvider) ...[
-            const SizedBox(height: 16),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_outline_rounded, size: 15, color: cs.secondary),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'OTP kodu gönderimi için kurumun kayıtlı SMS sağlayıcısı kullanılır. '
-                    'Mesaj formatı: "[Kurum adı] online sistemine giris kodunuz: XXXXXX"',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
+          line(
+            Icons.cake_rounded,
+            'Telefon + doğum tarihi',
+            '${Terms.one} telefon numarası ve kayıttaki doğum tarihiyle giriş yapar. '
+                'Kayıtta doğum tarihi yoksa ilk online girişte girilen tarih kaydedilir; '
+                'sonraki girişlerde bu tarih istenir.',
+            !_aiAddonActive,
+          ),
+          if (_aiAddonActive)
+            Text(
+              'WhatsApp numaranız henüz bağlanmadıysa giriş telefon + doğum tarihiyle yapılır.',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             ),
-          ],
         ],
       ),
     );
@@ -1171,83 +1147,6 @@ class _Section extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AuthOptionTile extends StatelessWidget {
-  const _AuthOptionTile({
-    required this.value,
-    required this.groupValue,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onChanged,
-  });
-
-  final String value;
-  final String groupValue;
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final void Function(String) onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final selected = value == groupValue;
-    return GestureDetector(
-      onTap: () => onChanged(value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primaryContainer
-              : cs.surfaceContainerHighest.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? cs.primary : cs.outlineVariant,
-            width: selected ? 1.8 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              color: selected ? cs.primary : cs.onSurfaceVariant,
-              size: 28,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: selected ? cs.onPrimaryContainer : cs.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: selected
-                          ? cs.onPrimaryContainer.withValues(alpha: 0.72)
-                          : cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (selected)
-              Icon(Icons.check_circle_rounded, color: cs.primary, size: 20),
           ],
         ),
       ),

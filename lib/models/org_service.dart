@@ -15,6 +15,9 @@ class OrgService {
   /// üzerinden personel listesini okur.
   final List<Map<String, dynamic>> personelBilgi;
 
+  /// Online kural notu (ör. "Yalnızca ilk kez gelecek müşteriler içindir.").
+  final String? eligibilityNote;
+
   const OrgService({
     required this.id,
     required this.orgId,
@@ -28,6 +31,7 @@ class OrgService {
     this.mekanIds = const [],
     this.personelIds = const [],
     this.personelBilgi = const [],
+    this.eligibilityNote,
   });
 
   factory OrgService.fromMap(String id, Map<String, dynamic> map) {
@@ -42,7 +46,11 @@ class OrgService {
       price: (map['price'] as num?)?.toDouble(),
       active: map['active'] != false,
       category: map['category'] as String?,
+      categoryName: map['categoryName'] as String?,
       description: map['description'] as String?,
+      eligibilityNote: (map['eligibilityNote'] as String?)?.trim().isNotEmpty == true
+          ? (map['eligibilityNote'] as String).trim()
+          : null,
       mekanIds: rawMekanIds is List
           ? rawMekanIds.whereType<String>().toList()
           : const [],

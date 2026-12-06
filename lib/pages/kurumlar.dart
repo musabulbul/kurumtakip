@@ -80,6 +80,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
           'adres': data['adres'] ?? '',
           'ekBilgiler': data['ekBilgiler'] ?? '',
           'smsProviderId': data['smsProviderId'] ?? '',
+          'smsAktif': data['smsAktif'] == true,
           'smsApiKey': data['smsApiKey'] ?? '',
           'smsApiUsername': data['smsApiUsername'] ?? '',
           'smsApiPassword': data['smsApiPassword'] ?? '',
@@ -270,6 +271,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
 
     String selectedProviderId = smsProviderIdController.text.trim();
     var bookingEnabled = institution?['bookingEnabled'] == true;
+    var smsEnabled = institution?['smsAktif'] == true;
     var slugManuallyEdited = slugController.text.trim().isNotEmpty;
     kurumAdiController.addListener(() {
       if (slugManuallyEdited) return;
@@ -457,9 +459,21 @@ class _KurumlarPageState extends State<KurumlarPage> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'SMS API Bilgileri (kurum kaydı doğrulama SMS\'i için)',
+                      'SMS',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('SMS gönderimi aktif'),
+                    subtitle: const Text(
+                      'Kapalıyken kurum SMS göndermez (hatırlatma, doğum günü). '
+                      'Online randevu girişinde SMS kullanılmaz. '
+                      'Kurumun kendi SMS başlığı ve kredisi varsa açın.',
+                    ),
+                    value: smsEnabled,
+                    onChanged: (value) =>
+                        setLocalState(() => smsEnabled = value),
                   ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
@@ -570,6 +584,7 @@ class _KurumlarPageState extends State<KurumlarPage> {
                       'adres': adresController.text.trim(),
                       'ekBilgiler': ekBilgilerController.text.trim(),
                       'smsProviderId': smsProviderIdController.text.trim(),
+                      'smsAktif': smsEnabled,
                       'smsApiUsername': smsApiUsernameController.text.trim(),
                       'smsApiPassword': smsApiPasswordController.text.trim(),
                       'smsApiBaslik': smsApiBaslikController.text.trim(),

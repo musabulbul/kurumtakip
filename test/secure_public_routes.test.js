@@ -26,7 +26,7 @@ test('public bootstrap excludes organization secrets and forces verified phone a
     status(value) { status = value; return this; }, json(value) { body = value; return this; },
   });
   assert.equal(status, 200);
-  assert.equal(body.profile.bookingSettings.authMode, 'otp');
+  assert.equal(body.profile.bookingSettings.authMode, 'birthdate');
   assert.equal(body.services[0].price, undefined);
   assert.deepEqual(body.services[0].personelBilgi, []);
   for (const secret of ['service-secret', 'private-phone', 'settings-secret', 'org-secret']) {

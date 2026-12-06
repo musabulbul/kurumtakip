@@ -17,6 +17,8 @@ import { OAuth2Client } from 'google-auth-library';
 import { jobAuthorization } from './server/job_authorization.js';
 import { installSecureRoutes, publicServices, normalizeRole } from './server/secure_routes.js';
 import { membership } from './server/membership.js';
+import { installBookingLoginRoutes, bookingLoginMethod } from './server/booking_login.js';
+import { loadCatalog, loadCustomerHistory, serviceRule, hasRule, ruleNote, checkEligibility } from './server/service_eligibility.js';
 
 const app = express();
 // Cloud Run's front end appends the caller address to X-Forwarded-For; trust
@@ -119,7 +121,7 @@ const BOOKING_LOCKS_COLLECTION = process.env.BOOKING_LOCKS_COLLECTION || 'bookin
 const OTP_COLLECTION = 'otpChallenges';
 const OTP_LIFETIME_MS = 5 * 60 * 1000;
 
-app.use(['/sms/otp', '/sms/registration-otp', '/registration/check'], async (req, res, next) => {
+app.use(['/booking/otp', '/booking/login', '/sms/registration-otp', '/registration/check'], async (req, res, next) => {
   try {
     const id = sessionTokenHash(`public:${req.ip}:${Math.floor(Date.now() / 600000)}`);
     const ref = getFirestore().collection('apiRateLimits').doc(id);
@@ -202,7 +204,10 @@ app.post('/booking/customer/save', async (req, res) => {
         payload[field] = req.body[input].trim();
       }
     }
-    if (req.body.birthDate != null) {
+    if (session.birthDate) {
+      // Signed in with phone + birth date: the record keeps that birth date.
+      payload.dogumtarihi = session.birthDate;
+    } else if (req.body.birthDate != null) {
       const date = String(req.body.birthDate);
       const parsed = new Date(date);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) ||
@@ -299,6 +304,37 @@ app.post('/booking/customer', async (req, res) => {
     return res.status(500).json({ ok: false, error: 'customer_lookup_failed' });
   }
 });
+// Which online services the signed-in customer may book (shown after sign-in).
+app.post('/booking/eligibility', async (req, res) => {
+  const orgId = String(req.body?.orgId || '').trim();
+  const customerId = String(req.body?.customerId || '').trim();
+  if (!orgId || !customerId || orgId.includes('/') || customerId.includes('/')) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const db = getFirestore();
+    const session = await verifiedBookingSession(req, orgId);
+    const customer = await db.collection('kurumlar').doc(orgId).collection('danisanlar').doc(customerId).get();
+    if (!session || !customer.exists || !sessionOwnsCustomer(session, orgId, customer.data()?.telefon)) {
+      return res.status(403).json({ ok: false, error: 'session_expired_or_invalid' });
+    }
+    const catalog = await loadCatalog(db, orgId);
+    const history = await loadCustomerHistory(db, orgId, customerId, catalog);
+    const blocked = {};
+    for (const [id, { data }] of catalog.operations) {
+      if (data.onlineAktif !== true) continue;
+      const rule = serviceRule(data);
+      if (!hasRule(rule)) continue;
+      const verdict = checkEligibility(rule, history, id, ruleNote(rule, catalog));
+      if (!verdict.ok) blocked[id] = { reason: verdict.reason, message: verdict.message };
+    }
+    return res.json({ ok: true, blocked });
+  } catch (err) {
+    logger.error({ err }, '[booking] eligibility failed');
+    return res.status(500).json({ ok: false, error: 'eligibility_failed' });
+  }
+});
+
 const PERMISSION_RECEIVE_ALL_RESERVATION_NOTIFICATIONS =
   'can_receive_all_reservation_notifications';
 
@@ -641,6 +677,25 @@ async function getKurumData(kurumId) {
   return { id: doc.id, data: { ...doc.data(), ...secrets.data() }, ref: doc.ref };
 }
 
+/**
+ * SMS is off for organizations unless a platform admin enables it
+ * (`kurumlar.smsAktif`), e.g. when the business already owns an SMS sender
+ * name and credits. WhatsApp is the default channel.
+ */
+function orgSmsEnabled(kurumData) {
+  return kurumData?.smsAktif === true;
+}
+
+/** The platform's own SMS account (registration and booking verification codes). */
+async function getSystemKurumData() {
+  const systemKurumId = process.env.SYSTEM_KURUM_ID || '';
+  if (systemKurumId) return (await getKurumData(systemKurumId)).data;
+  const query = await getFirestore().collection(FIRESTORE_COLLECTION)
+    .where('slug', '==', process.env.SYSTEM_KURUM_SLUG || 'mebs').limit(1).get();
+  if (query.empty) throw new Error('system_kurum_not_found');
+  return (await getKurumData(query.docs[0].id)).data;
+}
+
 async function getSmsProviderData(providerId) {
   if (!providerId) throw new Error('sms_provider_missing');
   const doc = await getFirestore().collection(SMS_PROVIDER_COLLECTION).doc(providerId).get();
@@ -903,6 +958,7 @@ app.post('/sms/send', async (req, res) => {
 
     const kurum = await getKurumData(kurumId);
     const kurumData = kurum.data || {};
+    if (!orgSmsEnabled(kurumData)) return res.status(403).json({ error: 'sms_disabled' });
 
     const providerId =
       String(body.provider_id || body.providerId || kurumData[SMS_PROVIDER_FIELD] || kurumData.smsProviderId || '').trim();
@@ -984,84 +1040,6 @@ app.post('/sms/send', async (req, res) => {
   }
 });
 
-app.post('/sms/otp', async (req, res) => {
-  const requestId = crypto.randomUUID();
-  logger.info({ requestId, route: 'sms/otp' }, '[sms] otp request received');
-  try {
-    const body = req.body || {};
-    const kurumId = String(body.kurum_id || body.kurumId || '').trim();
-    const phone = String(body.phone || '').trim();
-    let orgName = '';
-
-    if (!phone) return res.status(400).json({ error: 'phone_required' });
-    if (!await reserveOtpSend(phone)) {
-      return res.status(429).json({ error: 'otp_rate_limited' });
-    }
-
-    const kurum = await getKurumData(kurumId);
-    const kurumData = kurum.data || {};
-    if (!(await orgMembership(getFirestore(), kurumId, kurumData)).onlineBooking) {
-      return res.status(403).json({ error: 'booking_closed' });
-    }
-    orgName = String(kurumData.kurumadi || kurumData.name || 'Online Randevu');
-
-    const providerId = String(
-      kurumData[SMS_PROVIDER_FIELD] || kurumData.smsProviderId || ''
-    ).trim();
-    if (!providerId) return res.status(422).json({ error: 'sms_provider_missing' });
-
-    const provider = await getSmsProviderData(providerId);
-    const credentials = buildCredentials(kurumData);
-
-    // 6 haneli rastgele OTP kodu oluştur
-    const code = String(crypto.randomInt(100000, 1000000));
-    const label = orgName ? `${orgName} online` : 'Online randevu';
-    const message = `${label} sistemine giris kodunuz: ${code}`;
-
-    const payload = buildSmsPayload({
-      provider: provider.data,
-      credentials,
-      message,
-      recipients: [phone],
-      personalizedMessages: [],
-    });
-
-    const providerRequest = await requestProvider({
-      providerData: provider.data,
-      credentials,
-      payload,
-      usePersonalized: false,
-    });
-
-    logger.info(
-      { requestId, providerId, status: providerRequest.response.status },
-      '[sms] otp provider response'
-    );
-
-    if (!providerRequest.response.ok) {
-      return res.status(502).json({
-        error: 'sms_provider_failed',
-        status: providerRequest.response.status,
-      });
-    }
-
-    const businessError = extractProviderError(providerRequest.decoded);
-    if (businessError) {
-      return res.status(422).json({ error: 'sms_provider_business_error', message: businessError });
-    }
-
-    const challengeId = await saveOtpChallenge({ phone, scope: `booking:${kurumId}`, code });
-    return res.status(200).json({ ok: true, challengeId });
-  } catch (err) {
-    logger.error({ err, requestId }, '[sms] otp error');
-    if (err.message === 'kurum_id_missing') return res.status(400).json({ error: 'kurum_id_required' });
-    if (err.message === 'kurum_not_found') return res.status(404).json({ error: 'kurum_not_found' });
-    if (err.message === 'sms_provider_missing') return res.status(422).json({ error: 'sms_provider_missing' });
-    if (err.message === 'sms_provider_not_found') return res.status(404).json({ error: 'sms_provider_not_found' });
-    return res.status(500).json({ error: 'otp_send_failed', detail: err.message });
-  }
-});
-
 app.post('/registration/check', async (req, res) => {
   try {
     const body = req.body || {};
@@ -1100,22 +1078,11 @@ app.post('/sms/registration-otp', async (req, res) => {
       return res.status(429).json({ error: 'otp_rate_limited' });
     }
 
-    const systemKurumId = process.env.SYSTEM_KURUM_ID || '';
-    const systemSlug = process.env.SYSTEM_KURUM_SLUG || 'mebs';
-
     let kurumData;
-    if (systemKurumId) {
-      const doc = await getFirestore().collection(FIRESTORE_COLLECTION).doc(systemKurumId).get();
-      if (!doc.exists) return res.status(404).json({ error: 'system_kurum_not_found' });
-      kurumData = (await getKurumData(doc.id)).data;
-    } else {
-      const query = await getFirestore()
-        .collection(FIRESTORE_COLLECTION)
-        .where('slug', '==', systemSlug)
-        .limit(1)
-        .get();
-      if (query.empty) return res.status(404).json({ error: 'system_kurum_not_found' });
-      kurumData = (await getKurumData(query.docs[0].id)).data;
+    try {
+      kurumData = await getSystemKurumData();
+    } catch (_) {
+      return res.status(404).json({ error: 'system_kurum_not_found' });
     }
     const providerId = String(kurumData[SMS_PROVIDER_FIELD] || '').trim();
     if (!providerId) return res.status(422).json({ error: 'sms_provider_missing' });
@@ -1177,6 +1144,7 @@ app.post('/sms/user-info', async (req, res) => {
     }
     const kurum = await getKurumData(kurumId);
     const kurumData = kurum.data || {};
+    if (!orgSmsEnabled(kurumData)) return res.status(403).json({ error: 'sms_disabled' });
     const providerId = String(body.provider_id || body.providerId || kurumData[SMS_PROVIDER_FIELD] || '').trim();
     if (!providerId) return res.status(422).json({ error: 'sms_provider_missing' });
 
@@ -1243,7 +1211,7 @@ app.post('/jobs/reminders/send', authorizeScheduledJob, async (req, res) => {
     for (const kurumDoc of kurumDocs) {
       const kurumData = (await getKurumData(kurumDoc.id)).data;
       const providerId = String(kurumData[SMS_PROVIDER_FIELD] || kurumData.smsProviderId || '').trim();
-      if (!providerId) continue;
+      if (!providerId || !orgSmsEnabled(kurumData)) continue;
       if ((await orgMembership(getFirestore(), kurumDoc.id, kurumData)).locked) continue;
       const timeZone = resolveTimeZone(kurumData);
 
@@ -1394,6 +1362,10 @@ app.post('/jobs/birthdays/send', authorizeScheduledJob, async (req, res) => {
       if (!providerId) {
         skipReasons.smsProvider = 1;
         results.push({ ...result, reason: 'sms_provider_missing', skipReasons });
+        continue;
+      }
+      if (!orgSmsEnabled(kurumData)) {
+        results.push({ ...result, reason: 'sms_disabled', skipReasons });
         continue;
       }
       if ((await orgMembership(getFirestore(), kurumDoc.id, kurumData)).locked) {
@@ -1841,6 +1813,16 @@ app.post('/booking/create', async (req, res) => {
     }
     if (!service || service.active === false) {
       return res.status(422).json({ ok: false, error: 'service_unavailable' });
+    }
+    // Online rules: new-customer-only services, prerequisites (service or category).
+    const rule = serviceRule(service);
+    if (hasRule(rule)) {
+      const catalog = await loadCatalog(db, orgId);
+      const history = await loadCustomerHistory(db, orgId, customerId, catalog);
+      const verdict = checkEligibility(rule, history, serviceId, ruleNote(rule, catalog));
+      if (!verdict.ok) {
+        return res.status(422).json({ ok: false, error: 'service_not_allowed', reason: verdict.reason, message: verdict.message });
+      }
     }
     const duration = Number(service.durationMinutes ?? 30);
     if (!Number.isFinite(duration) || duration <= 0 ||
@@ -2459,7 +2441,15 @@ async function sendBookingNotificationToManagers({
 installSecureRoutes(app, { db: getFirestore, auth: () => {
   if (getApps().length === 0) initializeApp();
   return getAuth();
-}, resolveOrgData, authorizedStaff, verifiedBookingSession, sessionTokenHash });
+}, resolveOrgData, authorizedStaff, verifiedBookingSession, sessionTokenHash, bookingLoginMethod });
+
+installBookingLoginRoutes(app, {
+  db: getFirestore, logger, normalizePhone, reserveOtpSend, saveOtpChallenge,
+  orgAccess: async (orgId) => {
+    const org = await resolveOrgData(getFirestore(), orgId);
+    return org ? { ...org.membership, onlineBooking: org.bookingEnabled } : null;
+  },
+});
 
 installOnboardingRoutes(app, { db: getFirestore, auth: () => {
   if (getApps().length === 0) initializeApp();

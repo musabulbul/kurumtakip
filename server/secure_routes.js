@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { loadCatalog, serviceRule, hasRule, ruleNote } from './service_eligibility.js';
 import { FieldValue } from '@google-cloud/firestore';
 
 export const normalizeRole = (value) => String(value || '').trim().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i').toUpperCase();
@@ -21,17 +22,16 @@ export function cancellationCutoffMs(settings) {
 }
 
 export async function publicServices(db, orgId) {
-  const categories = await db.collection('kurumlar').doc(orgId).collection('islemKategorileri').get();
+  const catalog = await loadCatalog(db, orgId);
   const services = [];
-  for (const category of categories.docs) {
-    const operations = await category.ref.collection('islemler').where('onlineAktif', '==', true).get();
-    for (const doc of operations.docs) {
-      const data = doc.data();
-      services.push({ id: doc.id, orgId, name: data.adi || '', active: true,
-        durationMinutes: data.sureDakika ?? 30, price: data.fiyat ?? null, category: category.id,
-        categoryName: category.data().adi || '', description: data.aciklama || '',
-        mekanIds: data.mekanIds || [], personelIds: data.personelIds || [], personelBilgi: data.personelBilgi || [] });
-    }
+  for (const [id, { categoryId, data }] of catalog.operations) {
+    if (data.onlineAktif !== true) continue;
+    const rule = serviceRule(data);
+    services.push({ id, orgId, name: data.adi || '', active: true,
+      durationMinutes: data.sureDakika ?? 30, price: data.fiyat ?? null, category: categoryId,
+      categoryName: catalog.categories.get(categoryId) || '', description: data.aciklama || '',
+      mekanIds: data.mekanIds || [], personelIds: data.personelIds || [], personelBilgi: data.personelBilgi || [],
+      ...(hasRule(rule) ? { eligibilityNote: ruleNote(rule, catalog) } : {}) });
   }
   if (!services.length) {
     for (const collection of ['orgs', 'kurumlar']) {
@@ -45,7 +45,7 @@ export async function publicServices(db, orgId) {
 }
 
 export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgData, authorizedStaff,
-  verifiedBookingSession, sessionTokenHash }) {
+  verifiedBookingSession, sessionTokenHash, bookingLoginMethod }) {
   const verify = async (req) => {
     const token = /^Bearer (\S+)$/i.exec(String(req.headers.authorization || ''))?.[1];
     if (!token) throw new Error('unauthorized');
@@ -126,7 +126,10 @@ export function installSecureRoutes(app, { db: getDb, auth: getAuth, resolveOrgD
       const settings = selectFields(org.settings, ['enabled', 'maxDaysAhead', 'minHoursBefore', 'cancelHoursBefore', 'slotMinutes',
         'allowSameDay', 'weekendOpen', 'showServicePrices', 'showAccountStatement', 'publicInfoText', 'successText',
         'aiAssistantEnabled', 'aiExtraContext', 'bannerImages', 'allowStaffSelection']);
-      settings.authMode = 'otp';
+      // Sign-in: WhatsApp code with the AI add-on and a connected number, otherwise
+      // phone + birth date. SMS is not used for online booking.
+      settings.authMode = bookingLoginMethod
+        ? (await bookingLoginMethod(db, orgId, org.membership)).method : 'birthdate';
       // The booking AI assistant is part of the Mebs AI add-on.
       settings.aiAssistantEnabled = settings.aiAssistantEnabled === true && org.membership?.aiActive === true;
       const profile = { id: orgId, ...selectFields(raw, ['slug', 'il', 'mapsLink', 'latitude', 'longitude',

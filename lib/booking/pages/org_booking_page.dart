@@ -15,7 +15,6 @@ import '../../models/org_service.dart';
 import '../../services/booking_api_service.dart';
 import '../../services/customer_service.dart';
 import '../../services/org_public_service.dart';
-import '../../services/phone_verification_service.dart';
 import '../controllers/booking_flow_controller.dart';
 import '../widgets/ai_booking_assistant.dart';
 import '../widgets/booking_status_views.dart';
@@ -41,7 +40,6 @@ class _OrgBookingPageState extends State<OrgBookingPage> {
       orgService: OrgPublicService(),
       customerService: CustomerService(),
       bookingApiService: BookingApiService(),
-      phoneVerification: BypassPhoneVerificationService(),
     );
     controller.initialize(widget.slug);
   }
@@ -791,10 +789,7 @@ class _PhoneStepState extends State<_PhoneStep> {
 
   @override
   Widget build(BuildContext context) {
-    final authMode =
-        widget.controller.org?.bookingSettings.authMode ?? 'phone_birthdate';
-    final otpMode = authMode == 'otp';
-    final phoneOnly = authMode == 'phone_only';
+    final otpMode = widget.controller.loginMethod == 'whatsapp';
     final cs = Theme.of(context).colorScheme;
 
     return Card(
@@ -805,7 +800,7 @@ class _PhoneStepState extends State<_PhoneStep> {
           children: [
             _StepHeader(
               index: 1,
-              title: otpMode ? 'Telefon doğrulama' : 'Kimlik doğrulama',
+              title: 'Giriş',
             ),
             const SizedBox(height: 16),
             TextField(
@@ -817,7 +812,7 @@ class _PhoneStepState extends State<_PhoneStep> {
                 prefixIcon: Icon(Icons.phone_rounded),
               ),
             ),
-            if (!otpMode && !phoneOnly) ...[
+            if (!otpMode) ...[
               const SizedBox(height: 12),
               TextField(
                 controller: _birthDateController,
@@ -866,12 +861,12 @@ class _PhoneStepState extends State<_PhoneStep> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.send_rounded, size: 18),
-                label: const Text('Kod gönder'),
+                label: const Text('WhatsApp ile kod gönder'),
               ),
               if (_otpRequested) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'SMS kodunuz gönderildi. Lütfen kontrol edin.',
+                  'Doğrulama kodunuz WhatsApp ile gönderildi. Lütfen kontrol edin.',
                   style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(height: 12),
@@ -880,7 +875,7 @@ class _PhoneStepState extends State<_PhoneStep> {
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   decoration: const InputDecoration(
-                    labelText: 'SMS kodu',
+                    labelText: 'WhatsApp kodu',
                     prefixIcon: Icon(Icons.lock_rounded),
                     counterText: '',
                   ),
@@ -924,43 +919,50 @@ class _PhoneStepState extends State<_PhoneStep> {
                   ),
                 ),
               ],
-            ] else if (phoneOnly) ...[
-              ElevatedButton(
-                onPressed: widget.controller.isSubmitting
-                    ? null
-                    : () async {
-                        await widget.controller.continueWithoutOtp(
-                          _phoneController.text,
-                        );
-                      },
-                child: const Text('Devam et'),
-              ),
             ] else ...[
               ElevatedButton(
                 onPressed: widget.controller.isSubmitting
                     ? null
                     : () async {
-                        final dateText = _birthDateController.text.trim();
-                        DateTime? parsedDate;
-                        if (dateText.isNotEmpty) {
-                          parsedDate = _parseBirthDateText(dateText);
-                          if (parsedDate == null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Geçerli bir doğum tarihi girin (GG/AA/YYYY).',
-                                ),
-                              ),
-                            );
-                            return;
-                          }
+                        final messenger = ScaffoldMessenger.of(context);
+                        if (_phoneController.text.trim().isEmpty) {
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text('Lütfen telefon numaranızı girin.'),
+                            ),
+                          );
+                          return;
                         }
-                        await widget.controller.continueWithoutOtpWithBirthDate(
+                        final parsedDate = _parseBirthDateText(
+                          _birthDateController.text.trim(),
+                        );
+                        if (parsedDate == null) {
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Geçerli bir doğum tarihi girin (GG/AA/YYYY).',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        await widget.controller.loginWithBirthDate(
                           inputPhone: _phoneController.text,
                           birthDate: parsedDate,
                         );
                       },
-                child: const Text('Devam et'),
+                child: widget.controller.isSubmitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Devam et'),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'İlk kez randevu alıyorsanız bu bilgilerle kaydınız oluşturulur.',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
               ),
             ],
             if (widget.controller.errorMessage != null) ...[
@@ -1771,7 +1773,14 @@ class _NonPackageServicesSectionState
     final controller = widget.controller;
     final isSelected =
         allowStaffSelection && controller.selectedService?.id == service.id;
-    return AnimatedContainer(
+    final blocked = controller.blockedReason(service);
+    final details = showPrice && service.price != null
+        ? '${service.durationMinutes} dk  •  ${service.price!.toStringAsFixed(0)} TL'
+        : '${service.durationMinutes} dk';
+    final note = blocked ?? service.eligibilityNote;
+    return Opacity(
+      opacity: blocked != null ? 0.55 : 1,
+      child: AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -1787,21 +1796,37 @@ class _NonPackageServicesSectionState
       child: ListTile(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Text(service.name),
-        subtitle: Text(
-          showPrice && service.price != null
-              ? '${service.durationMinutes} dk  •  ${service.price!.toStringAsFixed(0)} TL'
-              : '${service.durationMinutes} dk',
+        subtitle: Text.rich(
+          TextSpan(
+            text: details,
+            children: [
+              if (note != null)
+                TextSpan(
+                  text: '\n$note',
+                  style: TextStyle(
+                    color: blocked != null ? cs.error : cs.primary,
+                  ),
+                ),
+            ],
+          ),
           style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
         ),
-        trailing: isSelected
+        trailing: blocked != null
+            ? Icon(Icons.lock_outline_rounded, size: 16, color: cs.outline)
+            : isSelected
             ? Icon(Icons.check_circle_rounded, size: 18, color: cs.primary)
             : Icon(
                 Icons.arrow_forward_ios_rounded,
                 size: 14,
                 color: cs.outline,
               ),
-        onTap: () => controller.selectService(service),
+        onTap: blocked != null
+            ? () => ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(blocked)),
+              )
+            : () => controller.selectService(service),
       ),
+    ),
     );
   }
 }

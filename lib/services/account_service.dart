@@ -25,7 +25,7 @@ Future<void> deleteOwnAccount({http.Client? client, String? baseUrl}) async {
   try {
     response = await (client?.post ?? http.post)(
       Uri.parse(
-        '${baseUrl ?? SmsOtpPhoneVerificationService.defaultBaseUrl}/account/delete',
+        '${baseUrl ?? BookingAuthService.defaultBaseUrl}/account/delete',
       ),
       headers: {
         'Content-Type': 'application/json',

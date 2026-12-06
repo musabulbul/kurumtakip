@@ -32,7 +32,7 @@ class OnboardingService {
     String? baseUrl,
     Future<String?> Function()? token,
   }) : _client = client ?? http.Client(),
-       _base = baseUrl ?? SmsOtpPhoneVerificationService.defaultBaseUrl,
+       _base = baseUrl ?? BookingAuthService.defaultBaseUrl,
        _token =
            token ??
            (() async => FirebaseAuth.instance.currentUser?.getIdToken());

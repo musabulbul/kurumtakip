@@ -11,7 +11,7 @@ class OrgPublicService {
     http.Client? client,
     String? baseUrl,
   }) : _client = client,
-       _baseUrl = baseUrl ?? SmsOtpPhoneVerificationService.defaultBaseUrl;
+       _baseUrl = baseUrl ?? BookingAuthService.defaultBaseUrl;
   final http.Client? _client;
   final String _baseUrl;
   final Map<String, Map<String, dynamic>> _cache = {};

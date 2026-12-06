@@ -53,3 +53,14 @@ test('salary records are private and staff edit only their own contact fields', 
     method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${m}` },
     body: JSON.stringify({ fields: { uid: { stringValue: 'someone-else' } } }) })).status, 403);
 });
+
+test('staff without reservation edit rights may only mark a WhatsApp reminder', { skip: !enabled }, async () => {
+  await write('kullanicilar/w', { uid: 'uid-w', kurumkodu: 'org-w', rol: 'ÇALIŞAN', durum: 'aktif', yetkiler: [] });
+  await write('kurumlar/org-w/rezervasyonlar/r1', { customerId: 'c1' });
+  const w = token('uid-w', 'w');
+  const patch = (field, value) => fetch(`${base}/kurumlar/org-w/rezervasyonlar/r1?updateMask.fieldPaths=${field}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${w}` },
+    body: JSON.stringify({ fields: { [field]: value } }) });
+  assert.equal((await patch('whatsappHatirlatma', { mapValue: { fields: { count: { integerValue: '1' } } } })).status, 200);
+  assert.equal((await patch('customerId', { stringValue: 'other' })).status, 403);
+});

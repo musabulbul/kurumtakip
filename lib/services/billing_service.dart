@@ -47,7 +47,7 @@ class BillingService {
     String? baseUrl,
     Future<String?> Function()? token,
   }) : _client = client ?? http.Client(),
-       _base = (baseUrl ?? SmsOtpPhoneVerificationService.defaultBaseUrl)
+       _base = (baseUrl ?? BookingAuthService.defaultBaseUrl)
            .replaceAll(RegExp(r'/+$'), ''),
        _token =
            token ??

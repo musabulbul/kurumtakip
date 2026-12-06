@@ -34,11 +34,12 @@ service cloud.firestore {
       allow create, delete: if platform();
       // License dates, plan and limits feed billing; only platform admins (or the backend) change them.
       allow update: if platform() || (manager(org) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['bitisTarihi', 'baslangicTarihi', 'kurumkodu', 'kayitTipi', 'paket', 'aiBitisTarihi', 'limitler']));
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['bitisTarihi', 'baslangicTarihi', 'kurumkodu', 'kayitTipi', 'paket', 'aiBitisTarihi', 'limitler', 'smsAktif']));
       match /rezervasyonlar/{id} {
         allow read: if member(org);
         allow create, delete: if permission(org, 'can_create_reservation');
-        allow update: if permission(org, 'can_update_reservation');
+        allow update: if permission(org, 'can_update_reservation') ||
+          (member(org) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['whatsappHatirlatma']));
       }
       match /danisanlar/{id} {
         allow read: if member(org);

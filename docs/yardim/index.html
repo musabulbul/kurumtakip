@@ -66,6 +66,11 @@
     .hero { background: var(--brand-light); border-radius: 14px; padding: 20px 24px; margin-bottom: 8px; }
     .hero p { margin: 4px 0; }
     .hidden { display: none !important; }
+    figure { margin: 16px 0 20px; }
+    figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 10px rgba(60, 20, 35, .08); }
+    figure.narrow img { max-width: 520px; width: 100%; }
+    figure.tall img { max-width: 300px; width: 100%; }
+    figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
     footer { margin-top: 56px; color: var(--muted); font-size: 14px; }
     @media (max-width: 860px) {
       #menu-toggle { display: block; }
@@ -73,6 +78,9 @@
       nav { transform: translateX(-100%); transition: transform .2s; z-index: 9; width: 84vw; }
       nav.open { transform: none; }
       main { margin-left: 0; padding: 20px 18px 64px; }
+      .path { white-space: normal; overflow-wrap: anywhere; }
+      table { display: block; overflow-x: auto; }
+      header input { width: 42vw; }
     }
     @media print { header, nav { display: none; } main { margin: 0; } }
   </style>
@@ -113,6 +121,7 @@
   <li><strong>E-postamı hatırla</strong> işaretliyse bir sonraki girişte e-posta hazır gelir.</li>
   <li>Şifrenizi unuttuysanız e-postanızı yazıp <strong>Şifremi unuttum</strong>'a basın; sıfırlama bağlantısı e-postanıza gelir.</li>
 </ol>
+<figure class="narrow"><img src="img/giris.jpg" width="1200" height="750" loading="lazy" alt="Giriş ekranı" /><figcaption>Giriş ekranı</figcaption></figure>
 <p>Mobil uygulamada ilk girişte bildirim izni istenir. Randevu bildirimlerini almak için izin verin; daha sonra telefonun ayarlarından değiştirebilirsiniz.</p>
 
 <h2 id="sifre-cikis">Şifre değiştirme ve çıkış</h2>
@@ -152,6 +161,7 @@
 <p>Telefonda alt çubukta, geniş ekranda sol rayda üç ana bölüm vardır: <strong>Takvim</strong>, <strong>Müşteriler</strong> ve <strong>Raporlar</strong>. Üst çubukta kurum adı ve oturum açan kişi, sağ üstte destek asistanı (kulaklık simgesi) ve bildirimler (zil simgesi) bulunur.</p>
 <h2 id="menu">Menü</h2>
 <p>Sol üstteki ☰ ile açılır. Yetkinize göre şu satırlar görünür:</p>
+<figure class="tall"><img src="img/menu.jpg" width="306" height="850" loading="lazy" alt="Yönetici menüsü" /><figcaption>Yönetici menüsü</figcaption></figure>
 <table>
   <tr><th>Menü satırı</th><th>Ne işe yarar</th></tr>
   <tr><td>Profilim</td><td>Kendi bilgileriniz, fotoğrafınız ve takvim renginiz.</td></tr>
@@ -165,6 +175,8 @@
   <tr><td>Gizlilik Politikası, Şifre Değiştir, Çıkış Yap</td><td>Adlarıyla aynı.</td></tr>
 </table>
 <h2 id="ayarlar">Ayarlar</h2>
+<p><span class="path">Menü → Ayarlar</span> yalnız yöneticilere görünür ve “Yönetici Ayarları” başlıklı sayfayı açar.</p>
+<figure><img src="img/ayarlar.jpg" width="1200" height="333" loading="lazy" alt="Ayarlar sayfası" /><figcaption>Ayarlar sayfası</figcaption></figure>
 <table>
   <tr><th>Ayar</th><th>İçerik</th></tr>
   <tr><td>Hesabım ve Paketler</td><td>Deneme süresi, ana paket, Mebs AI eklentisi, aylık WhatsApp kullanımı.</td></tr>
@@ -192,6 +204,7 @@
 <div class="tip"><strong>Doğum tarihi neden önemli?</strong>Müşteri online randevu sayfasına telefon numarası ve doğum tarihiyle giriş yapar. Kayıtta doğum tarihi yoksa ilk online girişte girdiği tarih kaydedilir.</div>
 <h2 id="musteri-liste">Müşteri listesi ve arama</h2>
 <p><strong>Müşteriler</strong> sekmesinde isme göre arayabilir, <strong>Filtreler</strong> ile cinsiyet, aktif paket ve tarih aralığına göre süzebilir, sıralamayı “Son işlem” ya da “Kayıt” tarihine göre değiştirebilirsiniz. Hiç işlemi olmayan müşteride son işlem “Henüz yok” yazar. Listeyi <strong>Excel</strong> veya <strong>PDF</strong> olarak dışa aktarabilirsiniz. Kartlardaki telefon ve WhatsApp simgeleriyle müşteriyi doğrudan arayabilirsiniz.</p>
+<figure><img src="img/musteri-listesi.jpg" width="1200" height="559" loading="lazy" alt="Müşteriler sekmesi (telefon numaraları örnek olarak gizlenmiştir)" /><figcaption>Müşteriler sekmesi (telefon numaraları örnek olarak gizlenmiştir)</figcaption></figure>
 <h2 id="musteri-profil">Müşteri profili</h2>
 <p>Profilin üstünde müşterinin hesap durumu görünür:</p>
 <ul>
@@ -200,6 +213,7 @@
   <li><strong>Bakiye 0 TL:</strong> Hesap kapalı.</li>
 </ul>
 <p><strong>Genel</strong> sekmesinde iletişim bilgileri, aktif paketler ve randevular; <strong>İşlemler</strong> sekmesinde yapılan işlemler ve satışlar bulunur. Sağ üstteki kalemle bilgileri düzenleyebilir, kamera simgesiyle fotoğraf ekleyebilirsiniz.</p>
+<figure><img src="img/musteri-profil.jpg" width="1200" height="750" loading="lazy" alt="Müşteri profili: bakiye, iletişim, aktif paketler ve randevular" /><figcaption>Müşteri profili: bakiye, iletişim, aktif paketler ve randevular</figcaption></figure>
 
 <h1 id="randevular">5. Randevular</h1>
 <h2 id="takvim">Takvim görünümleri</h2>
@@ -209,6 +223,8 @@
   <li><strong>Tablo:</strong> Odalar sütun, saatler satır. Boş saati görmek ve sürükleyerek taşımak için.</li>
 </ul>
 <p>Tarih çubuğundaki oklarla gün değiştirin, takvim simgesiyle belirli bir tarihe gidin.</p>
+<figure><img src="img/takvim-tablo.jpg" width="1200" height="750" loading="lazy" alt="Tablo görünümü: odalar sütunlarda, saatler satırlarda" /><figcaption>Tablo görünümü: odalar sütunlarda, saatler satırlarda</figcaption></figure>
+<figure><img src="img/takvim-liste.jpg" width="1200" height="575" loading="lazy" alt="Liste görünümü: günün randevuları ve hatırlatma için WhatsApp simgesi" /><figcaption>Liste görünümü: günün randevuları ve hatırlatma için WhatsApp simgesi</figcaption></figure>
 <h2 id="randevu-olustur">Randevu oluşturma</h2>
 <ol>
   <li>Tablo görünümünde ilgili odanın boş saatine dokunun (birden çok saat seçebilirsiniz) ve <strong>Randevu oluştur</strong>'a basın.</li>
@@ -218,6 +234,9 @@
   <li>Müşteriye WhatsApp ile bilgi göndermek istiyorsanız <strong>Randevu bilgisini WhatsApp ile gönder</strong> kutusunu işaretleyin (varsayılan olarak kapalıdır).</li>
   <li><strong>Kaydet</strong>'e basın. Takvimden başladıysanız takvime dönülür; sıradaki randevuyu hemen girebilirsiniz.</li>
 </ol>
+<figure class="narrow"><img src="img/randevu-sec.jpg" width="760" height="560" loading="lazy" alt="1. Boş saatleri seçip “Randevu oluştur”a basın" /><figcaption>1. Boş saatleri seçip “Randevu oluştur”a basın</figcaption></figure>
+<figure class="narrow"><img src="img/randevu-musteri-sec.jpg" width="568" height="300" loading="lazy" alt="2. Müşteriyi arayıp seçin" /><figcaption>2. Müşteriyi arayıp seçin</figcaption></figure>
+<figure class="narrow"><img src="img/randevu-karti.jpg" width="768" height="648" loading="lazy" alt="3. Randevu Kartı: 75 dakikalık hizmet seçilince bitiş saati 11:45’e uzadı" /><figcaption>3. Randevu Kartı: 75 dakikalık hizmet seçilince bitiş saati 11:45’e uzadı</figcaption></figure>
 <p>Müşteri profilindeki <strong>Randevular → + Ekle</strong> ile de randevu oluşturabilirsiniz.</p>
 <div class="note"><strong>Çakışma kontrolü</strong>Aynı odada ya da aynı personelde çakışan bir randevu varsa kayıt yapılmaz ve nedeni yazılır.</div>
 <h2 id="randevu-tasi">Randevu taşıma ve düzenleme</h2>
@@ -225,6 +244,7 @@
 <p>Saat, oda, hizmet veya personeli değiştirmek için müşteri profilinde randevu kartındaki kalem simgesine dokunun (<strong>Randevuyu Güncelle</strong>).</p>
 <h2 id="randevu-iptal">Randevu iptali</h2>
 <p>Müşteri profilinde randevu kartındaki <strong>⋮ → İptal et</strong>'i seçin. Randevu takvimden kalkar ve saat yeniden boşalır; kayıt geçmişte “iptal” olarak saklanır. İşlemi tamamlanmış randevu iptal edilemez.</p>
+<figure><img src="img/randevu-iptal.jpg" width="1200" height="277" loading="lazy" alt="Randevu kartındaki ⋮ menüsünden “İptal et”" /><figcaption>Randevu kartındaki ⋮ menüsünden “İptal et”</figcaption></figure>
 <h2 id="kapali-saat">Saati kapatma</h2>
 <p>Tablo görünümünde boş saatleri seçip kilit simgesine (<strong>Seçili Saatleri Kapat</strong>) basarak o saatleri randevuya kapatabilirsiniz (ör. toplantı). Kapalı saati seçip açık kilit simgesiyle yeniden açın.</p>
 <h2 id="hatirlatma">Hatırlatma</h2>
@@ -242,6 +262,7 @@
 <p>Müşteri profilinde <strong>Aktif Paketler → + Ekle</strong> ile tanımlı bir paketi satın; <strong>Oluştur</strong> ile yalnız bu müşteriye özel paket hazırlayın. Tanımlı paket yoksa uygulama sizi <span class="path">Ayarlar → Paketler</span>'e yönlendirir. Paket bedeli müşterinin borcuna eklenir; ödemeyi <a href="#odeme">Ödeme</a> ile alın.</p>
 <h2 id="paket-kullan">Paketten seans kullanma</h2>
 <p>Aktif paket kartında <strong>İşlem Yap</strong>'a basın, mekanı ve işlemi yapan personeli seçin. Seans paketten düşer ve işlem seçtiğiniz personelin adına kaydedilir (personel performans raporu buna göre hesaplanır). Paket için ileri tarihli randevu vermek için <strong>Randevu Ekle</strong>'yi kullanın.</p>
+<figure><img src="img/paket-karti.jpg" width="1200" height="563" loading="lazy" alt="Aktif paket kartı: toplam, yapılan ve kalan seans; “Randevu Ekle” ve “İşlem Yap”. Üstte müşterinin kalan borcu." /><figcaption>Aktif paket kartı: toplam, yapılan ve kalan seans; “Randevu Ekle” ve “İşlem Yap”. Üstte müşterinin kalan borcu.</figcaption></figure>
 
 <h1 id="odeme">7. Ödeme, ekstre ve işlemler</h1>
 <h2 id="odeme-al">Ödeme alma</h2>
@@ -253,6 +274,7 @@
 
 <h1 id="raporlar">8. Raporlar</h1>
 <p><strong>Raporlar</strong> sekmesinin üstünde günün özeti yer alır: bugünkü randevu, bugünkü ve dünkü tahsilat, açık alacak ve kritik stok (5 ve altı). Kutulara dokunarak ilgili rapora geçebilirsiniz.</p>
+<figure><img src="img/raporlar.jpg" width="1200" height="396" loading="lazy" alt="Raporlar: günün özeti ve rapor listesi" /><figcaption>Raporlar: günün özeti ve rapor listesi</figcaption></figure>
 <table>
   <tr><th>Rapor</th><th>Ne gösterir</th></tr>
   <tr><td>İşlemler</td><td>Tamamlanmış işlemler; tarih, mekan, kategori ve personele göre. Paketten yapılan seanslar 0 TL görünür (ücreti paket satışında alınmıştır). Tamamlanmamış randevular bu rapora girmez.</td></tr>
@@ -262,6 +284,7 @@
   <tr><td>Stok</td><td>Bkz. <a href="#stok">Stok</a>.</td></tr>
 </table>
 <p>Tarih çipleri (Dün, Bugün, Bu Ay, Geçen Ay, Bu Yıl, Geçen Yıl) ya da tarih kutularıyla aralık seçin. Sağ üstteki simgelerle raporu <strong>Excel</strong> veya <strong>PDF</strong> olarak paylaşın.</p>
+<figure><img src="img/islemler-raporu.jpg" width="1200" height="541" loading="lazy" alt="İşlem Raporu: paketten yapılan seans 0 TL görünür" /><figcaption>İşlem Raporu: paketten yapılan seans 0 TL görünür</figcaption></figure>
 
 <h1 id="stok">9. Stok</h1>
 <p><span class="path">Raporlar → Stok</span> iki tür ürünü izler:</p>
@@ -276,8 +299,9 @@
 <ol>
   <li><span class="path">Menü → Personel Yönetimi → Personel Ekle</span>.</li>
   <li>Ad, soyad ve rolü (Yönetici, Çalışan, Muhasebe) girin.</li>
-  <li>Personel uygulamaya girecekse <strong>Giriş hesabı oluştur</strong>'u açın ve e-posta/şifre belirleyin.</li>
+  <li>Personel uygulamaya girecekse profilindeki “Giriş Hesabı Yok” kutusunda <strong>Hesap Oluştur</strong>'a basıp e-posta ve şifre belirleyin. Giriş hesabı olmayan personel yine takvimde seçilebilir.</li>
 </ol>
+<figure><img src="img/personel.jpg" width="1200" height="406" loading="lazy" alt="Personel Yönetimi" /><figcaption>Personel Yönetimi</figcaption></figure>
 <h2 id="yetkiler">Yetkiler</h2>
 <p>Personelin profilinde <strong>Yetkiler</strong> bölümünden yalnız gerekli olanları açın. Yöneticiler tüm yetkilere sahiptir.</p>
 <table>
@@ -289,8 +313,10 @@
   <tr><td>Paket ekleme / oluşturma</td><td>Müşteriye paket satma veya özel paket oluşturma.</td></tr>
   <tr><td>Müşteri arama / güncelleme / iletişim bilgilerini görme</td><td>Müşteri kayıtlarına erişim.</td></tr>
   <tr><td>WhatsApp mesajlarını görme ve yanıtlama</td><td>WhatsApp Mesajları ekranına erişim.</td></tr>
-  <tr><td>Bildirim yetkileri</td><td>Tüm randevu bildirimlerini ya da yalnız kendine atananları alma.</td></tr>
+  <tr><td>Müşteriyi telefon rehberine ekleme</td><td>Mobil uygulamada müşteriyi telefon rehberine kaydetme.</td></tr>
+  <tr><td>Tüm randevu bildirimlerini al / Sadece kendine atanan görev bildirimlerini al</td><td>Hangi randevular için bildirim geleceği.</td></tr>
 </table>
+<figure><img src="img/yetkiler.jpg" width="1200" height="682" loading="lazy" alt="Personel profilindeki Yetkiler bölümü" /><figcaption>Personel profilindeki Yetkiler bölümü</figcaption></figure>
 <h2 id="personel-diger">Çalışma saatleri, izinler ve ayrılan personel</h2>
 <p>Personel profilinde çalışma günleri ve saatleri, izinler, prim tanımları ve takvim rengi düzenlenir. Online randevuda personel yalnız çalışma saatleri içinde ve izinli olmadığı günlerde seçilebilir. Ayrılan personeli <strong>Pasif Yap</strong> ile kapatın; geçmiş kayıtları korunur.</p>
 
@@ -301,6 +327,8 @@
   <li><span class="path">Ayarlar → İşlemler</span> ekranında online sunmak istediğiniz hizmetleri düzenleyip <strong>Online randevuda aktif</strong> seçeneğini açın; hizmetin odasını ve personelini seçin. Listedeki küre simgesi hizmetin online açık olduğunu gösterir.</li>
   <li><strong>Randevu Linki</strong>'ni <strong>Linki kopyala</strong> ile alıp Instagram profilinize, WhatsApp durumunuza veya web sitenize ekleyin. Paylaşmanız gereken adres budur (ör. <span class="path">randevu.mebs.com.tr/kurum-adiniz</span>).</li>
 </ol>
+<figure><img src="img/online-randevu-ayar.jpg" width="1200" height="441" loading="lazy" alt="Online Randevu Ayarları: açma anahtarı, Randevu Linki ve giriş yöntemi" /><figcaption>Online Randevu Ayarları: açma anahtarı, Randevu Linki ve giriş yöntemi</figcaption></figure>
+<figure><img src="img/hizmetler.jpg" width="1200" height="392" loading="lazy" alt="Ayarlar → İşlemler: küre simgesi hizmetin online randevuda aktif olduğunu gösterir" /><figcaption>Ayarlar → İşlemler: küre simgesi hizmetin online randevuda aktif olduğunu gösterir</figcaption></figure>
 <h2 id="online-kurallar">Randevu kuralları</h2>
 <table>
   <tr><th>Ayar</th><th>Anlamı</th></tr>
@@ -309,13 +337,15 @@
   <tr><td>Online iptal</td><td>Müşterinin randevusunu en geç kaç saat önce iptal edebileceği.</td></tr>
   <tr><td>Slot aralığı</td><td>Saat seçeneklerinin aralığı (15, 30, 60 dk).</td></tr>
   <tr><td>Aynı gün randevuya izin ver</td><td>Kapalıysa bugün için randevu alınamaz.</td></tr>
+  <tr><td>Hafta sonu açık</td><td>Kapalıysa cumartesi ve pazar online randevu alınamaz.</td></tr>
   <tr><td>Hizmet fiyatlarını göster / Hesap ekstresi göster</td><td>Müşterinin sayfada fiyatları ve kendi bakiyesini görmesi.</td></tr>
   <tr><td>Personel seçimine izin ver</td><td>Müşteri personel seçebilir ya da “Farketmez” der.</td></tr>
   <tr><td>Kapalı gün ekle</td><td>Tatil ve özel kapalı günler.</td></tr>
 </table>
+<figure><img src="img/online-randevu-kurallar.jpg" width="1200" height="468" loading="lazy" alt="Randevu Kuralları" /><figcaption>Randevu Kuralları</figcaption></figure>
 <h2 id="online-akis">Müşteri nasıl randevu alır?</h2>
 <ol>
-  <li><strong>Giriş:</strong> Müşteri telefon numarasını ve doğum tarihini girer. İlk kez geliyorsa ad soyad bilgilerini tamamlar.</li>
+  <li><strong>Giriş:</strong> Müşteri telefon numarasını ve doğum tarihini girer; kayıtta doğum tarihi yoksa ilk girişte yazdığı tarih kaydedilir. İlk kez geliyorsa ad soyad bilgilerini tamamlar. Mebs AI eklentisi ve bağlı WhatsApp numarası olan kurumlarda giriş, telefona WhatsApp ile gelen tek kullanımlık kodla yapılır.</li>
   <li><strong>Hizmet:</strong> Kategoriden hizmeti, ardından personeli (ya da “Farketmez”) seçer.</li>
   <li><strong>Tarih:</strong> Gün ve uygun saati seçer. Bugün için saat kalmadıysa sayfa başka gün seçmesini söyler.</li>
   <li><strong>Onay:</strong> Özeti kontrol edip <strong>Randevuyu oluştur</strong>'a basar. Ekranda kısa bir randevu kodu görünür.</li>
@@ -324,6 +354,7 @@
 <div class="warn"><strong>Müşteriye onay mesajı</strong>Müşteriye otomatik WhatsApp onayı yalnız Mebs AI eklentisi etkin ve WhatsApp numaranız bağlıysa gider. Aksi halde müşteri onayı yalnız ekranda görür.</div>
 <h2 id="online-kapat">Online randevuyu kapatma</h2>
 <p>Anahtarı kapatıp <strong>Kaydet</strong>'e basın. Randevu sayfası “Online randevu kapalı” mesajı gösterir; mevcut randevular etkilenmez.</p>
+<figure class="narrow"><img src="img/online-kapali.jpg" width="440" height="180" loading="lazy" alt="Online randevu kapalıyken müşterinin gördüğü sayfa" /><figcaption>Online randevu kapalıyken müşterinin gördüğü sayfa</figcaption></figure>
 
 <h1 id="whatsapp">12. WhatsApp, Instagram ve AI asistan</h1>
 <h2 id="sablonlar">WhatsApp şablonları</h2>

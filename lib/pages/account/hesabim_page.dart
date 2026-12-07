@@ -199,9 +199,18 @@ class _HesabimPageState extends State<HesabimPage> {
         onPressed: _busy || !enabled ? null : () => _buy(item),
         child: Text(
           '${item['name']} · ${_money.format(item['price'])} TL'
+          '${_perMonthNote(item)}'
           '${widget.isWeb ? '' : ' (web)'}',
         ),
       );
+
+  /// Yearly items show their monthly equivalent, which is the discount.
+  String _perMonthNote(Map<String, dynamic> item) {
+    final months = (item['months'] as num?)?.toInt() ?? 1;
+    if (months <= 1) return '';
+    final perMonth = (item['price'] as num) / months;
+    return ' (aylık ${_money.format(perMonth)} TL)';
+  }
 
   Widget? _paymentBanner() {
     final text = switch (widget.paymentResult) {
@@ -274,7 +283,7 @@ class _HesabimPageState extends State<HesabimPage> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Yıllık paketler mevcut bitiş tarihinin üzerine eklenir. Aktif paket sürerken paket değişikliği ve çok şubeli Kurumsal paket için destek ekibimizle iletişime geçin.',
+          'Aylık veya yıllık alabilirsiniz; indirimli fiyat yıllık alımda geçerlidir. Alınan süre mevcut bitiş tarihinin üzerine eklenir. Aktif paket sürerken paket değişikliği ve çok şubeli Kurumsal paket için destek ekibimizle iletişime geçin.',
         ),
       ]),
       _section('Mebs AI eklentisi', Icons.auto_awesome_outlined, [
@@ -288,8 +297,14 @@ class _HesabimPageState extends State<HesabimPage> {
           'AI paketiyle ${Terms.lower} bildirimleri kurumunuzun WhatsApp numarasından otomatik gönderilir. Paket yokken mesajlar hazır şablonla WhatsApp üzerinden elle gönderilir.',
         ),
         const SizedBox(height: 12),
-        for (final item in catalog.where((i) => i['kind'] == 'ai'))
-          _buyButton(item, enabled: paymentsEnabled && planActive),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final item in catalog.where((i) => i['kind'] == 'ai'))
+              _buyButton(item, enabled: paymentsEnabled && planActive),
+          ],
+        ),
         if (!planActive)
           const Text('Eklenti için aktif bir ana paket gerekir.'),
       ]),

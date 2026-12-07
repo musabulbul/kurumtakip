@@ -95,7 +95,7 @@ test('only active managers of the same organization can read the account; identi
   assert.equal(saved.plan.source, 'legacy');
   assert.equal(saved.plan.active, true);
   assert.equal(saved.aiAddon.active, false);
-  assert.equal(saved.catalog.length, 3);
+  assert.equal(saved.catalog.length, 6);
 });
 
 test('checkout requires a profile, reuses the same pending order and never trusts client prices', async () => {
@@ -283,7 +283,7 @@ test('Stripe client: config, form encoding, idempotent session creation and webh
   assert.equal(sent.init.headers.Authorization, 'Bearer sk_test_abc');
   const form = new URLSearchParams(sent.init.body);
   assert.equal(form.get('line_items[0][price_data][currency]'), 'try');
-  assert.equal(form.get('line_items[0][price_data][unit_amount]'), '39900');
+  assert.equal(form.get('line_items[0][price_data][unit_amount]'), '49900');
   assert.equal(form.get('client_reference_id'), 'o1');
   assert.equal(form.get('metadata[orgId]'), 'org1');
   assert.equal(form.get('success_url'), 'https://api.example/s?session_id={CHECKOUT_SESSION_ID}');
@@ -323,4 +323,19 @@ test('Stripe webhook route verifies the raw body and acknowledges unknown events
   } finally {
     server.close();
   }
+});
+
+test('monthly items cost the undiscounted price; yearly items carry the discount', () => {
+  const perMonth = (code) => CATALOG[code].price / CATALOG[code].months;
+  assert.deepEqual([perMonth('mini_monthly'), perMonth('mini_yearly')], [349, 199]);
+  assert.deepEqual([perMonth('standart_monthly'), perMonth('standart_yearly')], [699, 499]);
+  assert.deepEqual([perMonth('ai_monthly'), perMonth('ai_yearly')], [499, 399]);
+  const monthly = purchasePatch({}, {}, CATALOG.standart_monthly, NOW);
+  assert.equal(monthly.account.plan.code, 'standart');
+  assert.equal(monthly.account.plan.endsAt.toISOString(), addMonths(NOW, 1).toISOString());
+  // Same plan: a yearly purchase extends the running monthly term.
+  const yearly = purchasePatch({ plan: monthly.account.plan }, {}, CATALOG.standart_yearly, NOW);
+  assert.equal(yearly.account.plan.endsAt.toISOString(), addMonths(addMonths(NOW, 1), 12).toISOString());
+  const ai = purchasePatch({ plan: yearly.account.plan }, {}, CATALOG.ai_yearly, NOW);
+  assert.equal(ai.account.aiAddon.endsAt.toISOString(), addMonths(NOW, 12).toISOString());
 });

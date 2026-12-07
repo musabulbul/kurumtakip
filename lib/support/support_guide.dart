@@ -86,7 +86,7 @@ const supportArticles = <SupportArticle>[
   SupportArticle(
     'account',
     'Paketim, ödeme ve kalan kullanım',
-    'Kurum yöneticisi Menü → Ayarlar → Hesabım ve Paketler ekranında ana paketi, Mebs AI eklentisini, bu ayki WhatsApp kullanımını, fatura bilgilerini ve ödeme geçmişini görür. Satın alma web yönetim panelinden kartla, güvenli ödeme sayfasında (Stripe) yapılır; ödemeden önce hizmet sözleşmesi ve iptal-iade koşulları onaylanır. Mobil uygulamada buton web panelini açar. Sözleşmeler ve iade koşulları sayfanın altındaki bağlantılardadır.',
+    'Kurum yöneticisi Menü → Ayarlar → Hesabım ve Paketler ekranında ana paketi, Mebs AI eklentisini, bu ayki WhatsApp kullanımını, fatura bilgilerini ve ödeme geçmişini görür. Ana paket ve Mebs AI aylık veya yıllık alınabilir; indirimli fiyat yıllık alımda geçerlidir ve alınan süre mevcut bitiş tarihine eklenir. Satın alma web yönetim panelinden kartla, güvenli ödeme sayfasında (Stripe) yapılır; ödemeden önce hizmet sözleşmesi ve iptal-iade koşulları onaylanır. Mobil uygulamada buton web panelini açar. Sözleşmeler ve iade koşulları sayfanın altındaki bağlantılardadır.',
     [
       'paket',
       'ödeme',

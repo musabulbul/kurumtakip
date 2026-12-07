@@ -68,6 +68,7 @@ class _HesabimPageState extends State<HesabimPage> {
     final profile = await showBillingProfileForm(
       context,
       (_data?['billingProfile'] as Map?)?.cast<String, dynamic>(),
+      requireIdentity: _data?['paymentProvider'] == 'iyzico',
     );
     if (profile == null || !mounted) return;
     await _run(() => _service.saveProfile(widget.orgId, profile));
@@ -92,29 +93,34 @@ class _HesabimPageState extends State<HesabimPage> {
     if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text(item['name'].toString()),
-        content: Text(
-          'Tutar: ${_money.format(item['price'])} TL\n\nGüvenli ödeme için iyzico ödeme sayfasına yönlendirileceksiniz. Ödeme tamamlanınca bu sayfaya geri dönersiniz.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Vazgeç'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Ödemeye geç'),
-          ),
-        ],
+      builder: (c) => _PurchaseDialog(
+        item: item,
+        price: _money.format(item['price']),
+        provider: _data?['paymentProvider']?.toString(),
+        openLegal: _openLegal,
       ),
     );
     if (confirmed != true) return;
     await _run(() async {
-      final url = await _service.checkout(widget.orgId, item['code'] as String);
+      final url = await _service.checkout(
+        widget.orgId,
+        item['code'] as String,
+        acceptTerms: true,
+      );
       await launchUrl(Uri.parse(url), webOnlyWindowName: '_self');
       return null;
     });
+  }
+
+  Future<void> _openLegal(String page) async {
+    final opened = await launchUrl(
+      legalPageUrl(page),
+      mode: LaunchMode.externalApplication,
+      webOnlyWindowName: '_blank',
+    );
+    if (!opened && mounted) {
+      setState(() => _error = 'Sayfa açılamadı: ${legalPageUrl(page)}');
+    }
   }
 
   String _fmtDate(Object? iso) {
@@ -173,6 +179,9 @@ class _HesabimPageState extends State<HesabimPage> {
         'Ödeme tamamlanamadı. Kartınızdan çekim yapılmadıysa tekrar deneyebilirsiniz.',
       'inceleme' =>
         'Ödemeniz alındı ancak otomatik işlenemedi. Destek ekibimiz kısa sürede kontrol edecek.',
+      'bekliyor' =>
+        'Ödemeniz işleniyor. Onaylanınca paketiniz otomatik güncellenir; birkaç dakika sonra sayfayı yenileyin.',
+      'iptal' => 'Ödeme iptal edildi. Kartınızdan çekim yapılmadı.',
       _ => null,
     };
     if (text == null) return null;
@@ -311,6 +320,16 @@ class _HesabimPageState extends State<HesabimPage> {
             ),
           ),
       ]),
+      Wrap(
+        alignment: WrapAlignment.center,
+        children: [
+          for (final e in legalPages.entries)
+            TextButton(
+              onPressed: () => _openLegal(e.key),
+              child: Text(e.value),
+            ),
+        ],
+      ),
     ];
   }
 
@@ -374,6 +393,86 @@ class _HesabimPageState extends State<HesabimPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Confirms a purchase. The pay button stays disabled until the terms are
+/// accepted; the acceptance is recorded with the order on the server.
+class _PurchaseDialog extends StatefulWidget {
+  const _PurchaseDialog({
+    required this.item,
+    required this.price,
+    required this.provider,
+    required this.openLegal,
+  });
+  final Map<String, dynamic> item;
+  final String price;
+  final String? provider;
+  final Future<void> Function(String page) openLegal;
+
+  @override
+  State<_PurchaseDialog> createState() => _PurchaseDialogState();
+}
+
+class _PurchaseDialogState extends State<_PurchaseDialog> {
+  bool _accepted = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final stripe = widget.provider != 'iyzico';
+    return AlertDialog(
+      title: Text(widget.item['name'].toString()),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Tutar: ${widget.price} TL',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                stripe
+                    ? 'Ödemenizi Stripe güvenli ödeme sayfasında kartla yaparsınız; kart bilgileriniz bize ulaşmaz. Ödeme tamamlanınca bu sayfaya geri dönersiniz.\n\nSatıcı ve faturayı düzenleyen: Mebs Tech OÜ (Estonya). Faturada Türkiye KDV\'si yer almaz; ayrıntılar hizmet sözleşmesindedir. Bazı bankalar yurt dışı satıcıya yapılan ödemelerden ayrıca komisyon alabilir.'
+                    : 'Güvenli ödeme için iyzico ödeme sayfasına yönlendirileceksiniz. Ödeme tamamlanınca bu sayfaya geri dönersiniz.',
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                children: [
+                  for (final page in ['sozlesme', 'iade', 'gizlilik'])
+                    TextButton(
+                      onPressed: () => widget.openLegal(page),
+                      child: Text(legalPages[page]!),
+                    ),
+                ],
+              ),
+              CheckboxListTile(
+                value: _accepted,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                onChanged: (v) => setState(() => _accepted = v ?? false),
+                title: const Text(
+                  'Hizmet sözleşmesini, ön bilgilendirmeyi ve iptal-iade koşullarını okudum, kabul ediyorum.',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Vazgeç'),
+        ),
+        FilledButton(
+          onPressed: _accepted ? () => Navigator.pop(context, true) : null,
+          child: const Text('Ödemeye geç'),
+        ),
+      ],
     );
   }
 }

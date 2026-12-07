@@ -74,7 +74,7 @@ const supportArticles = <SupportArticle>[
   SupportArticle(
     'account',
     'Paketim, ödeme ve kalan kullanım',
-    'Kurum yöneticisi Ayarlar → Yönetici Ayarları → Hesabım ve Paketler ekranında ana paketi, Mebs AI eklentisini, bu ayki WhatsApp kullanımını, fatura bilgilerini ve ödeme geçmişini görür. Satın alma web yönetim panelinden iyzico güvenli ödeme sayfasıyla yapılır; mobil uygulamada buton web panelini açar.',
+    'Kurum yöneticisi Ayarlar → Yönetici Ayarları → Hesabım ve Paketler ekranında ana paketi, Mebs AI eklentisini, bu ayki WhatsApp kullanımını, fatura bilgilerini ve ödeme geçmişini görür. Satın alma web yönetim panelinden kartla, güvenli ödeme sayfasında (Stripe) yapılır; ödemeden önce hizmet sözleşmesi ve iptal-iade koşulları onaylanır. Mobil uygulamada buton web panelini açar. Sözleşmeler ve iade koşulları sayfanın altındaki bağlantılardadır.',
     [
       'paket',
       'ödeme',
@@ -83,7 +83,10 @@ const supportArticles = <SupportArticle>[
       'hesabım',
       'kalan',
       'yenile',
-      'iyzico',
+      'stripe',
+      'kart',
+      'iade',
+      'sözleşme',
     ],
     action: 'account',
   ),
@@ -91,7 +94,14 @@ const supportArticles = <SupportArticle>[
     'move_reservation',
     'Randevuyu sürükleyerek taşıma',
     'Takvimde randevu kartına basılı tutup başka bir saate veya odaya sürükleyin. Bırakılabilecek hücreler yeşil, dolu hücreler kırmızı görünür. Bıraktıktan sonra onay penceresinde müşteriye WhatsApp ile bildirmeyi seçebilirsiniz; alttaki "Geri al" ile taşımayı geri alabilirsiniz. Taşıma için randevu düzenleme yetkisi gerekir; işlemi tamamlanmış randevular taşınamaz. Başka bir güne almak için randevuyu açıp düzenleyin.',
-    ['taşı', 'sürükle', 'saat değiştir', 'oda değiştir', 'randevu değiştir', 'ertele'],
+    [
+      'taşı',
+      'sürükle',
+      'saat değiştir',
+      'oda değiştir',
+      'randevu değiştir',
+      'ertele',
+    ],
   ),
   SupportArticle(
     'notifications',
@@ -103,9 +113,19 @@ const supportArticles = <SupportArticle>[
   SupportArticle(
     'channels',
     'WhatsApp ve Instagram bağlama',
-    'Ayarlar → Yönetici Ayarları → WhatsApp ve Instagram ekranından kurumunuzun WhatsApp Business numarası ve Instagram hesabı için bağlantı talebi gönderilir. Bu bağlantı Mebs AI eklentisi kapsamındadır; Meta hesap doğrulamasıyla birlikte kurulumu destek ekibi tamamlar ve durum "Bağlı" olur.',
+    'Ayarlar → Yönetici Ayarları → WhatsApp ve Instagram ekranında "WhatsApp\'ı bağla" düğmesine basın. Açılan Meta (Facebook) sayfasında hesabınızla giriş yapıp işletmenizi seçin, numaranızı girin ve SMS kodunu yazın; kurulum otomatik tamamlanır. Bu bağlantı Mebs AI eklentisi kapsamındadır. '
+        'WhatsApp hesabı işletmenize aittir: hatırlatma ve bildirim gibi şablon mesajlarının ücretini Meta sizden alır, bu yüzden bağladıktan sonra Meta\'da (Faturalandırma) ödeme yöntemi ekleyin. Müşterilerin yazdığı mesajlara verilen yanıtlar ücretsizdir. '
+        'Bağlamadan önce numaranın şu an nerede kullanıldığını seçin: WhatsApp Business uygulamasındaki numara telefonda da kullanılmaya devam eder; normal WhatsApp\'taki numarayı önce WhatsApp Business\'a geçirmeniz önerilir. Görünen ad (müşterinin gördüğü isim) Meta tarafından incelenir; işletme adınızla uyumlu olmalıdır. Instagram için bağlantı talebi gönderilir.',
     ['instagram', 'bağla', 'bağlantı', 'whatsapp business', 'kanal', 'numara'],
     action: 'channels',
+  ),
+  SupportArticle(
+    'whatsapp-inbox',
+    'WhatsApp mesajları ve AI yanıtı',
+    'WhatsApp numaranız bağlıysa ve Mebs AI eklentiniz aktifse müşterilerin yazdığı mesajları AI yanıtlar: hizmet ve çalışma saati bilgisi verir, müsait saatleri söyler, müşteri onaylayınca randevu oluşturur, iptal süresi içinde iptal eder. Kayıtlı olmayan numaradan ad soyad alıp müşteri kaydı açar. '
+        'Tüm konuşmalar menüdeki WhatsApp Mesajları ekranındadır. Siz yanıt yazınca AI o konuşmada 12 saat susar; menüden "AI yanıtlamaya devam etsin" ile hemen geri açabilirsiniz. AI çözemediği konuları (ödeme, iade, şikâyet) size devreder ve bildirim gelir. '
+        'Ekranın üstündeki düğmeyle AI yanıtını kurum genelinde kapatabilirsiniz. WhatsApp kuralları gereği müşterinin son mesajından 24 saat sonra serbest mesaj gönderilemez. Personelin bu ekranı görmesi için Personel Yönetimi\'nde "WhatsApp mesajlarını görme ve yanıtlama" yetkisini verin.',
+    ['whatsapp', 'mesaj', 'yanıt', 'ai', 'devral', 'konuşma', 'gelen'],
   ),
 ];
 

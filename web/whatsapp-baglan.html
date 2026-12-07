@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>WhatsApp'ı bağla · Mebs</title>
+  <style>
+    :root { --pink: #C2185B; --text: #1d1b20; --muted: #5f5a63; --line: #e7e0ea; --ok: #1b873f; --err: #b3261e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      color: var(--text); background: #faf7fb; line-height: 1.5; }
+    main { max-width: 560px; margin: 0 auto; padding: 32px 20px 48px; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    .org { color: var(--muted); margin: 0 0 20px; }
+    ol { padding-left: 20px; margin: 0 0 20px; }
+    li { margin-bottom: 8px; }
+    .note { font-size: 14px; color: var(--muted); background: #f6f1f8; border-radius: 12px; padding: 12px 14px; margin-bottom: 20px; }
+    button { width: 100%; border: 0; border-radius: 999px; padding: 14px 20px; font-size: 16px; font-weight: 600;
+      background: #1877f2; color: #fff; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+    .status { margin-top: 16px; font-weight: 600; }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>WhatsApp numaranızı bağlayın</h1>
+    <p class="org" id="org">Bağlantı bilgileri yükleniyor…</p>
+
+    <div id="intro" class="hidden">
+      <ol id="steps"></ol>
+      <p class="note">
+        <strong>Müşterilerin göreceği ad:</strong> Meta penceresinde işletme adınızı tabelanızdaki gibi yazın
+        (ör. "Mebs Güzellik"). Yalnızca "Güzellik Salonu" gibi genel adlar veya kişi adları onaylanmaz.
+      </p>
+      <p class="note">
+        <strong>Ücret:</strong> WhatsApp hesabı işletmenize aittir. Hatırlatma, randevu bilgisi ve doğum günü
+        mesajlarının ücretini Meta kartınızdan çeker. Kurulumdan sonra Meta'da ödeme yöntemi ekleyin; eklemezseniz
+        bu mesajlar gitmez. Müşterilerinizin yazdığı mesajlara verilen yanıtlar ücretsizdir.
+      </p>
+      <button id="start" type="button">Facebook ile devam et</button>
+      <p class="note" style="margin-top:12px">
+        Pencere açılmazsa tarayıcınızın açılır pencere (pop-up) iznini verip düğmeye yeniden basın.
+        Kurulum sırasında bu sekmeyi kapatmayın.
+      </p>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </div>
+</main>
+<script>
+(function () {
+  // The booking backend (Cloud Run). Only a local backend may be chosen, for development.
+  var API = 'https://whatsapp-service-694457330631.europe-west1.run.app';
+  var override = new URLSearchParams(location.search).get('api');
+  if (override && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(override)) API = override;
+
+  var ticket = (/(?:^|[#&])t=([0-9a-f]{64})/.exec(location.hash) || [])[1];
+  // Keep the ticket out of the address bar and of the browser history.
+  if (ticket) history.replaceState(null, '', location.pathname + location.search);
+
+  var statusEl = document.getElementById('status');
+  var startEl = document.getElementById('start');
+  var signup = null, code = null, session = null, finished = false;
+
+  function show(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  var ERRORS = {
+    ticket_invalid: 'Bu bağlantının süresi doldu veya kullanıldı. Uygulamaya dönüp "WhatsApp\'ı bağla" düğmesine yeniden basın.',
+    signup_unavailable: 'WhatsApp bağlantısı şu an kullanılamıyor. Lütfen destek ekibimize yazın.',
+    ai_addon_required: 'WhatsApp bağlantısı için Mebs AI eklentisinin aktif olması gerekir.',
+    number_in_use: 'Bu numara başka bir kuruma bağlı. Lütfen destek ekibimize yazın.',
+    meta_setup_failed: 'Meta kurulumu tamamlanamadı',
+  };
+
+  function post(path, body) {
+    return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }); });
+  }
+
+  function errorText(result) {
+    var text = ERRORS[result.error] || 'İşlem tamamlanamadı. Lütfen tekrar deneyin.';
+    return result.detail ? text + ': ' + result.detail : text;
+  }
+
+  // The popup reports the chosen WhatsApp account and number with a window message.
+  window.addEventListener('message', function (event) {
+    if (!/^https:\/\/([a-z0-9-]+\.)*facebook\.com$/.test(event.origin)) return;
+    var data;
+    try { data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data; } catch (e) { return; }
+    if (!data || data.type !== 'WA_EMBEDDED_SIGNUP') return;
+    if (String(data.event || '').indexOf('FINISH') === 0) {
+      signup = data.data || {};
+      finish();
+    } else if (data.event === 'CANCEL') {
+      show('Kurulum yarıda bırakıldı. Tekrar denemek için düğmeye basın.', 'err');
+      startEl.disabled = false;
+    } else if (data.event === 'ERROR') {
+      show('Meta bir hata bildirdi: ' + ((data.data && data.data.error_message) || 'bilinmeyen hata'), 'err');
+      startEl.disabled = false;
+    }
+  });
+
+  // Needs both Meta's code (login callback) and the account (window message), in either order.
+  function finish() {
+    if (finished || !code || !signup) return;
+    if (!signup.waba_id || !signup.phone_number_id) {
+      show('Meta numara bilgisini göndermedi. Lütfen tekrar deneyin.', 'err');
+      startEl.disabled = false;
+      return;
+    }
+    finished = true;
+    show('Numaranız kuruluyor, lütfen bekleyin…');
+    post('/channels/whatsapp/connect/finish', {
+      ticket: ticket, code: code, wabaId: String(signup.waba_id), phoneNumberId: String(signup.phone_number_id),
+      businessId: String(signup.business_id || ''),
+    }).then(function (result) {
+      if (result.ok) {
+        startEl.classList.add('hidden');
+        show('WhatsApp numaranız (' + (result.phone || '') + ') bağlandı. Otomatik mesajlarınız Meta onayına gönderildi; ' +
+          'onay genelde birkaç dakika, en fazla bir gün sürer. Şimdi Meta\'da ödeme yöntemi ekleyin, ardından bu sekmeyi ' +
+          'kapatıp uygulamaya dönün.', 'ok');
+        var billing = document.createElement('a');
+        billing.href = 'https://business.facebook.com/billing_hub/payment_settings';
+        billing.target = '_blank';
+        billing.rel = 'noopener';
+        billing.textContent = 'Meta\'da ödeme yöntemi ekle';
+        billing.style.cssText = 'display:inline-block;margin-top:12px;font-weight:600;color:#1877f2';
+        statusEl.appendChild(document.createElement('br'));
+        statusEl.appendChild(billing);
+      } else {
+        show(errorText(result), 'err');
+      }
+    }).catch(function () {
+      show('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.', 'err');
+    });
+  }
+
+  function loadSdk(appId, version) {
+    return new Promise(function (resolve, reject) {
+      window.fbAsyncInit = function () {
+        FB.init({ appId: appId, autoLogAppEvents: true, xfbml: false, version: version });
+        resolve();
+      };
+      var script = document.createElement('script');
+      script.src = 'https://connect.facebook.net/tr_TR/sdk.js';
+      script.async = true; script.defer = true; script.crossOrigin = 'anonymous';
+      script.onerror = function () { reject(new Error('sdk')); };
+      document.head.appendChild(script);
+    });
+  }
+
+  startEl.addEventListener('click', function () {
+    startEl.disabled = true;
+    show('Meta penceresi açılıyor…');
+    var extras = { setup: {}, sessionInfoVersion: '3' };
+    if (session.coexistence) extras.featureType = 'whatsapp_business_app_onboarding';
+    FB.login(function (response) {
+      if (response.authResponse && response.authResponse.code) {
+        code = response.authResponse.code;
+        show('Meta onayı alındı…');
+        finish();
+      } else if (!signup) {
+        show('Facebook girişi tamamlanmadı. Tekrar denemek için düğmeye basın.', 'err');
+        startEl.disabled = false;
+      }
+    }, { config_id: session.configId, response_type: 'code', override_default_response_type: true, extras: extras });
+  });
+
+  if (!ticket) {
+    document.getElementById('org').textContent = '';
+    show('Bu sayfa uygulamadaki "WhatsApp\'ı bağla" düğmesiyle açılır.', 'err');
+    return;
+  }
+  post('/channels/whatsapp/connect/session', { ticket: ticket }).then(function (result) {
+    if (!result.ok) {
+      document.getElementById('org').textContent = '';
+      show(errorText(result), 'err');
+      return;
+    }
+    session = result;
+    document.getElementById('org').textContent = result.orgName;
+    var steps = result.coexistence ? [
+      'Aşağıdaki "Facebook ile devam et" düğmesine basın; Meta (Facebook) penceresi açılır.',
+      'Facebook hesabınızla giriş yapın. İşletmenizi seçin; Meta işletme hesabınız yoksa pencerede oluşturun.',
+      'WhatsApp Business uygulamasını bağlama adımını seçin ve numaranızı girin.',
+      'Telefonunuzdaki WhatsApp Business uygulamasında çıkan bildirimi açın ve ekranda gösterilen QR kodu okutun.',
+      'Pencere kapanınca kurulum otomatik tamamlanır. WhatsApp Business uygulamasını telefonunuzda kullanmaya devam edersiniz.',
+    ] : [
+      'Aşağıdaki "Facebook ile devam et" düğmesine basın; Meta (Facebook) penceresi açılır.',
+      'Facebook hesabınızla giriş yapın. İşletmenizi seçin; Meta işletme hesabınız yoksa pencerede oluşturun.',
+      'Müşterilerin göreceği adı ve WhatsApp numaranızı girin.',
+      'Numaranıza SMS ile gelen 6 haneli kodu yazın.',
+      'Pencere kapanınca kurulum otomatik tamamlanır. Bu numaranın mesajlarını bundan sonra Mebs uygulamasındaki WhatsApp Mesajları ekranından yönetirsiniz.',
+    ];
+    var list = document.getElementById('steps');
+    steps.forEach(function (text) {
+      var item = document.createElement('li');
+      item.textContent = text;
+      list.appendChild(item);
+    });
+    return loadSdk(result.appId, result.graphVersion).then(function () {
+      document.getElementById('intro').classList.remove('hidden');
+      show('');
+    });
+  }).catch(function () {
+    show('Bağlantı sayfası yüklenemedi. Lütfen tekrar deneyin.', 'err');
+  });
+})();
+</script>
+</body>
+</html>

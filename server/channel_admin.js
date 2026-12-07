@@ -44,7 +44,10 @@ export function installChannelAdminRoutes(app, { db: getDb, auth: getAuth, logge
     const data = (await db.collection('serverSecrets').doc(`whatsapp_${orgId}`).get()).data() || {};
     const token = String(data.accessToken || env.WHATSAPP_ACCESS_TOKEN || '').trim();
     return { phoneNumberId: String(data.phoneNumberId || ''), wabaId: String(data.wabaId || ''), token,
-      ownToken: Boolean(String(data.accessToken || '').trim()) };
+      ownToken: Boolean(String(data.accessToken || '').trim()),
+      // Webhook signatures: the number's own Meta app secret, or the platform's.
+      hasAppSecret: Boolean(String(data.appSecret || env.WHATSAPP_APP_SECRET || '').trim()),
+      ownAppSecret: Boolean(String(data.appSecret || '').trim()) };
   }
 
   function route(path, handler) {
@@ -82,7 +85,9 @@ export function installChannelAdminRoutes(app, { db: getDb, auth: getAuth, logge
         aiActive: membership(org, data, now()).aiActive,
         whatsapp: { ...channels.whatsapp, requestedAt: iso(stored.whatsapp?.requestedAt),
           connectedAt: iso(stored.whatsapp?.connectedAt), phoneNumberId: wa.phoneNumberId, wabaId: wa.wabaId,
-          hasToken: Boolean(wa.token), ownToken: wa.ownToken },
+          hasToken: Boolean(wa.token), ownToken: wa.ownToken, hasAppSecret: wa.hasAppSecret, ownAppSecret: wa.ownAppSecret,
+          // Self-service signups that stopped half way show Meta's reason here.
+          setupError: stored.whatsapp?.setupError || null, selfService: stored.whatsapp?.source === 'embedded_signup' },
         instagram: { ...channels.instagram, requestedAt: iso(stored.instagram?.requestedAt),
           connectedAt: iso(stored.instagram?.connectedAt) },
       });
@@ -113,6 +118,11 @@ export function installChannelAdminRoutes(app, { db: getDb, auth: getAuth, logge
       if (token) {
         if (token.length > 1000 || /\s/.test(token)) throw new Error('invalid_request');
         patch.accessToken = token;
+      }
+      const appSecret = String(body.appSecret || '').trim();
+      if (appSecret) {
+        if (!/^[0-9a-f]{32}$/i.test(appSecret)) throw new Error('invalid_request');
+        patch.appSecret = appSecret;
       }
       const current = await secrets(db, orgId);
       const next = { phoneNumberId: patch.phoneNumberId ?? current.phoneNumberId, token: token || current.token };

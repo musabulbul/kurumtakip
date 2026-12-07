@@ -2,18 +2,27 @@ import 'package:flutter/material.dart';
 
 /// Collects invoice details. Returns the profile map, or null when cancelled.
 /// The T.C. identity number is never sent back by the server; leaving it empty
-/// keeps the stored one.
+/// keeps the stored one. It is required only when [requireIdentity] is set
+/// (the iyzico payment provider needs it).
 Future<Map<String, dynamic>?> showBillingProfileForm(
   BuildContext context,
-  Map<String, dynamic>? current,
-) => showDialog<Map<String, dynamic>>(
+  Map<String, dynamic>? current, {
+  bool requireIdentity = false,
+}) => showDialog<Map<String, dynamic>>(
   context: context,
-  builder: (_) => _BillingProfileDialog(current: current ?? const {}),
+  builder: (_) => _BillingProfileDialog(
+    current: current ?? const {},
+    requireIdentity: requireIdentity,
+  ),
 );
 
 class _BillingProfileDialog extends StatefulWidget {
-  const _BillingProfileDialog({required this.current});
+  const _BillingProfileDialog({
+    required this.current,
+    required this.requireIdentity,
+  });
   final Map<String, dynamic> current;
+  final bool requireIdentity;
   @override
   State<_BillingProfileDialog> createState() => _BillingProfileDialogState();
 }
@@ -126,15 +135,21 @@ class _BillingProfileDialogState extends State<_BillingProfileDialog> {
               _field('surname', 'Yetkili soyadı', max: 60),
               _field(
                 'identityNumber',
-                'T.C. kimlik no',
+                widget.requireIdentity
+                    ? 'T.C. kimlik no'
+                    : 'T.C. kimlik no (isteğe bağlı)',
                 keyboard: TextInputType.number,
                 max: 11,
                 helper: _hasStoredId
                     ? 'Kayıtlı: ${widget.current['identityNumberHint']}. Değiştirmeyecekseniz boş bırakın.'
-                    : 'Ödeme sağlayıcısı (iyzico) tarafından zorunlu tutulur.',
+                    : widget.requireIdentity
+                    ? 'Ödeme sağlayıcısı tarafından zorunlu tutulur.'
+                    : 'Bireysel faturada isterseniz yazdırılır.',
                 validator: (v) {
                   final s = (v ?? '').trim();
-                  if (s.isEmpty && _hasStoredId) return null;
+                  if (s.isEmpty && (_hasStoredId || !widget.requireIdentity)) {
+                    return null;
+                  }
                   return RegExp(r'^[1-9]\d{10}$').hasMatch(s)
                       ? null
                       : '11 haneli T.C. kimlik numarası girin.';

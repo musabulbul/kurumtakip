@@ -106,3 +106,16 @@ test('test message and template upload use the organization account', async () =
   assert.ok(requests.slice(1).every((r) => r.url.endsWith('/99999999/message_templates')));
   assert.equal((await call('/admin/channels/templates/upload', { orgId: 'o1' })).body.error, 'waba_missing');
 });
+
+test('an own Meta app secret is stored write-only and validated', async () => {
+  const { call, rows } = harness(baseRows(), { env: { WHATSAPP_APP_SECRET: 'p'.repeat(32) } });
+  assert.equal((await call('/admin/channels/update', { orgId: 'o2', channel: 'whatsapp', status: 'connected',
+    appSecret: 'short' })).status, 400);
+  assert.equal((await call('/admin/channels/update', { orgId: 'o2', channel: 'whatsapp', status: 'connected',
+    appSecret: 'a1'.repeat(16) })).status, 200);
+  assert.equal(rows.get('serverSecrets/whatsapp_o2').appSecret, 'a1'.repeat(16));
+  const { body } = await call('/admin/channels/list', {});
+  const item = body.items.find((i) => i.orgId === 'o2');
+  assert.deepEqual([item.whatsapp.hasAppSecret, item.whatsapp.ownAppSecret], [true, true]);
+  assert.equal(JSON.stringify(body).includes('a1'.repeat(16)), false);
+});

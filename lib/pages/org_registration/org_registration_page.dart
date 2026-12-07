@@ -41,6 +41,7 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
   // OTP adımı
   final _otpCtrl = TextEditingController();
   String? _otpToken;
+  bool _otpViaWhatsApp = false;
 
   @override
   void initState() {
@@ -127,9 +128,10 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
       }
 
       // OTP gönder
-      final token = await _service.sendRegistrationOtp(_telefonCtrl.text.trim());
+      final otp = await _service.sendRegistrationOtp(_telefonCtrl.text.trim());
       setState(() {
-        _otpToken = token;
+        _otpToken = otp.challengeId;
+        _otpViaWhatsApp = otp.viaWhatsApp;
         _step = 1;
         _isLoading = false;
       });
@@ -196,21 +198,31 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
     }
   }
 
-  Future<void> _resendOtp() async {
+  Future<void> _resendOtp({bool viaSms = false}) async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
       _otpCtrl.clear();
     });
     try {
-      final token = await _service.sendRegistrationOtp(_telefonCtrl.text.trim());
+      final otp = await _service.sendRegistrationOtp(
+        _telefonCtrl.text.trim(),
+        viaSms: viaSms,
+      );
       setState(() {
-        _otpToken = token;
+        _otpToken = otp.challengeId;
+        _otpViaWhatsApp = otp.viaWhatsApp;
         _isLoading = false;
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Yeni doğrulama kodu gönderildi.')),
+          SnackBar(
+            content: Text(
+              otp.viaWhatsApp
+                  ? 'Yeni doğrulama kodu WhatsApp\'a gönderildi.'
+                  : 'Yeni doğrulama kodu SMS ile gönderildi.',
+            ),
+          ),
         );
       }
     } catch (e) {
@@ -255,9 +267,7 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
       child: Container(
         width: 480,
         padding: const EdgeInsets.all(36),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-        ),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
         child: Form(
           key: _formKey,
           child: Column(
@@ -278,10 +288,7 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
               const Text(
                 '30 gün ücretsiz deneyin',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 13,
-                ),
+                style: TextStyle(color: Colors.white70, fontSize: 13),
               ),
               const SizedBox(height: 28),
 
@@ -303,7 +310,9 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
                 inputFormatters: [LengthLimitingTextInputFormatter(15)],
                 onChanged: (_) => _kisaadManuallyEdited = true,
                 validator: (v) {
-                  if (v == null || v.trim().isEmpty) return 'Kısa ad zorunludur';
+                  if (v == null || v.trim().isEmpty) {
+                    return 'Kısa ad zorunludur';
+                  }
                   if (v.trim().length > 15) return 'En fazla 15 karakter';
                   return null;
                 },
@@ -382,7 +391,9 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
                 icon: Icons.email_outlined,
                 keyboardType: TextInputType.emailAddress,
                 validator: (v) {
-                  if (v == null || v.trim().isEmpty) return 'E-posta zorunludur';
+                  if (v == null || v.trim().isEmpty) {
+                    return 'E-posta zorunludur';
+                  }
                   if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(v.trim())) {
                     return 'Geçerli bir e-posta girin';
                   }
@@ -399,9 +410,13 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
                 keyboardType: TextInputType.phone,
                 hint: '05XX XXX XX XX',
                 validator: (v) {
-                  if (v == null || v.trim().isEmpty) return 'Telefon zorunludur';
+                  if (v == null || v.trim().isEmpty) {
+                    return 'Telefon zorunludur';
+                  }
                   final digits = v.replaceAll(RegExp(r'[^0-9]'), '');
-                  if (digits.length < 10) return 'Geçerli bir telefon numarası girin';
+                  if (digits.length < 10) {
+                    return 'Geçerli bir telefon numarası girin';
+                  }
                   return null;
                 },
               ),
@@ -410,7 +425,10 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
               // Hata mesajı
               if (_errorMessage != null) ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.red.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(8),
@@ -475,13 +493,15 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
       child: Container(
         width: 400,
         padding: const EdgeInsets.all(36),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-        ),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.sms_outlined, color: Colors.white, size: 48),
+            Icon(
+              _otpViaWhatsApp ? Icons.chat_outlined : Icons.sms_outlined,
+              color: Colors.white,
+              size: 48,
+            ),
             const SizedBox(height: 16),
             const Text(
               'Doğrulama Kodu',
@@ -494,7 +514,9 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              '$phone numaralı telefonunuza 6 haneli doğrulama kodu gönderildi.',
+              _otpViaWhatsApp
+                  ? '$phone numarasının WhatsApp hesabına Mebs\'ten 6 haneli doğrulama kodu gönderildi.'
+                  : '$phone numaralı telefonunuza SMS ile 6 haneli doğrulama kodu gönderildi.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white70, fontSize: 13),
             ),
@@ -534,7 +556,10 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
             const SizedBox(height: 16),
             if (_errorMessage != null) ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.red.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(8),
@@ -576,8 +601,18 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
                     ),
             ),
             const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            if (_otpViaWhatsApp)
+              TextButton(
+                onPressed: _isLoading ? null : () => _resendOtp(viaSms: true),
+                child: const Text(
+                  'WhatsApp\'a gelmedi mi? SMS ile gönder',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 TextButton(
                   onPressed: _isLoading ? null : _resendOtp,
@@ -640,7 +675,10 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
         labelText: label,
         hintText: hint,
         labelStyle: const TextStyle(color: Colors.white70, fontSize: 13),
-        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.35), fontSize: 12),
+        hintStyle: TextStyle(
+          color: Colors.white.withValues(alpha: 0.35),
+          fontSize: 12,
+        ),
         prefixIcon: Icon(icon, color: Colors.white70, size: 18),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
@@ -661,7 +699,10 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
         errorStyle: const TextStyle(color: Colors.white, fontSize: 11),
         filled: true,
         fillColor: const Color(0xFF3A1028).withValues(alpha: 0.4),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 12,
+        ),
       ),
       validator: validator,
     );
@@ -676,8 +717,15 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
         labelText: 'Şifre',
         hintText: 'En az 6 karakter',
         labelStyle: const TextStyle(color: Colors.white70, fontSize: 13),
-        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.35), fontSize: 12),
-        prefixIcon: const Icon(Icons.lock_outlined, color: Colors.white70, size: 18),
+        hintStyle: TextStyle(
+          color: Colors.white.withValues(alpha: 0.35),
+          fontSize: 12,
+        ),
+        prefixIcon: const Icon(
+          Icons.lock_outlined,
+          color: Colors.white70,
+          size: 18,
+        ),
         suffixIcon: IconButton(
           icon: Icon(
             _sifreGizli ? Icons.visibility_off : Icons.visibility,
@@ -705,7 +753,10 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
         errorStyle: const TextStyle(color: Colors.white, fontSize: 11),
         filled: true,
         fillColor: const Color(0xFF3A1028).withValues(alpha: 0.4),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 12,
+        ),
       ),
       validator: (v) {
         if (v == null || v.isEmpty) return 'Şifre zorunludur';

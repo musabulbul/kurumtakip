@@ -21,6 +21,7 @@ const String kPermissionReceiveAllReservationNotifications =
     'can_receive_all_reservation_notifications';
 const String kPermissionReceiveAssignedReservationNotifications =
     'can_receive_assigned_reservation_notifications';
+const String kPermissionManageWhatsAppMessages = 'can_manage_whatsapp_messages';
 
 bool _isTruthy(dynamic value) {
   if (value is bool) return value;
@@ -104,9 +105,9 @@ bool hasPermission(dynamic userData, String permissionKey) {
   if (isManagerUser(userData)) {
     return true;
   }
-  final permissions = _readPermissions(userData)
-      .map((permission) => permission.toLowerCase())
-      .toSet();
+  final permissions = _readPermissions(
+    userData,
+  ).map((permission) => permission.toLowerCase()).toSet();
   return permissions.contains(permissionKey.toLowerCase());
 }
 
@@ -114,9 +115,9 @@ bool hasExplicitPermission(dynamic userData, String permissionKey) {
   if (permissionKey.trim().isEmpty) {
     return false;
   }
-  final permissions = _readPermissions(userData)
-      .map((permission) => permission.toLowerCase())
-      .toSet();
+  final permissions = _readPermissions(
+    userData,
+  ).map((permission) => permission.toLowerCase()).toSet();
   return permissions.contains(permissionKey.toLowerCase());
 }
 
@@ -156,12 +157,22 @@ bool canManagePackages(dynamic userData) =>
 bool canAddToContacts(dynamic userData) =>
     hasPermission(userData, kPermissionAddToContacts);
 
+/// WhatsApp Mesajları: managers and staff with the WhatsApp permission.
+bool canManageWhatsAppMessages(dynamic userData) =>
+    hasPermission(userData, kPermissionManageWhatsAppMessages);
+
 bool canReceiveAllReservationNotifications(dynamic userData) =>
-    hasExplicitPermission(userData, kPermissionReceiveAllReservationNotifications);
+    hasExplicitPermission(
+      userData,
+      kPermissionReceiveAllReservationNotifications,
+    );
 
 bool canReceiveAssignedReservationNotifications(dynamic userData) =>
     canReceiveAllReservationNotifications(userData) ||
-    hasExplicitPermission(userData, kPermissionReceiveAssignedReservationNotifications);
+    hasExplicitPermission(
+      userData,
+      kPermissionReceiveAssignedReservationNotifications,
+    );
 
 bool isTcknRestricted(dynamic institutionData) {
   final map = _asMap(institutionData);

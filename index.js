@@ -3,6 +3,7 @@ import { installServiceCatalogRoutes } from './server/service_catalog.js';
 import { installAiToolRoutes } from './server/ai_tools.js';
 import { installBillingRoutes } from './server/billing.js';
 import { createIyzicoClient, iyzicoConfigFromEnv } from './server/iyzico.js';
+import { createStripeClient, stripeConfigFromEnv } from './server/stripe.js';
 import express from 'express';
 import crypto from 'crypto';
 import pino from 'pino';
@@ -17,10 +18,14 @@ import { OAuth2Client } from 'google-auth-library';
 import { jobAuthorization } from './server/job_authorization.js';
 import { installSecureRoutes, publicServices, normalizeRole } from './server/secure_routes.js';
 import { membership } from './server/membership.js';
-import { installBookingLoginRoutes, bookingLoginMethod } from './server/booking_login.js';
+import { installBookingLoginRoutes, bookingLoginMethod, sendWhatsAppCode } from './server/booking_login.js';
+import { platformWhatsAppFromEnv, sendRegistrationCode } from './server/registration_otp.js';
 import { installChannelAdminRoutes } from './server/channel_admin.js';
-import { orgWhatsApp, sendTemplate, sendReservationTemplate, TEMPLATES, reservationParams, birthdayParams, whatsappPhone, countSent, notifyReservation } from './server/whatsapp_messages.js';
+import { orgWhatsApp, sendTemplate, sendReservationTemplate, TEMPLATES, reservationParams, birthdayParams, whatsappPhone, countSent, notifyReservation, noteSendFailure } from './server/whatsapp_messages.js';
 import { loadCatalog, loadCustomerHistory, serviceRule, hasRule, ruleNote, checkEligibility } from './server/service_eligibility.js';
+import { recordTemplate } from './server/whatsapp_conversations.js';
+import { installWhatsAppInbox, PERMISSION as WHATSAPP_PERMISSION } from './server/whatsapp_inbox.js';
+import { installWhatsAppConnectRoutes } from './server/whatsapp_connect.js';
 
 const app = express();
 // Cloud Run's front end appends the caller address to X-Forwarded-For; trust
@@ -34,7 +39,12 @@ app.use(
   })
 );
 app.options('*', cors());
-app.use(express.json());
+app.use(express.json({
+  // Meta (X-Hub-Signature-256) and Stripe (Stripe-Signature) sign the exact bytes of each webhook call.
+  verify: (req, res, buf) => {
+    if (req.originalUrl.startsWith('/whatsapp/webhook') || req.originalUrl.startsWith('/billing/stripe/webhook')) req.rawBody = buf;
+  },
+}));
 
 const jobIdentityClient = new OAuth2Client();
 const authorizeScheduledJob = jobAuthorization({
@@ -1069,66 +1079,49 @@ app.post('/registration/check', async (req, res) => {
   }
 });
 
+/** Sends a registration code from the platform's SMS account; throws on failure. */
+async function sendRegistrationSms(phone, code) {
+  let kurumData;
+  try {
+    kurumData = await getSystemKurumData();
+  } catch (_) {
+    throw Object.assign(new Error('system_kurum_not_found'), { status: 404 });
+  }
+  const providerId = String(kurumData[SMS_PROVIDER_FIELD] || '').trim();
+  if (!providerId) throw Object.assign(new Error('sms_provider_missing'), { status: 422 });
+  const provider = await getSmsProviderData(providerId);
+  const credentials = buildCredentials(kurumData);
+  const message = `Mebs Kurum Takip uygulamasi kayit islemi icin dogrulama kodunuz: ${code}`;
+  const payload = buildSmsPayload({ provider: provider.data, credentials, message, recipients: [phone], usePersonalized: false });
+  const providerRequest = await requestProvider({ providerData: provider.data, credentials, payload, usePersonalized: false });
+  logger.info({ providerId, status: providerRequest.response.status }, '[sms] registration otp provider response');
+  if (!providerRequest.response.ok) throw Object.assign(new Error('sms_provider_failed'), { status: 502 });
+  const businessError = extractProviderError(providerRequest.decoded);
+  if (businessError) throw Object.assign(new Error('sms_provider_business_error'), { status: 422, detail: businessError });
+}
+
+const platformWhatsApp = platformWhatsAppFromEnv();
+
 app.post('/sms/registration-otp', async (req, res) => {
   const requestId = crypto.randomUUID();
   logger.info({ requestId, route: 'sms/registration-otp' }, '[sms] registration otp request received');
   try {
     const body = req.body || {};
-    const phone = String(body.phone || '').trim();
+    const phone = normalizePhone(String(body.phone || '').trim());
     if (!phone) return res.status(400).json({ error: 'phone_required' });
     if (!await reserveOtpSend(phone)) {
       return res.status(429).json({ error: 'otp_rate_limited' });
     }
-
-    let kurumData;
-    try {
-      kurumData = await getSystemKurumData();
-    } catch (_) {
-      return res.status(404).json({ error: 'system_kurum_not_found' });
-    }
-    const providerId = String(kurumData[SMS_PROVIDER_FIELD] || '').trim();
-    if (!providerId) return res.status(422).json({ error: 'sms_provider_missing' });
-
-    const provider = await getSmsProviderData(providerId);
-    const credentials = buildCredentials(kurumData);
-
     const code = String(crypto.randomInt(100000, 1000000));
-    const message = `Mebs Kurum Takip uygulamasi kayit islemi icin dogrulama kodunuz: ${code}`;
-
-    const payload = buildSmsPayload({
-      provider: provider.data,
-      credentials,
-      message,
-      recipients: [phone],
-      usePersonalized: false,
+    const channel = await sendRegistrationCode({
+      phone, code, preferSms: body.channel === 'sms', whatsapp: platformWhatsApp,
+      sendWhatsApp: sendWhatsAppCode, sendSms: sendRegistrationSms, logger,
     });
-
-    const providerRequest = await requestProvider({
-      providerData: provider.data,
-      credentials,
-      payload,
-      usePersonalized: false,
-    });
-
-    logger.info(
-      { requestId, providerId, status: providerRequest.response.status },
-      '[sms] registration otp provider response'
-    );
-
-    if (!providerRequest.response.ok) {
-      return res.status(502).json({ error: 'sms_provider_failed' });
-    }
-
-    const businessError = extractProviderError(providerRequest.decoded);
-    if (businessError) {
-      return res.status(422).json({ error: 'sms_provider_business_error', message: businessError });
-    }
-
     const challengeId = await saveOtpChallenge({ phone, scope: 'registration', code });
-    return res.status(200).json({ ok: true, challengeId });
+    return res.status(200).json({ ok: true, challengeId, channel });
   } catch (err) {
     logger.error({ err, requestId }, '[sms] registration otp error');
-    if (err.message === 'sms_provider_missing') return res.status(422).json({ error: 'sms_provider_missing' });
+    if (err.status) return res.status(err.status).json({ error: err.message, ...(err.detail ? { message: err.detail } : {}) });
     if (err.message === 'sms_provider_not_found') return res.status(404).json({ error: 'sms_provider_not_found' });
     return res.status(500).json({ error: 'registration_otp_failed', detail: err.message });
   }
@@ -1293,9 +1286,11 @@ app.post('/jobs/reminders/send', authorizeScheduledJob, async (req, res) => {
           const to = whatsappPhone(student.telefon || student.ogrencitel);
           if (!to) { skipped += 1; continue; }
           try {
-            await sendReservationTemplate({ sender: whatsapp, kind: 'reminder', to,
+            const sentTemplate = await sendReservationTemplate({ sender: whatsapp, kind: 'reminder', to,
               params: reservationParams({ customer: student, reservation, orgName: whatsapp.orgName, timeZone }) });
+            await recordTemplate(getFirestore(), kurumDoc.id, to, sentTemplate, logger);
           } catch (err) {
+            await noteSendFailure(getFirestore(), kurumDoc.id, err);
             logger.warn({ err, detail: err.detail, kurumId: kurumDoc.id }, '[jobs] whatsapp reminder failed');
             skipped += 1;
             continue;
@@ -1454,9 +1449,11 @@ app.post('/jobs/birthdays/send', authorizeScheduledJob, async (req, res) => {
             continue;
           }
           try {
-            await sendTemplate({ credentials: whatsapp.credentials, to, template: TEMPLATES.birthday,
-              params: birthdayParams({ customer: student, orgName: whatsapp.orgName }) });
+            const params = birthdayParams({ customer: student, orgName: whatsapp.orgName });
+            const { messageId } = await sendTemplate({ credentials: whatsapp.credentials, to, template: TEMPLATES.birthday, params });
+            await recordTemplate(getFirestore(), kurumDoc.id, to, { template: TEMPLATES.birthday, params, messageId }, logger);
           } catch (err) {
+            await noteSendFailure(getFirestore(), kurumDoc.id, err);
             logger.warn({ err, detail: err.detail, kurumId: kurumDoc.id }, '[jobs] whatsapp birthday failed');
             result.skipped += 1;
             skipReasons.providerError = (skipReasons.providerError || 0) + 1;
@@ -2073,9 +2070,12 @@ app.post('/booking/create', async (req, res) => {
 
     if (!wasCreated) return res.status(200).json({ ok: true, bookingId: rezervasyonRef.id });
 
-    // Confirmation to the customer over WhatsApp (AI add-on + connected number).
-    notifyReservation(db, orgId, 'reservation', { customerId, date: startTime, operationName: serviceName }, { logger })
-      .catch(() => {});
+    // Confirmation to the customer over WhatsApp (AI add-on + connected number);
+    // a booking made in a WhatsApp chat is confirmed in that chat by the AI.
+    if (source !== 'whatsapp') {
+      notifyReservation(db, orgId, 'reservation', { customerId, date: startTime, operationName: serviceName }, { logger })
+        .catch(() => {});
+    }
 
     // Kilitleri temizle — rezervasyon oluşturuldu, artık gerek yok (fire-and-forget).
     lockIds.forEach((lockId) => {
@@ -2536,7 +2536,50 @@ installAiToolRoutes(app, { db: getFirestore, auth: () => {
   return getAuth();
 } });
 
+// Incoming WhatsApp messages: AI replies and the staff inbox. The AI books through
+// this service's own booking endpoints, so the online booking rules apply as is.
+async function callOwnRoute(path, body, token) {
+  const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(30000),
+  });
+  let data = {};
+  try { data = await response.json(); } catch (_) {}
+  return { status: response.status, ...data };
+}
+
+async function notifyWhatsAppStaff({ orgId, waId, title, body }) {
+  const db = getFirestore();
+  const users = await db.collection('kullanicilar').where('kurumkodu', '==', orgId).get();
+  const writes = [];
+  for (const doc of users.docs) {
+    const data = doc.data() || {};
+    const status = String(data.durum || 'aktif').trim().toLowerCase();
+    if (status === 'pasif' || status === 'ayrildi') continue;
+    const permitted = normalizeRole(data.rol) === 'YONETICI' ||
+      (Array.isArray(data.yetkiler) && data.yetkiler.includes(WHATSAPP_PERMISSION));
+    if (!permitted) continue;
+    writes.push(db.collection('kullanicilar').doc(doc.id).collection('bildirimler').add({
+      baslik: title, mesaj: body, tip: 'whatsapp', okundu: false, tarih: new Date(),
+      veri: { kurumkodu: orgId, waId },
+    }));
+    writes.push(sendFcmToUser({ userId: doc.id, title, body }));
+  }
+  await Promise.all(writes);
+}
+
+installWhatsAppInbox(app, { db: getFirestore, logger, authorizedStaff, callRoute: callOwnRoute,
+  notifyStaff: notifyWhatsAppStaff });
+
+// Organizations connect their own WhatsApp number (Meta Embedded Signup).
+installWhatsAppConnectRoutes(app, { db: getFirestore, logger, auth: () => {
+  if (getApps().length === 0) initializeApp();
+  return getAuth();
+}, adminWebUrl: String(process.env.ADMIN_WEB_URL || 'https://kurumtakip-admin.web.app').trim().replace(/\/+$/, '') });
+
 const iyzicoConfig = iyzicoConfigFromEnv();
+const stripeConfig = stripeConfigFromEnv();
 installBillingRoutes(app, {
   db: getFirestore,
   auth: () => {
@@ -2544,6 +2587,8 @@ installBillingRoutes(app, {
     return getAuth();
   },
   iyzico: iyzicoConfig ? createIyzicoClient(iyzicoConfig) : null,
+  stripe: stripeConfig ? createStripeClient(stripeConfig) : null,
+  stripeWebhookSecret: stripeConfig?.webhookSecret || '',
   apiBaseUrl: String(process.env.PUBLIC_API_BASE_URL || '').trim().replace(/\/+$/, ''),
   adminWebUrl: String(process.env.ADMIN_WEB_URL || 'https://kurumtakip-admin.web.app').trim().replace(/\/+$/, ''),
 }, logger);

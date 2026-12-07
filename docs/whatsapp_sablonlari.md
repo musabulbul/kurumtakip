@@ -200,6 +200,75 @@ Bir mesaj gönderilemezse (şablon henüz onaylanmamış, numara WhatsApp kullan
 randevu kaydı etkilenmez. Taşıma ve kaydetme ekranlarında uygulama WhatsApp'ı hazır
 metinle açar. Zamanlanmış görevlerde o mesaj atlanır ve hata kaydı tutulur.
 
+## Kurumların numarayı kendisinin bağlaması (Embedded Signup)
+
+Mebs, Meta'da Tech Provider'dır. Kurum yöneticisi Ayarlar → WhatsApp ve Instagram ekranında
+**WhatsApp'ı bağla** düğmesine basar; tarayıcıda `whatsapp-baglan.html` açılır ve Meta'nın
+penceresinde işletmesini seçip numarasını SMS koduyla doğrular. Ardından backend
+(`server/whatsapp_connect.js`) otomatik olarak:
+
+1. Meta'nın kodunu kurumun erişim anahtarıyla değiştirir.
+2. Numaranın kurumun WhatsApp hesabında olduğunu doğrular; başka kuruma bağlıysa reddeder.
+3. Hesabı webhook'a abone eder ve numarayı Cloud API'ye kaydeder (6 haneli PIN üretilir).
+   "WhatsApp Business uygulamasında kullanmaya devam" seçildiyse kayıt adımı atlanır.
+4. Sekiz şablonu onaya gönderir ve kanalı "Bağlı" yapar.
+
+Bir adım başarısız olursa kanal "Talep" durumunda kalır, hata Kanal Talepleri ekranında görünür
+ve platform yöneticisi elle tamamlayabilir.
+
+**Ödeme:** WhatsApp hesabı kuruma aittir; şablon mesajlarının ücretini Meta kurumdan alır.
+Ödeme yöntemi yoksa Meta şablonları 131042 hatasıyla reddeder; backend bunu
+`kurumHesaplari/{kurumId}.whatsappPaymentIssueAt` olarak işaretler ve uygulama yöneticiden
+Meta'da ödeme yöntemi eklemesini ister. Bir şablon başarıyla gidince işaret kalkar.
+
+Bir kez yapılacak platform ayarları:
+
+1. Meta işletme doğrulaması (Mebs) ve Tech Provider olarak uygulama incelemesi
+   (`whatsapp_business_management`, `whatsapp_business_messaging` izinleri).
+2. Meta uygulamasında "Facebook Login for Business" → WhatsApp Embedded Signup yapılandırması
+   oluşturun; yapılandırma kimliğini not edin.
+3. Uygulama ayarlarında JS SDK için izinli alan adlarına `kurumtakip-admin.web.app` ekleyin.
+4. Cloud Run ortam değişkenleri: `META_APP_ID`, `META_ES_CONFIG_ID`, `WHATSAPP_APP_SECRET`,
+   `WHATSAPP_VERIFY_TOKEN`. Bunlar yoksa uygulama eski "bağlantı talebi" formunu gösterir.
+
+## Gelen mesajlar ve AI yanıtı
+
+Müşterilerin kurum numarasına yazdığı mesajlar Meta webhook'u ile backend'e gelir
+(`POST /whatsapp/webhook`, `server/whatsapp_inbox.js`). AI eklentisi aktifse AI yanıtlar;
+personel konuşmaları uygulamadaki **WhatsApp Mesajları** ekranında görür ve yanıtlar.
+
+Bir kez yapılacak platform ayarı (Meta uygulaması):
+
+1. Cloud Run'a iki ortam değişkeni ekleyin:
+   - `WHATSAPP_VERIFY_TOKEN`: sizin belirlediğiniz rastgele bir metin.
+   - `WHATSAPP_APP_SECRET`: Meta uygulamasının Ayarlar → Temel → Uygulama sırrı.
+2. Meta uygulamasında WhatsApp → Yapılandırma → Webhook:
+   - Geri arama URL'si: `https://<backend>/whatsapp/webhook`
+   - Doğrulama belirteci: `WHATSAPP_VERIFY_TOKEN` ile aynı metin.
+   - Webhook alanlarından `messages` aboneliğini açın.
+3. Her kurumun WABA'sını uygulamaya abone edin:
+   `POST https://graph.facebook.com/v21.0/<WABA_ID>/subscribed_apps` (erişim anahtarıyla).
+
+Numara başka bir Meta uygulamasındaysa o uygulamanın sırrını Kanal Talepleri ekranındaki
+"Meta uygulama sırrı" alanına girin. İmzası tutmayan webhook çağrıları reddedilir.
+
+Kurallar:
+
+- AI, online randevu sayfasının kurallarıyla çalışır (müsaitlik, hizmet kuralları, paketler,
+  iptal süresi). Randevu ve iptal iki adımlıdır: AI özeti gösterir, müşteri sonraki mesajında
+  onaylamadan işlem yapılmaz.
+- Kayıtlı olmayan Türkiye cep numarasından ad soyad alınıp müşteri kaydı açılır. Yurt dışı
+  numaralara yalnızca bilgi verilir.
+- Personel yanıt yazınca veya AI konuşmayı devredince AI o konuşmada 12 saat yanıt vermez.
+- Kurum AI yanıtını `kurumlar/{kurumId}.settings.whatsappAiEnabled = false` ile (ekrandaki
+  düğme) kapatabilir. Mesajlar yine kaydedilir, personele bildirim gider.
+- Sınırlar: kurum başına günde 300 AI yanıtı, konuşma başına saatte 20 yanıt. Aylık AI yanıt
+  sayısı `kurumHesaplari/{kurumId}.whatsappAiReplies` alanında tutulur.
+- Müşterinin son mesajından 24 saat sonra serbest mesaj gönderilemez (Meta kuralı); bu
+  durumda yalnızca onaylı şablonlar gider.
+- Konuşmalar `kurumlar/{kurumId}/whatsappKonusmalar` altında tutulur. Yöneticiler ve
+  "WhatsApp mesajlarını görme ve yanıtlama" yetkisi olan personel okur; yalnızca backend yazar.
+
 ## Ücret
 
 Meta her şablon mesajı için ücret alır. Hizmet (utility) mesajları ucuzdur. Pazarlama

@@ -1,5 +1,7 @@
 import { membership } from './membership.js';
 import { chooseLoginMethod, whatsappCredentials, LOGIN_WHATSAPP } from './booking_login.js';
+import { recordTemplate } from './whatsapp_conversations.js';
+import { FieldValue } from '@google-cloud/firestore';
 
 /**
  * Automatic WhatsApp notifications (Mebs AI add-on + connected WhatsApp number).
@@ -79,12 +81,14 @@ export async function sendReservationTemplate({ sender, kind, to, params, fetchI
   const note = orgNote(sender.orgData);
   if (note && NOTE_TEMPLATES[kind]) {
     try {
-      await sendTemplate({ credentials: sender.credentials, to, template: NOTE_TEMPLATES[kind],
-        params: [...params, note], fetchImpl });
-      return;
+      const withNoteParams = [...params, note];
+      const { messageId } = await sendTemplate({ credentials: sender.credentials, to, template: NOTE_TEMPLATES[kind],
+        params: withNoteParams, fetchImpl });
+      return { template: NOTE_TEMPLATES[kind], params: withNoteParams, messageId };
     } catch (_) { /* fall back to the plain template */ }
   }
-  await sendTemplate({ credentials: sender.credentials, to, template: TEMPLATES[kind], params, fetchImpl });
+  const { messageId } = await sendTemplate({ credentials: sender.credentials, to, template: TEMPLATES[kind], params, fetchImpl });
+  return { template: TEMPLATES[kind], params, messageId };
 }
 
 /** The sign-in code template used by online booking (server/booking_login.js). */
@@ -161,13 +165,17 @@ export async function sendTemplate({ credentials, to, template, params, fetchImp
     }),
   });
   if (!response.ok) {
-    let detail = '';
-    try { detail = (await response.json())?.error?.message || ''; } catch (_) {}
+    let error = {};
+    try { error = (await response.json())?.error || {}; } catch (_) {}
     const err = new Error('whatsapp_send_failed');
     err.status = response.status;
-    err.detail = detail;
+    err.detail = error.message || '';
+    err.code = error.code;
     throw err;
   }
+  let messageId = null;
+  try { messageId = (await response.json())?.messages?.[0]?.id || null; } catch (_) {}
+  return { messageId };
 }
 
 /**
@@ -198,8 +206,19 @@ export async function countSent(db, orgId, now = new Date()) {
   await db.runTransaction(async (tx) => {
     const current = (await tx.get(ref)).data()?.whatsappNotifications || {};
     const count = current.period === period ? Number(current.count || 0) : 0;
-    tx.set(ref, { whatsappNotifications: { period, count: count + 1 } }, { merge: true });
+    tx.set(ref, { whatsappNotifications: { period, count: count + 1 },
+      // A template went out: the Meta payment method works again.
+      whatsappPaymentIssueAt: FieldValue.delete() }, { merge: true });
   });
+}
+
+/** Meta refuses paid templates while the WhatsApp account has no working payment method. */
+export const PAYMENT_ERROR_CODE = 131042;
+
+/** Marks the account so the app asks the manager to add a payment method in Meta. Never throws. */
+export async function noteSendFailure(db, orgId, err, now = new Date()) {
+  if (Number(err?.code) !== PAYMENT_ERROR_CODE) return;
+  await db.collection('kurumHesaplari').doc(orgId).set({ whatsappPaymentIssueAt: now }, { merge: true }).catch(() => {});
 }
 
 /**
@@ -217,11 +236,14 @@ export async function notifyReservation(db, orgId, kind, reservation, deps = {})
     if (!customer || customer.arsivlendi === true) return { sent: false, reason: 'no_customer' };
     const to = whatsappPhone(customer.telefon || customer.ogrencitel);
     if (!to) return { sent: false, reason: 'no_phone' };
-    await sendReservationTemplate({ sender, kind, to, fetchImpl,
+    const sent = await sendReservationTemplate({ sender, kind, to, fetchImpl,
       params: reservationParams({ customer, reservation, orgName: sender.orgName, timeZone }) });
     await countSent(db, orgId, now).catch(() => {});
+    // Kept in the conversation: the customer may answer the message ("gelemeyeceğim").
+    await recordTemplate(db, orgId, to, sent, logger);
     return { sent: true };
   } catch (err) {
+    await noteSendFailure(db, orgId, err, now);
     logger?.warn?.({ err, detail: err.detail, orgId, kind }, '[whatsapp] notification failed');
     return { sent: false, reason: 'send_failed' };
   }

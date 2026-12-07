@@ -1,9 +1,14 @@
 import express from 'express';
 import { CATALOG, describeAccount, describeChannels, publicCatalog, purchasePatch, toDate } from './billing_catalog.js';
 import { resolveStaff, validOrgId } from './staff_actor.js';
+import { describeSession, verifyWebhook } from './stripe.js';
 
 const ACCOUNTS = 'kurumHesaplari';
 const ORDER_REUSE_MS = 25 * 60 * 1000;
+// Stripe requires a Checkout Session to stay open at least 30 minutes.
+const STRIPE_SESSION_MS = 31 * 60 * 1000;
+/** Version of the published terms (web/yasal); bump it whenever their content changes. */
+export const TERMS_VERSION = '2026-12-07';
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
 const reject = (code = 'invalid_request') => { throw new Error(code); };
@@ -23,9 +28,10 @@ export function validTckn(value) {
 export function validateBillingProfile(raw, previous) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) reject('invalid_billing_profile');
   const type = raw.type === 'kurumsal' ? 'kurumsal' : raw.type === 'bireysel' ? 'bireysel' : reject('invalid_billing_profile');
+  // The T.C. identity number is optional (only iyzico needs it); a typed one must be valid.
   const typedId = String(raw.identityNumber || '').replace(/\s/g, '');
+  if (typedId && !validTckn(typedId)) reject('invalid_billing_profile');
   const identityNumber = typedId || previous?.identityNumber || '';
-  if (!validTckn(identityNumber)) reject('invalid_billing_profile');
   const email = text(raw.email, 160);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) reject('invalid_billing_profile');
   const phone = String(raw.phone || '').replace(/\D/g, '').replace(/^(90|0)/, '');
@@ -51,7 +57,10 @@ const clientIp = (req) => {
 
 const maskProfile = (p) => p && { ...p, identityNumber: undefined, identityNumberHint: p.identityNumber ? `•••••••••${p.identityNumber.slice(-2)}` : '' };
 
-export function createBillingService({ db, auth, iyzico, apiBaseUrl, adminWebUrl, now = () => new Date() }) {
+export function createBillingService({ db, auth, iyzico, stripe, apiBaseUrl, adminWebUrl, now = () => new Date() }) {
+  // Stripe is preferred when both are configured; iyzico stays available as a fallback.
+  const provider = stripe ? 'stripe' : iyzico ? 'iyzico' : null;
+  const resultUrl = (state) => `${adminWebUrl}/?hesap=odeme&durum=${state}`;
   const accountRef = (orgId) => db().collection(ACCOUNTS).doc(orgId);
   const orgRef = (orgId) => db().collection('kurumlar').doc(orgId);
 
@@ -62,7 +71,8 @@ export function createBillingService({ db, auth, iyzico, apiBaseUrl, adminWebUrl
     if (!org.exists) reject('not_found');
     const description = describeAccount(acc.data(), org.data(), now());
     return { ok: true, orgId, ...description, billingProfile: maskProfile(description.billingProfile),
-      catalog: publicCatalog(), paymentsEnabled: !!iyzico,
+      catalog: publicCatalog(), paymentsEnabled: !!provider && !!apiBaseUrl, paymentProvider: provider,
+      termsVersion: TERMS_VERSION,
       orders: orders.docs.map((o) => {
         const d = o.data();
         return { id: o.id, itemCode: d.itemCode, name: d.name, total: d.total, currency: d.currency, status: d.status,
@@ -84,7 +94,8 @@ export function createBillingService({ db, auth, iyzico, apiBaseUrl, adminWebUrl
     const orgId = body?.orgId, item = CATALOG[body?.itemCode];
     if (!item || !UUID.test(String(body?.requestId || ''))) reject();
     const { identity } = await resolveStaff({ db, auth }, req, orgId, { manager: true });
-    if (!iyzico || !apiBaseUrl) reject('billing_not_configured');
+    if (!provider || !apiBaseUrl) reject('billing_not_configured');
+    if (body.acceptTerms !== true) reject('terms_required');
     const orderId = body.requestId.toLowerCase();
     const orderRef = accountRef(orgId).collection('odemeler').doc(orderId);
     const [acc, org, existing] = await Promise.all([accountRef(orgId).get(), orgRef(orgId).get(), orderRef.get()]);
@@ -98,9 +109,24 @@ export function createBillingService({ db, auth, iyzico, apiBaseUrl, adminWebUrl
     }
     const profile = acc.data()?.billingProfile;
     if (!profile) reject('billing_profile_required');
+    if (provider === 'iyzico' && !profile.identityNumber) reject('identity_required');
     purchasePatch(acc.data(), org.data(), item, now()); // Fails early when the purchase is not allowed.
-    await orderRef.create({ itemCode: item.code, name: item.name, total: item.price, currency: 'TRY',
-      status: 'initializing', createdBy: identity.uid, createdAt: now() });
+    await orderRef.create({ itemCode: item.code, name: item.name, total: item.price, currency: 'TRY', provider,
+      status: 'initializing', createdBy: identity.uid, createdAt: now(),
+      terms: { version: TERMS_VERSION, acceptedAt: now(), acceptedBy: identity.uid, ip: clientIp(req) } });
+    if (provider === 'stripe') {
+      try {
+        const q = `org=${encodeURIComponent(orgId)}&order=${orderId}`;
+        const { sessionId, paymentPageUrl } = await stripe.createCheckout({ orderId, orgId, item, email: profile.email,
+          successUrl: `${apiBaseUrl}/billing/stripe/return?${q}&session_id={CHECKOUT_SESSION_ID}`,
+          cancelUrl: resultUrl('iptal'), expiresAt: new Date(now().getTime() + STRIPE_SESSION_MS) });
+        await orderRef.update({ status: 'pending', sessionId, paymentPageUrl, updatedAt: now() });
+        return { ok: true, orderId, paymentPageUrl };
+      } catch (error) {
+        await orderRef.update({ status: 'failed', failure: 'initialize', updatedAt: now() }).catch(() => {});
+        throw error.message === 'payment_provider_error' ? error : new Error('payment_provider_error');
+      }
+    }
     const contactName = profile.type === 'kurumsal' ? profile.companyTitle : `${profile.name} ${profile.surname}`;
     const address = { contactName, city: profile.city, country: 'Turkey',
       address: [profile.address, profile.district].filter(Boolean).join(', ') };
@@ -150,34 +176,23 @@ export function createBillingService({ db, auth, iyzico, apiBaseUrl, adminWebUrl
     return account(req, orgId);
   }
 
-  /** Handles iyzico's browser POST; returns the admin web URL to redirect to. */
-  async function settle(query, body) {
-    const result = (state) => `${adminWebUrl}/?hesap=odeme&durum=${state}`;
-    const orgId = query?.org, orderId = String(query?.order || '').toLowerCase(), token = String(body?.token || '');
-    if (!validOrgId(orgId) || !UUID.test(orderId) || !/^[\w-]{10,200}$/.test(token) || !iyzico) return result('hata');
-    const orderRef = accountRef(orgId).collection('odemeler').doc(orderId);
-    const order = await orderRef.get();
-    if (!order.exists || order.data().token !== token) return result('hata');
-    if (order.data().status === 'paid') return result('basarili');
-    const detail = await iyzico.retrieveCheckout({ orderId, token });
-    const item = CATALOG[order.data().itemCode];
-    if (!detail.paid || !item) {
-      await orderRef.update({ status: 'failed', failure: String(detail.reason || 'not_paid').slice(0, 60), updatedAt: now() });
-      return result('hata');
-    }
-    if (detail.basketId !== orderId || detail.conversationId !== orderId || detail.currency !== 'TRY' ||
-        Math.abs(detail.paidPrice - order.data().total) > 0.005) {
-      await orderRef.update({ status: 'needs_review', failure: 'amount_or_reference_mismatch', paymentId: detail.paymentId, updatedAt: now() });
-      return result('inceleme');
-    }
+  /**
+   * Applies a verified payment to its order exactly once. Returns the result
+   * state for the admin page: basarili, or inceleme when money was taken but
+   * the entitlement cannot be applied automatically.
+   */
+  async function grant(orgId, orderRef, paymentId) {
     let state = 'basarili';
     await db().runTransaction(async (tx) => {
       const [live, acc, org] = await Promise.all([tx.get(orderRef), tx.get(accountRef(orgId)), tx.get(orgRef(orgId))]);
       if (live.data()?.status === 'paid') return;
-      const settled = { paymentId: detail.paymentId, paidAt: now(), updatedAt: now() };
+      const item = CATALOG[live.data()?.itemCode];
+      const settled = { paymentId, paidAt: now(), updatedAt: now() };
       let patch;
-      try { patch = purchasePatch(acc.data(), org.data(), item, now()); } catch (error) {
-        // Money was taken but the entitlement cannot be applied automatically.
+      try {
+        if (!item) reject('invalid_request');
+        patch = purchasePatch(acc.data(), org.data(), item, now());
+      } catch (error) {
         state = 'inceleme';
         tx.update(orderRef, { ...settled, status: 'needs_review', failure: error.message });
         return;
@@ -186,15 +201,83 @@ export function createBillingService({ db, auth, iyzico, apiBaseUrl, adminWebUrl
       if (patch.org && org.exists) tx.update(orgRef(orgId), patch.org);
       tx.update(orderRef, { ...settled, status: 'paid' });
     });
-    return result(state);
+    return state;
   }
 
-  return { account, saveProfile, checkout, settle, requestChannel };
+  /** Handles iyzico's browser POST; returns the admin web URL to redirect to. */
+  async function settle(query, body) {
+    const orgId = query?.org, orderId = String(query?.order || '').toLowerCase(), token = String(body?.token || '');
+    if (!validOrgId(orgId) || !UUID.test(orderId) || !/^[\w-]{10,200}$/.test(token) || !iyzico) return resultUrl('hata');
+    const orderRef = accountRef(orgId).collection('odemeler').doc(orderId);
+    const order = await orderRef.get();
+    if (!order.exists || order.data().token !== token) return resultUrl('hata');
+    if (order.data().status === 'paid') return resultUrl('basarili');
+    const detail = await iyzico.retrieveCheckout({ orderId, token });
+    if (!detail.paid || !CATALOG[order.data().itemCode]) {
+      await orderRef.update({ status: 'failed', failure: String(detail.reason || 'not_paid').slice(0, 60), updatedAt: now() });
+      return resultUrl('hata');
+    }
+    if (detail.basketId !== orderId || detail.conversationId !== orderId || detail.currency !== 'TRY' ||
+        Math.abs(detail.paidPrice - order.data().total) > 0.005) {
+      await orderRef.update({ status: 'needs_review', failure: 'amount_or_reference_mismatch', paymentId: detail.paymentId, updatedAt: now() });
+      return resultUrl('inceleme');
+    }
+    return resultUrl(await grant(orgId, orderRef, detail.paymentId));
+  }
+
+  /**
+   * Settles a Stripe Checkout Session (from the API or a signed webhook) against
+   * the order it was created for. Returns basarili, bekliyor, inceleme or hata.
+   */
+  async function settleStripeSession(session) {
+    const orgId = session.orgId, orderId = session.orderId.toLowerCase();
+    if (!validOrgId(orgId) || !UUID.test(orderId)) return 'hata';
+    const orderRef = accountRef(orgId).collection('odemeler').doc(orderId);
+    const order = await orderRef.get();
+    if (!order.exists || order.data().sessionId !== session.id) return 'hata';
+    if (order.data().status === 'paid') return 'basarili';
+    if (!session.paid) {
+      if (session.status === 'expired') {
+        await orderRef.update({ status: 'failed', failure: 'expired', updatedAt: now() });
+        return 'hata';
+      }
+      // A completed session whose payment is still processing settles via the webhook.
+      return session.status === 'complete' ? 'bekliyor' : 'hata';
+    }
+    if (session.currency !== 'TRY' || session.amountTotal !== Math.round(order.data().total * 100)) {
+      await orderRef.update({ status: 'needs_review', failure: 'amount_or_reference_mismatch', paymentId: session.paymentId, updatedAt: now() });
+      return 'inceleme';
+    }
+    return grant(orgId, orderRef, session.paymentId);
+  }
+
+  /** Stripe's success redirect; returns the admin web URL to send the browser to. */
+  async function stripeReturn(query) {
+    const orgId = query?.org, orderId = String(query?.order || '').toLowerCase(), sessionId = String(query?.session_id || '');
+    if (!stripe || !validOrgId(orgId) || !UUID.test(orderId) || !/^cs_(test|live)_\w{10,200}$/.test(sessionId)) return resultUrl('hata');
+    const order = await accountRef(orgId).collection('odemeler').doc(orderId).get();
+    if (!order.exists || order.data().sessionId !== sessionId) return resultUrl('hata');
+    if (order.data().status === 'paid') return resultUrl('basarili');
+    const session = await stripe.retrieveCheckout(sessionId);
+    if (session.orgId !== orgId || session.orderId.toLowerCase() !== orderId) return resultUrl('hata');
+    return resultUrl(await settleStripeSession(session));
+  }
+
+  /** Handles a verified Stripe event. Unknown events are acknowledged and ignored. */
+  async function stripeEvent(event) {
+    const type = String(event?.type || '');
+    if (!type.startsWith('checkout.session.')) return 'ignored';
+    const session = describeSession(event.data?.object);
+    if (type === 'checkout.session.async_payment_failed') session.status = 'expired';
+    return settleStripeSession(session);
+  }
+
+  return { account, saveProfile, checkout, settle, stripeReturn, stripeEvent, requestChannel };
 }
 
 const KNOWN = ['unauthorized', 'forbidden', 'not_found', 'invalid_request', 'invalid_billing_profile', 'billing_profile_required',
   'billing_not_configured', 'plan_change_requires_support', 'plan_required', 'idempotency_conflict', 'order_closed',
-  'payment_provider_error', 'invalid_channel', 'ai_addon_required', 'channel_connected'];
+  'payment_provider_error', 'invalid_channel', 'ai_addon_required', 'channel_connected', 'terms_required', 'identity_required'];
 const STATUS = { unauthorized: 401, forbidden: 403, not_found: 404, idempotency_conflict: 409, order_closed: 409,
   billing_not_configured: 503, payment_provider_error: 502, ai_addon_required: 402, channel_connected: 409 };
 
@@ -220,5 +303,29 @@ export function installBillingRoutes(app, dependencies, logger) {
     }
     res.set('Cache-Control', 'no-store');
     return res.redirect(303, target);
+  });
+  app.get('/billing/stripe/return', async (req, res) => {
+    let target;
+    try { target = await service.stripeReturn(req.query); } catch (e) {
+      logger?.error?.({ err: e }, 'stripe return failure');
+      target = `${dependencies.adminWebUrl}/?hesap=odeme&durum=bekliyor`;
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.redirect(303, target);
+  });
+  // Needs the exact request bytes: index.js keeps req.rawBody for this path.
+  app.post('/billing/stripe/webhook', async (req, res) => {
+    const secret = dependencies.stripeWebhookSecret;
+    let event;
+    try { event = verifyWebhook(req.rawBody, req.headers['stripe-signature'], secret); } catch {
+      return res.status(400).json({ ok: false, error: 'invalid_signature' });
+    }
+    try {
+      const result = await service.stripeEvent(event);
+      return res.json({ ok: true, result });
+    } catch (e) {
+      logger?.error?.({ err: e, type: event?.type }, 'stripe webhook failure');
+      return res.status(500).json({ ok: false }); // Stripe retries.
+    }
   });
 }

@@ -141,6 +141,9 @@ class _OrgCard extends StatelessWidget {
           'Talep: ${_formatDate(state.requestedAt)}',
         if (state.status == 'connected' && state.connectedAt != null)
           'Bağlandı: ${_formatDate(state.connectedAt)}',
+        if (channel == 'whatsapp' && item.selfService) 'Kurum kendisi bağladı',
+        if (channel == 'whatsapp' && item.setupError != null)
+          'Kurulum hatası: ${item.setupError}',
       ].join(' • ');
       return ListTile(
         contentPadding: EdgeInsets.zero,
@@ -242,6 +245,7 @@ class _WhatsAppSheetState extends State<_WhatsAppSheet> {
   );
   late final _wabaId = TextEditingController(text: widget.item.wabaId);
   final _token = TextEditingController();
+  final _appSecret = TextEditingController();
   final _testPhone = TextEditingController();
   late String _status = widget.item.whatsapp.status;
   bool _busy = false;
@@ -249,7 +253,14 @@ class _WhatsAppSheetState extends State<_WhatsAppSheet> {
 
   @override
   void dispose() {
-    for (final c in [_phone, _phoneNumberId, _wabaId, _token, _testPhone]) {
+    for (final c in [
+      _phone,
+      _phoneNumberId,
+      _wabaId,
+      _token,
+      _appSecret,
+      _testPhone,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -279,8 +290,10 @@ class _WhatsAppSheetState extends State<_WhatsAppSheet> {
       phoneNumberId: _phoneNumberId.text.trim(),
       wabaId: _wabaId.text.trim(),
       accessToken: _token.text.trim(),
+      appSecret: _appSecret.text.trim(),
     );
     _token.clear();
+    _appSecret.clear();
     if (mounted) {
       ScaffoldMessenger.of(
         context,
@@ -432,6 +445,16 @@ class _WhatsAppSheetState extends State<_WhatsAppSheet> {
                     : item.hasToken
                     ? 'Ortak (platform) anahtar kullanılıyor. Kuruma özel anahtar için girin.'
                     : 'Anahtar yok. Bağlamak için girin.',
+              ),
+              field(
+                _appSecret,
+                'Meta uygulama sırrı (gelen mesajlar)',
+                obscure: true,
+                helper: item.ownAppSecret
+                    ? 'Kuruma özel uygulama sırrı kayıtlı. Değiştirmek için yenisini girin.'
+                    : item.hasAppSecret
+                    ? 'Platform uygulamasının sırrı kullanılıyor. Numara başka bir Meta uygulamasındaysa onun sırrını girin.'
+                    : 'Uygulama sırrı yok: gelen mesajlar alınamaz. Meta uygulamasının sırrını girin.',
               ),
               FilledButton(
                 onPressed: _busy ? null : _save,

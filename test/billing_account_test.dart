@@ -190,6 +190,78 @@ void main() {
     },
   );
 
+  testWidgets(
+    'purchase needs the terms checkbox and sends the acceptance to the server',
+    (tester) async {
+      Map<String, dynamic>? checkoutBody;
+      final client = MockClient((r) async {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        if (r.url.path == '/billing/checkout') {
+          checkoutBody = body;
+          return http.Response(
+            jsonEncode({'ok': false, 'error': 'payment_provider_error'}),
+            502,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            ..._account(),
+            'paymentProvider': 'stripe',
+            'billingProfile': {
+              'type': 'bireysel',
+              'name': 'Ayşe',
+              'surname': 'Yılmaz',
+              'email': 'a@example.com',
+              'phone': '+905321112233',
+              'address': 'Cad. 1',
+              'city': 'İstanbul',
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      await tester.binding.setSurfaceSize(const Size(900, 2400));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HesabimPage(
+            orgId: 'org1',
+            service: _service(client),
+            paymentResult: 'iptal',
+            isWeb: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Ödeme iptal edildi. Kartınızdan çekim yapılmadı.'),
+        findsOneWidget,
+      );
+      expect(find.text('İptal ve iade'), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(
+          OutlinedButton,
+          'Standart paket (1 yıl) · 5.988 TL',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Mebs Tech OÜ'), findsOneWidget);
+      FilledButton pay() => tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Ödemeye geç'),
+      );
+      expect(pay().onPressed, isNull);
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      expect(pay().onPressed, isNotNull);
+      await tester.tap(find.widgetWithText(FilledButton, 'Ödemeye geç'));
+      await tester.pumpAndSettle();
+      expect(checkoutBody?['acceptTerms'], true);
+      expect(checkoutBody?['itemCode'], 'standart_yearly');
+      expect(find.textContaining('Ödeme sayfası açılamadı'), findsOneWidget);
+      await tester.binding.setSurfaceSize(null);
+    },
+  );
+
   test('server error codes map to readable Turkish messages', () {
     expect(
       const BillingException('plan_required').toString(),
@@ -198,6 +270,10 @@ void main() {
     expect(
       const BillingException('billing_not_configured').toString(),
       contains('henüz etkin değil'),
+    );
+    expect(
+      const BillingException('terms_required').toString(),
+      contains('onaylayın'),
     );
   });
 }

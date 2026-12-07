@@ -22,6 +22,7 @@ class _FakeService extends ChannelAdminService {
     String? phoneNumberId,
     String? wabaId,
     String? accessToken,
+    String? appSecret,
   }) async {
     updates.add({
       'orgId': orgId,

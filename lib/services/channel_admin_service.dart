@@ -40,13 +40,15 @@ class ChannelAdminService {
     if (response.statusCode == 200 && decoded['ok'] == true) return decoded;
     final detail = (decoded['detail'] as String?)?.trim();
     throw StateError(switch (decoded['error']) {
-      'forbidden' || 'unauthorized' =>
-        'Bu ekran yalnızca platform yöneticilerine açıktır.',
+      'forbidden' ||
+      'unauthorized' => 'Bu ekran yalnızca platform yöneticilerine açıktır.',
       'whatsapp_credentials_missing' =>
         'Bağlamak için numara kimliği (Phone number ID) ve erişim anahtarı gerekir.',
-      'waba_missing' => 'Önce WhatsApp Business hesap kimliğini (WABA ID) girin.',
+      'waba_missing' =>
+        'Önce WhatsApp Business hesap kimliğini (WABA ID) girin.',
       'invalid_phone' => 'Geçerli bir cep telefonu numarası girin.',
-      'invalid_request' => 'Girilen bilgiler geçersiz. Kimlikler yalnızca rakamdan oluşur.',
+      'invalid_request' =>
+        'Girilen bilgiler geçersiz. Kimlikler yalnızca rakamdan, uygulama sırrı 32 karakterden oluşur.',
       'not_found' => 'Kurum bulunamadı.',
       'whatsapp_api_error' =>
         'Meta isteği reddetti${detail == null || detail.isEmpty ? '' : ': $detail'}',
@@ -57,7 +59,10 @@ class ChannelAdminService {
   Future<List<ChannelRequest>> list() async {
     final body = await _post('/admin/channels/list', const {});
     return (body['items'] as List? ?? const [])
-        .map((item) => ChannelRequest.fromMap(Map<String, dynamic>.from(item as Map)))
+        .map(
+          (item) =>
+              ChannelRequest.fromMap(Map<String, dynamic>.from(item as Map)),
+        )
         .toList();
   }
 
@@ -70,6 +75,7 @@ class ChannelAdminService {
     String? phoneNumberId,
     String? wabaId,
     String? accessToken,
+    String? appSecret,
   }) async {
     await _post('/admin/channels/update', {
       'orgId': orgId,
@@ -81,15 +87,14 @@ class ChannelAdminService {
       if (wabaId != null) 'wabaId': wabaId,
       if (accessToken != null && accessToken.isNotEmpty)
         'accessToken': accessToken,
+      if (appSecret != null && appSecret.isNotEmpty) 'appSecret': appSecret,
     });
   }
 
   Future<List<Map<String, dynamic>>> uploadTemplates(String orgId) async {
-    final body = await _post(
-      '/admin/channels/templates/upload',
-      {'orgId': orgId},
-      timeout: const Duration(seconds: 60),
-    );
+    final body = await _post('/admin/channels/templates/upload', {
+      'orgId': orgId,
+    }, timeout: const Duration(seconds: 60));
     return (body['results'] as List? ?? const [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
@@ -134,6 +139,10 @@ class ChannelRequest {
     required this.wabaId,
     required this.hasToken,
     required this.ownToken,
+    this.hasAppSecret = false,
+    this.setupError,
+    this.selfService = false,
+    this.ownAppSecret = false,
   });
 
   final String orgId;
@@ -145,6 +154,14 @@ class ChannelRequest {
   final String wabaId;
   final bool hasToken;
   final bool ownToken;
+  final bool hasAppSecret;
+
+  /// Meta's reason when the organization's own signup did not finish.
+  final String? setupError;
+
+  /// Connected by the organization itself (Meta Embedded Signup).
+  final bool selfService;
+  final bool ownAppSecret;
 
   bool get waiting =>
       whatsapp.status == 'requested' || instagram.status == 'requested';
@@ -152,7 +169,8 @@ class ChannelRequest {
   factory ChannelRequest.fromMap(Map<String, dynamic> map) {
     final wa = Map<String, dynamic>.from(map['whatsapp'] as Map? ?? const {});
     final ig = Map<String, dynamic>.from(map['instagram'] as Map? ?? const {});
-    DateTime? date(dynamic v) => DateTime.tryParse(v?.toString() ?? '')?.toLocal();
+    DateTime? date(dynamic v) =>
+        DateTime.tryParse(v?.toString() ?? '')?.toLocal();
     return ChannelRequest(
       orgId: map['orgId'].toString(),
       orgName: (map['orgName'] ?? '').toString(),
@@ -173,6 +191,10 @@ class ChannelRequest {
       wabaId: (wa['wabaId'] ?? '').toString(),
       hasToken: wa['hasToken'] == true,
       ownToken: wa['ownToken'] == true,
+      hasAppSecret: wa['hasAppSecret'] == true,
+      setupError: wa['setupError'] as String?,
+      selfService: wa['selfService'] == true,
+      ownAppSecret: wa['ownAppSecret'] == true,
     );
   }
 }

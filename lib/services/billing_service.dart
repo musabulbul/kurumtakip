@@ -13,6 +13,16 @@ const adminWebUrl = String.fromEnvironment(
   defaultValue: 'https://kurumtakip-admin.web.app',
 );
 
+/// Public legal pages (web/yasal), served by the admin and booking sites.
+const legalPages = {
+  'sozlesme': 'Hizmet sözleşmesi',
+  'iade': 'İptal ve iade',
+  'gizlilik': 'Gizlilik ve KVKK',
+  'index': 'Satıcı bilgileri',
+};
+
+Uri legalPageUrl(String page) => Uri.parse('$adminWebUrl/yasal/$page.html');
+
 class BillingException implements UserFacingException {
   const BillingException(this.code);
   final String code;
@@ -21,7 +31,11 @@ class BillingException implements UserFacingException {
     'unauthorized' ||
     'forbidden' => 'Hesap bilgilerini yalnız kurum yöneticisi görebilir.',
     'invalid_billing_profile' =>
-      'Fatura bilgilerini kontrol edin. T.C. kimlik no, telefon ve e-posta geçerli olmalı.',
+      'Fatura bilgilerini kontrol edin. Telefon, e-posta ve (girdiyseniz) T.C. kimlik no geçerli olmalı.',
+    'terms_required' =>
+      'Ödemeye geçmek için hizmet sözleşmesini ve iptal-iade koşullarını onaylayın.',
+    'identity_required' =>
+      'Bu ödeme yöntemi için fatura bilgilerinize T.C. kimlik numarası ekleyin.',
     'billing_profile_required' =>
       'Ödemeden önce fatura bilgilerinizi kaydedin.',
     'billing_not_configured' =>
@@ -47,8 +61,10 @@ class BillingService {
     String? baseUrl,
     Future<String?> Function()? token,
   }) : _client = client ?? http.Client(),
-       _base = (baseUrl ?? BookingAuthService.defaultBaseUrl)
-           .replaceAll(RegExp(r'/+$'), ''),
+       _base = (baseUrl ?? BookingAuthService.defaultBaseUrl).replaceAll(
+         RegExp(r'/+$'),
+         '',
+       ),
        _token =
            token ??
            (() async => FirebaseAuth.instance.currentUser?.getIdToken());
@@ -111,7 +127,13 @@ class BillingService {
 
   /// Starts (or resumes) a checkout. Retrying the same item reuses the request
   /// id so a lost response cannot create a second order.
-  Future<String> checkout(String orgId, String itemCode) async {
+  /// [acceptTerms] confirms the user accepted the published terms; the server
+  /// records the terms version with the order and refuses checkout without it.
+  Future<String> checkout(
+    String orgId,
+    String itemCode, {
+    bool acceptTerms = false,
+  }) async {
     final key = '$orgId/$itemCode';
     for (var attempt = 0; ; attempt++) {
       final requestId = _pendingRequests[key] ??= const Uuid().v4();
@@ -120,6 +142,7 @@ class BillingService {
           'orgId': orgId,
           'itemCode': itemCode,
           'requestId': requestId,
+          'acceptTerms': acceptTerms,
         });
         return data['paymentPageUrl'] as String;
       } on BillingException catch (e) {

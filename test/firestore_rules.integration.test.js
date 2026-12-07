@@ -64,3 +64,18 @@ test('staff without reservation edit rights may only mark a WhatsApp reminder', 
   assert.equal((await patch('whatsappHatirlatma', { mapValue: { fields: { count: { integerValue: '1' } } } })).status, 200);
   assert.equal((await patch('customerId', { stringValue: 'other' })).status, 403);
 });
+
+test('WhatsApp conversations are read by managers and permitted staff, written only by the backend', { skip: !enabled }, async () => {
+  await write('kullanicilar/wm', { uid: 'uid-wm', kurumkodu: 'org-wa', rol: 'YÖNETİCİ', durum: 'aktif', yetkiler: [] });
+  await write('kullanicilar/wp', { uid: 'uid-wp', kurumkodu: 'org-wa', rol: 'ÇALIŞAN', durum: 'aktif', yetkiler: ['can_manage_whatsapp_messages'] });
+  await write('kullanicilar/wn', { uid: 'uid-wn', kurumkodu: 'org-wa', rol: 'ÇALIŞAN', durum: 'aktif', yetkiler: [] });
+  await write('kurumlar/org-wa/whatsappKonusmalar/905321234567', { name: 'Ayşe' });
+  await write('kurumlar/org-wa/whatsappKonusmalar/905321234567/mesajlar/m1', { text: 'Merhaba' });
+  const conversation = 'kurumlar/org-wa/whatsappKonusmalar/905321234567';
+  for (const [user, allowed] of [[token('uid-wm', 'wm'), 200], [token('uid-wp', 'wp'), 200], [token('uid-wn', 'wn'), 403]]) {
+    assert.equal((await read(conversation, user)).status, allowed);
+    assert.equal((await read(`${conversation}/mesajlar/m1`, user)).status, allowed);
+  }
+  assert.equal((await write(conversation, { name: 'X' }, token('uid-wm', 'wm'))).status, 403);
+  assert.equal((await write(`${conversation}/mesajlar/m2`, { text: 'sahte' }, token('uid-wp', 'wp'))).status, 403);
+});

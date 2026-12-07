@@ -2,16 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:kurum_takip/utils/org_terms.dart';
 
 import '../../services/billing_service.dart';
+import '../../services/whatsapp_connect_service.dart';
+import 'whatsapp_connect_card.dart';
 import 'package:kurum_takip/core/theme/app_tokens.dart';
 
 /// WhatsApp Business and Instagram connection status and requests.
-/// Connecting these channels is part of the Mebs AI add-on; the Meta setup is
-/// completed together with Mebs support, so this screen records a request and
-/// shows its status rather than claiming an instant connection.
+/// Connecting these channels is part of the Mebs AI add-on. WhatsApp is
+/// connected by the organization itself (Meta Embedded Signup) when the
+/// platform has it configured; otherwise, and for Instagram, this screen
+/// records a request that Mebs support completes.
 class KanallarPage extends StatefulWidget {
-  const KanallarPage({super.key, required this.orgId, this.service});
+  const KanallarPage({
+    super.key,
+    required this.orgId,
+    this.service,
+    this.whatsappApi,
+  });
   final String orgId;
   final BillingService? service;
+  final WhatsAppConnectApi? whatsappApi;
   @override
   State<KanallarPage> createState() => _KanallarPageState();
 }
@@ -166,6 +175,7 @@ class _KanallarPageState extends State<KanallarPage> {
                                 Text(
                                   'Mebs AI eklentisiyle kurumunuzun WhatsApp Business numarası ve Instagram hesabı bağlanır. '
                                   'Bağlı numaradan randevu bilgisi, hatırlatma, değişiklik ve doğum günü mesajları otomatik gönderilir; online randevu girişi WhatsApp koduyla yapılır. '
+                                  'Müşterilerin yazdığı mesajları AI yanıtlar ve randevu alır; tüm konuşmaları WhatsApp Mesajları ekranından görüp devralabilirsiniz. '
                                   'Eklenti olmadan da ${Terms.yourManyDativeLower} hazır şablonla WhatsApp mesajı gönderebilirsiniz.',
                                 ),
                                 const SizedBox(height: 12),
@@ -200,47 +210,51 @@ class _KanallarPageState extends State<KanallarPage> {
                                       ).pushNamed('/hesabim'),
                                     ),
                                   ),
-                                _card(
-                                  title: 'WhatsApp Business',
-                                  icon: Icons.chat_outlined,
-                                  status: (wa['status'] ?? 'none').toString(),
-                                  detail: (wa['phone'] ?? '').toString(),
-                                  description:
-                                      'Mesajların gönderileceği kurum numaranızı girin. Kurulumu destek ekibimiz Meta (WhatsApp Business) hesap doğrulamasıyla birlikte sizinle tamamlar; bağlantı kurulunca durum "Bağlı" olur.',
-                                  form: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      TextField(
-                                        controller: _phone,
-                                        enabled: aiActive && !_busy,
-                                        keyboardType: TextInputType.phone,
-                                        decoration: const InputDecoration(
-                                          labelText:
-                                              'WhatsApp Business numarası',
-                                          hintText: '5XX XXX XX XX',
-                                          prefixText: '+90 ',
+                                WhatsAppConnectCard(
+                                  orgId: widget.orgId,
+                                  api: widget.whatsappApi,
+                                  fallback: _card(
+                                    title: 'WhatsApp Business',
+                                    icon: Icons.chat_outlined,
+                                    status: (wa['status'] ?? 'none').toString(),
+                                    detail: (wa['phone'] ?? '').toString(),
+                                    description:
+                                        'Mesajların gönderileceği kurum numaranızı girin. Kurulumu destek ekibimiz Meta (WhatsApp Business) hesap doğrulamasıyla birlikte sizinle tamamlar; bağlantı kurulunca durum "Bağlı" olur.',
+                                    form: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        TextField(
+                                          controller: _phone,
+                                          enabled: aiActive && !_busy,
+                                          keyboardType: TextInputType.phone,
+                                          decoration: const InputDecoration(
+                                            labelText:
+                                                'WhatsApp Business numarası',
+                                            hintText: '5XX XXX XX XX',
+                                            prefixText: '+90 ',
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      FilledButton.icon(
-                                        onPressed: aiActive && !_busy
-                                            ? () => _run(
-                                                () => _service.requestChannel(
-                                                  widget.orgId,
-                                                  'whatsapp',
-                                                  phone: _phone.text,
-                                                ),
-                                                done:
-                                                    'WhatsApp bağlantı talebiniz alındı.',
-                                              )
-                                            : null,
-                                        icon: const Icon(Icons.link),
-                                        label: const Text(
-                                          'Bağlantı talebi gönder',
+                                        const SizedBox(height: 8),
+                                        FilledButton.icon(
+                                          onPressed: aiActive && !_busy
+                                              ? () => _run(
+                                                  () => _service.requestChannel(
+                                                    widget.orgId,
+                                                    'whatsapp',
+                                                    phone: _phone.text,
+                                                  ),
+                                                  done:
+                                                      'WhatsApp bağlantı talebiniz alındı.',
+                                                )
+                                              : null,
+                                          icon: const Icon(Icons.link),
+                                          label: const Text(
+                                            'Bağlantı talebi gönder',
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                                 _card(

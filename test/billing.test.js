@@ -4,13 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { createBillingService, validTckn, validateBillingProfile } from '../server/billing.js';
 import { addMonths, describeAccount, parseLegacyEnd, purchasePatch, CATALOG } from '../server/billing_catalog.js';
 import { authorizationHeader, createIyzicoClient, signatureMatches } from '../server/iyzico.js';
+import { createStripeClient, formEncode, stripeConfigFromEnv, verifyWebhook } from '../server/stripe.js';
 import crypto from 'node:crypto';
 
 const NOW = new Date('2026-11-23T12:00:00Z');
 const PROFILE = { type: 'bireysel', name: 'Ayşe', surname: 'Yılmaz', identityNumber: '10000000146', email: 'a@example.com',
   phone: '0532 111 22 33', address: 'Atatürk Cad. 1', city: 'İstanbul', district: 'Kadıköy' };
 
-function fixture({ org = { kurumadi: 'Kurum', bitisTarihi: '10.12.2026' }, account } = {}) {
+function fixture({ org = { kurumadi: 'Kurum', bitisTarihi: '10.12.2026' }, account, useStripe = false } = {}) {
   const rows = new Map([
     ['kullanicilar/admin', { uid: 'u1', kurumkodu: 'org1', rol: 'YÖNETİCİ', durum: 'aktif' }],
     ['kullanicilar/staff', { uid: 'u2', kurumkodu: 'org1', rol: 'PERSONEL', durum: 'aktif' }],
@@ -56,10 +57,21 @@ function fixture({ org = { kurumadi: 'Kurum', bitisTarihi: '10.12.2026' }, accou
         paidPrice: this.paidPrice ?? order.total, token, reason: this.paid ? 'SUCCESS' : 'FAILURE' };
     },
   };
-  const service = createBillingService({ db: () => db, iyzico, apiBaseUrl: 'https://api.example', adminWebUrl: 'https://admin.example',
+  const sessions = new Map();
+  const stripe = {
+    async createCheckout(request) {
+      calls.push(request);
+      const id = `cs_test_${request.orderId.replaceAll('-', '')}`;
+      sessions.set(id, { id, status: 'complete', paid: true, currency: 'TRY', amountTotal: request.item.price * 100,
+        orderId: request.orderId, orgId: request.orgId, paymentId: `pi_${sessions.size + 1}` });
+      return { sessionId: id, paymentPageUrl: `https://checkout.stripe.test/${id}` };
+    },
+    async retrieveCheckout(id) { calls.push({ retrieve: id }); return { ...sessions.get(id) }; },
+  };
+  const service = createBillingService({ db: () => db, iyzico: useStripe ? null : iyzico, stripe: useStripe ? stripe : null, apiBaseUrl: 'https://api.example', adminWebUrl: 'https://admin.example',
     now: () => NOW, auth: () => ({ async verifyIdToken(token) { if (!['u1', 'u2', 'u3'].includes(token)) throw Error('bad'); return { uid: token }; } }) });
   const req = (uid = 'u1') => ({ headers: { authorization: `Bearer ${uid}`, 'x-forwarded-for': '1.2.3.4, 85.10.20.30' } });
-  return { rows, service, req, iyzico, calls };
+  return { rows, service, req, iyzico, calls, sessions };
 }
 
 test('TCKN checksum and billing profile validation keep the stored identity when left blank', () => {
@@ -89,10 +101,11 @@ test('only active managers of the same organization can read the account; identi
 test('checkout requires a profile, reuses the same pending order and never trusts client prices', async () => {
   const f = fixture();
   const requestId = randomUUID();
-  await assert.rejects(f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'mini_yearly', requestId }), /billing_profile_required/);
+  await assert.rejects(f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'mini_yearly', requestId }), /terms_required/);
+  await assert.rejects(f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'mini_yearly', requestId, acceptTerms: true }), /billing_profile_required/);
   await f.service.saveProfile(f.req(), { orgId: 'org1', profile: PROFILE });
   const second = randomUUID();
-  const body = { orgId: 'org1', itemCode: 'mini_yearly', requestId: second, price: 1 };
+  const body = { orgId: 'org1', itemCode: 'mini_yearly', requestId: second, price: 1, acceptTerms: true };
   const first = await f.service.checkout(f.req(), body);
   const again = await f.service.checkout(f.req(), body);
   assert.equal(first.paymentPageUrl, again.paymentPageUrl);
@@ -108,7 +121,7 @@ test('paid callback extends the legacy period by a year, mirrors bitisTarihi and
   const f = fixture();
   await f.service.saveProfile(f.req(), { orgId: 'org1', profile: PROFILE });
   const orderId = randomUUID();
-  await f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'standart_yearly', requestId: orderId });
+  await f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'standart_yearly', requestId: orderId, acceptTerms: true });
   assert.equal(await f.service.settle({ org: 'org1', order: orderId }, { token: 'tok-wrong-token' }), 'https://admin.example/?hesap=odeme&durum=hata');
   const ok = await f.service.settle({ org: 'org1', order: orderId }, { token: `tok-${orderId}` });
   assert.equal(ok, 'https://admin.example/?hesap=odeme&durum=basarili');
@@ -125,11 +138,11 @@ test('failed or mismatched payments grant nothing', async () => {
   const f = fixture();
   await f.service.saveProfile(f.req(), { orgId: 'org1', profile: PROFILE });
   const failed = randomUUID(), cheap = randomUUID();
-  await f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'mini_yearly', requestId: failed });
+  await f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'mini_yearly', requestId: failed, acceptTerms: true });
   f.iyzico.paid = false;
   assert.match(await f.service.settle({ org: 'org1', order: failed }, { token: `tok-${failed}` }), /durum=hata/);
   f.iyzico.paid = true; f.iyzico.paidPrice = 1;
-  await f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'mini_yearly', requestId: cheap });
+  await f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'mini_yearly', requestId: cheap, acceptTerms: true });
   assert.match(await f.service.settle({ org: 'org1', order: cheap }, { token: `tok-${cheap}` }), /durum=inceleme/);
   assert.equal(f.rows.get('kurumHesaplari/org1').plan, undefined);
   assert.equal(f.rows.get('kurumlar/org1').bitisTarihi, '10.12.2026');
@@ -179,4 +192,135 @@ test('channel connection requests need a manager and an active AI add-on, and va
   const ig = await f.service.requestChannel(f.req(), { orgId: 'org1', channel: 'instagram', username: '@guzellik.salonu' });
   assert.equal(ig.channels.instagram.username, 'guzellik.salonu');
   assert.equal(ig.channels.whatsapp.status, 'requested', 'requesting one channel keeps the other');
+});
+
+test('identity number is optional in the profile, but iyzico checkout still needs it', async () => {
+  const noId = validateBillingProfile({ ...PROFILE, identityNumber: '' });
+  assert.equal(noId.identityNumber, '');
+  assert.throws(() => validateBillingProfile({ ...PROFILE, identityNumber: '12345' }), /invalid_billing_profile/);
+  const f = fixture();
+  await f.service.saveProfile(f.req(), { orgId: 'org1', profile: { ...PROFILE, identityNumber: '' } });
+  await assert.rejects(f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'mini_yearly', requestId: randomUUID(), acceptTerms: true }),
+    /identity_required/);
+});
+
+test('Stripe checkout records the accepted terms and settles once through the return redirect', async () => {
+  const f = fixture({ useStripe: true });
+  const account = await f.service.saveProfile(f.req(), { orgId: 'org1', profile: { ...PROFILE, identityNumber: '' } });
+  assert.equal(account.paymentProvider, 'stripe');
+  assert.equal(account.paymentsEnabled, true);
+  const orderId = randomUUID();
+  const started = await f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'standart_yearly', requestId: orderId, acceptTerms: true });
+  assert.match(started.paymentPageUrl, /^https:\/\/checkout\.stripe\.test\//);
+  const request = f.calls[0];
+  assert.equal(request.item.price, 5988);
+  assert.equal(request.email, 'a@example.com');
+  assert.equal(request.successUrl, `https://api.example/billing/stripe/return?org=org1&order=${orderId}&session_id={CHECKOUT_SESSION_ID}`);
+  assert.equal(request.cancelUrl, 'https://admin.example/?hesap=odeme&durum=iptal');
+  assert.ok(request.expiresAt - NOW >= 30 * 60 * 1000, 'Stripe needs at least 30 minutes');
+  const order = f.rows.get(`kurumHesaplari/org1/odemeler/${orderId}`);
+  assert.equal(order.provider, 'stripe');
+  assert.equal(order.terms.version, '2026-12-07');
+  assert.equal(order.terms.ip, '85.10.20.30');
+
+  const sessionId = order.sessionId;
+  assert.match(await f.service.stripeReturn({ org: 'org1', order: orderId, session_id: 'cs_test_someoneelse123' }), /durum=hata/);
+  assert.equal(await f.service.stripeReturn({ org: 'org1', order: orderId, session_id: sessionId }),
+    'https://admin.example/?hesap=odeme&durum=basarili');
+  assert.equal(f.rows.get('kurumHesaplari/org1').plan.code, 'standart');
+  assert.equal(f.rows.get('kurumlar/org1').bitisTarihi, '10.12.2027');
+  assert.equal(f.rows.get(`kurumHesaplari/org1/odemeler/${orderId}`).status, 'paid');
+  // The webhook for the same session arrives later and changes nothing.
+  const event = { type: 'checkout.session.completed', data: { object: { id: sessionId, status: 'complete', payment_status: 'paid',
+    currency: 'try', amount_total: 598800, client_reference_id: orderId, metadata: { orgId: 'org1' }, payment_intent: 'pi_1' } } };
+  assert.equal(await f.service.stripeEvent(event), 'basarili');
+  assert.equal(f.rows.get('kurumlar/org1').bitisTarihi, '10.12.2027');
+});
+
+test('Stripe webhook settles unpaid-at-return orders and rejects wrong amounts or unknown sessions', async () => {
+  const f = fixture({ useStripe: true });
+  await f.service.saveProfile(f.req(), { orgId: 'org1', profile: PROFILE });
+  const processing = randomUUID(), cheap = randomUUID(), expired = randomUUID();
+  for (const id of [processing, cheap, expired]) {
+    await f.service.checkout(f.req(), { orgId: 'org1', itemCode: 'mini_yearly', requestId: id, acceptTerms: true });
+  }
+  const sid = (id) => f.rows.get(`kurumHesaplari/org1/odemeler/${id}`).sessionId;
+  f.sessions.get(sid(processing)).paid = false;
+  assert.match(await f.service.stripeReturn({ org: 'org1', order: processing, session_id: sid(processing) }), /durum=bekliyor/);
+  assert.equal(f.rows.get('kurumHesaplari/org1').plan, undefined);
+  const object = (id, extra = {}) => ({ id: sid(id), status: 'complete', payment_status: 'paid', currency: 'try', amount_total: 238800,
+    client_reference_id: id, metadata: { orgId: 'org1' }, payment_intent: 'pi_9', ...extra });
+  assert.equal(await f.service.stripeEvent({ type: 'checkout.session.async_payment_succeeded', data: { object: object(processing) } }), 'basarili');
+  assert.equal(f.rows.get('kurumHesaplari/org1').plan.code, 'mini');
+  const end = f.rows.get('kurumlar/org1').bitisTarihi;
+
+  assert.equal(await f.service.stripeEvent({ type: 'checkout.session.completed', data: { object: object(cheap, { amount_total: 100 }) } }), 'inceleme');
+  assert.equal(f.rows.get(`kurumHesaplari/org1/odemeler/${cheap}`).status, 'needs_review');
+  assert.equal(await f.service.stripeEvent({ type: 'checkout.session.expired',
+    data: { object: object(expired, { status: 'expired', payment_status: 'unpaid' }) } }), 'hata');
+  assert.equal(f.rows.get(`kurumHesaplari/org1/odemeler/${expired}`).status, 'failed');
+  assert.equal(await f.service.stripeEvent({ type: 'checkout.session.completed',
+    data: { object: object(expired, { id: 'cs_test_forged' }) } }), 'hata', 'a session not created for the order is ignored');
+  assert.equal(await f.service.stripeEvent({ type: 'invoice.paid', data: { object: {} } }), 'ignored');
+  assert.equal(f.rows.get('kurumlar/org1').bitisTarihi, end, 'nothing else was granted');
+});
+
+test('Stripe client: config, form encoding, idempotent session creation and webhook signatures', async () => {
+  assert.equal(stripeConfigFromEnv({ STRIPE_SECRET_KEY: 'sk_test_abc' }), null, 'the webhook secret is required too');
+  assert.equal(stripeConfigFromEnv({ STRIPE_SECRET_KEY: 'sk_live_abc', STRIPE_WEBHOOK_SECRET: 'whsec_x' }).live, true);
+  assert.equal(formEncode({ a: { b: [{ c: 1 }] }, d: undefined }).toString(), 'a%5Bb%5D%5B0%5D%5Bc%5D=1');
+
+  let sent;
+  const client = createStripeClient({ secretKey: 'sk_test_abc' }, async (url, init) => {
+    sent = { url, init };
+    return { ok: true, json: async () => ({ id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1' }) };
+  });
+  const result = await client.createCheckout({ orderId: 'o1', orgId: 'org1', item: CATALOG.ai_monthly, email: 'a@example.com',
+    successUrl: 'https://api.example/s?session_id={CHECKOUT_SESSION_ID}', cancelUrl: 'https://admin.example/c', expiresAt: new Date(NOW.getTime() + 31 * 60000) });
+  assert.equal(result.sessionId, 'cs_test_1');
+  assert.equal(sent.url, 'https://api.stripe.com/v1/checkout/sessions');
+  assert.equal(sent.init.headers['Idempotency-Key'], 'checkout-o1');
+  assert.equal(sent.init.headers.Authorization, 'Bearer sk_test_abc');
+  const form = new URLSearchParams(sent.init.body);
+  assert.equal(form.get('line_items[0][price_data][currency]'), 'try');
+  assert.equal(form.get('line_items[0][price_data][unit_amount]'), '39900');
+  assert.equal(form.get('client_reference_id'), 'o1');
+  assert.equal(form.get('metadata[orgId]'), 'org1');
+  assert.equal(form.get('success_url'), 'https://api.example/s?session_id={CHECKOUT_SESSION_ID}');
+  const failing = createStripeClient({ secretKey: 'sk_test_abc' }, async () => ({ ok: false, json: async () => ({ error: { message: 'x' } }) }));
+  await assert.rejects(failing.retrieveCheckout('cs_test_1'), /payment_provider_error/);
+  await assert.rejects(client.retrieveCheckout('../account'), /invalid_request/);
+
+  const body = Buffer.from(JSON.stringify({ type: 'checkout.session.completed' }));
+  const t = 1_800_000_000;
+  const sig = (secret, ts = t, payload = body) => crypto.createHmac('sha256', secret).update(`${ts}.${payload}`).digest('hex');
+  assert.equal(verifyWebhook(body, `t=${t},v1=${sig('whsec_a')}`, 'whsec_a', t + 10).type, 'checkout.session.completed');
+  assert.throws(() => verifyWebhook(body, `t=${t},v1=${sig('whsec_b')}`, 'whsec_a', t), /invalid_signature/);
+  assert.throws(() => verifyWebhook(body, `t=${t},v1=${sig('whsec_a')}`, 'whsec_a', t + 301), /invalid_signature/, 'replays are rejected');
+  assert.throws(() => verifyWebhook(Buffer.from('{"type":"x"}'), `t=${t},v1=${sig('whsec_a')}`, 'whsec_a', t), /invalid_signature/);
+  assert.throws(() => verifyWebhook(undefined, `t=${t},v1=${sig('whsec_a')}`, 'whsec_a', t), /invalid_signature/);
+});
+
+test('Stripe webhook route verifies the raw body and acknowledges unknown events', async () => {
+  const { default: express } = await import('express');
+  const { installBillingRoutes } = await import('../server/billing.js');
+  const app = express();
+  app.use(express.json({ verify: (req, res, buf) => { if (req.originalUrl.startsWith('/billing/stripe/webhook')) req.rawBody = buf; } }));
+  installBillingRoutes(app, { db: () => ({}), auth: () => ({}), stripe: { async createCheckout() {}, async retrieveCheckout() {} },
+    stripeWebhookSecret: 'whsec_route', apiBaseUrl: 'https://api.example', adminWebUrl: 'https://admin.example' });
+  const server = app.listen(0);
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/billing/stripe/webhook`;
+    const body = JSON.stringify({ type: 'customer.created', data: { object: {} } });
+    const t = Math.floor(Date.now() / 1000);
+    const sig = crypto.createHmac('sha256', 'whsec_route').update(`${t}.${body}`).digest('hex');
+    const ok = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${t},v1=${sig}` }, body });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { ok: true, result: 'ignored' });
+    const bad = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${t},v1=${sig}` },
+      body: body.replace('customer', 'charge') });
+    assert.equal(bad.status, 400);
+  } finally {
+    server.close();
+  }
 });

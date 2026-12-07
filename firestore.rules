@@ -54,11 +54,20 @@ service cloud.firestore {
           match /{nested=**} { allow read: if member(org); allow write: if permission(org, 'can_create_reservation'); }
         }
       }
+      // WhatsApp conversations: managers and staff with the WhatsApp permission read; only the backend writes.
+      match /whatsappKonusmalar/{waId} {
+        allow read: if permission(org, 'can_manage_whatsapp_messages');
+        allow write: if false;
+        match /mesajlar/{messageId} {
+          allow read: if permission(org, 'can_manage_whatsapp_messages');
+          allow write: if false;
+        }
+      }
       match /{collection}/{doc} {
-        allow read: if member(org);
-        allow write: if collection != 'danisanlar' && collection != 'rezervasyonlar' &&
+        allow read: if member(org) && collection != 'whatsappKonusmalar';
+        allow write: if collection != 'danisanlar' && collection != 'rezervasyonlar' && collection != 'whatsappKonusmalar' &&
           (manager(org) || (collection in ['stokUrunler', 'stokHareketleri', 'tuketimUrunler', 'tuketimHareketleri'] && permission(org, 'can_make_sale')));
-        match /{nested=**} { allow read: if member(org); allow write: if collection != 'danisanlar' && manager(org); }
+        match /{nested=**} { allow read: if member(org) && collection != 'whatsappKonusmalar'; allow write: if collection != 'danisanlar' && collection != 'whatsappKonusmalar' && manager(org); }
       }
     }
     match /{path=**}/islemler/{id} { allow read: if tenantDocument(); }

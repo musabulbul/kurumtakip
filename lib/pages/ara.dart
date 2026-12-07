@@ -19,6 +19,7 @@ import 'package:kurum_takip/pages/kullanicilar.dart';
 import 'package:kurum_takip/pages/kurumlar.dart';
 import 'package:kurum_takip/pages/sms_providers.dart';
 import 'package:kurum_takip/pages/kanal_talepleri_page.dart';
+import 'package:kurum_takip/pages/whatsapp_mesajlari_page.dart';
 import 'package:kurum_takip/widgets/institution_switch_dialog.dart';
 import '../widgets/day_navigation.dart';
 
@@ -339,6 +340,29 @@ class _SearchPageState extends State<SearchPage> {
                   );
                 },
               ),
+              if (canManageWhatsAppMessages(user.data))
+                ListTile(
+                  leading: const Icon(Icons.chat_outlined),
+                  title: const Text('WhatsApp Mesajları'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => WhatsAppMesajlariPage(
+                          orgId: (kurum.data['kurumkodu'] ?? '').toString(),
+                          canToggleAi: isManagerUser(user.data),
+                          openCustomer: (context, customerId) => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => DanisanProfil(id: customerId),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
               if (isManagerUser(user.data) &&
                   Membership.of(kurum.data).userManagement)
                 ListTile(
@@ -3624,6 +3648,29 @@ class _NotificationSheetState extends State<_NotificationSheet> {
                           ),
                         );
                       };
+                    } else if (notif.tip == 'whatsapp' &&
+                        kurumkodu.isNotEmpty) {
+                      onNav = () {
+                        Navigator.of(context).pop();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => WhatsAppMesajlariPage(
+                              orgId: kurumkodu,
+                              canToggleAi: isManagerUser(
+                                Get.find<UserController>().data,
+                              ),
+                              openCustomer: (context, customerId) =>
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          DanisanProfil(id: customerId),
+                                    ),
+                                  ),
+                            ),
+                          ),
+                        );
+                      };
                     } else if (danisanId.isNotEmpty) {
                       onNav = () {
                         Navigator.of(context).pop();
@@ -3737,6 +3784,8 @@ class _NotificationItem extends StatelessWidget {
         return Icons.assignment_ind_outlined;
       case 'yeni_kurum':
         return Icons.business_outlined;
+      case 'whatsapp':
+        return Icons.chat_outlined;
       default:
         return Icons.notifications_outlined;
     }

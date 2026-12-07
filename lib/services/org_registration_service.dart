@@ -3,6 +3,15 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
+/// A sent registration code: the challenge to verify and the channel used
+/// (`whatsapp` or `sms`).
+class RegistrationOtp {
+  const RegistrationOtp(this.challengeId, this.channel);
+  final String challengeId;
+  final String channel;
+  bool get viaWhatsApp => channel == 'whatsapp';
+}
+
 class OrgRegistrationService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   String? _registrationSessionToken;
@@ -80,15 +89,22 @@ class OrgRegistrationService {
     return {'emailExists': false, 'phoneExists': false};
   }
 
-  /// Kayıt SMS'i gönderir ve sunucudaki doğrulama isteğinin kimliğini döner.
-  Future<String> sendRegistrationOtp(String phone) async {
+  /// Kayıt doğrulama kodunu gönderir. Sunucu önce Mebs'in WhatsApp numarasını,
+  /// olmazsa SMS'i kullanır; [viaSms] SMS'i zorlar.
+  Future<RegistrationOtp> sendRegistrationOtp(
+    String phone, {
+    bool viaSms = false,
+  }) async {
     final response = await http
         .post(
           Uri.parse(
             '${_baseUrl.replaceAll(RegExp(r'/+$'), '')}/sms/registration-otp',
           ),
           headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'phone': normalizePhone(phone)}),
+          body: jsonEncode({
+            'phone': normalizePhone(phone),
+            if (viaSms) 'channel': 'sms',
+          }),
         )
         .timeout(const Duration(seconds: 15));
     Map<String, dynamic> body = const {};
@@ -99,7 +115,15 @@ class OrgRegistrationService {
     if (response.statusCode == 200 &&
         body['ok'] == true &&
         body['challengeId'] is String) {
-      return body['challengeId'] as String;
+      return RegistrationOtp(
+        body['challengeId'] as String,
+        body['channel'] == 'whatsapp' ? 'whatsapp' : 'sms',
+      );
+    }
+    if (response.statusCode == 429) {
+      throw Exception(
+        'Çok fazla kod istendi. Lütfen birkaç dakika sonra tekrar deneyin.',
+      );
     }
     throw Exception('Doğrulama kodu gönderilemedi. Lütfen tekrar deneyin.');
   }
@@ -148,8 +172,9 @@ class OrgRegistrationService {
     required String sifre,
     required String telefon,
   }) async {
-    if (_registrationSessionToken == null)
+    if (_registrationSessionToken == null) {
       throw StateError('Telefon doğrulaması gerekiyor.');
+    }
     final credential = await _auth.createUserWithEmailAndPassword(
       email: email.trim().toLowerCase(),
       password: sifre,
@@ -175,8 +200,9 @@ class OrgRegistrationService {
         )
         .timeout(const Duration(seconds: 20));
     final body = jsonDecode(response.body) as Map<String, dynamic>;
-    if (response.statusCode != 200 || body['ok'] != true)
+    if (response.statusCode != 200 || body['ok'] != true) {
       throw Exception('Kurum kaydı tamamlanamadı. Destek ile iletişime geçin.');
+    }
     await credential.user!.getIdToken(true);
     return {
       'userDocId': body['userDocId'] as String,

@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/reservation_status.dart';
 import '../services/admin_reservation_service.dart';
 import 'package:kurum_takip/utils/org_terms.dart';
 import 'dart:async';
@@ -313,7 +314,10 @@ class _SearchPageState extends State<SearchPage> {
             ),
           ),
         ),
-        drawer: Drawer(
+        // Koyu başlığın üstünde saat ve pil beyaz görünsün (iOS ve Android).
+        drawer: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: Drawer(
           child: ListView(
             padding: const EdgeInsets.all(0.0),
             children: <Widget>[
@@ -352,6 +356,7 @@ class _SearchPageState extends State<SearchPage> {
                         builder: (context) => WhatsAppMesajlariPage(
                           orgId: (kurum.data['kurumkodu'] ?? '').toString(),
                           canToggleAi: isManagerUser(user.data),
+                          aiAvailable: Membership.of(kurum.data).aiActive,
                           openCustomer: (context, customerId) => Navigator.push(
                             context,
                             MaterialPageRoute(
@@ -366,6 +371,7 @@ class _SearchPageState extends State<SearchPage> {
               if (isManagerUser(user.data) &&
                   Membership.of(kurum.data).userManagement)
                 ListTile(
+                  leading: const Icon(Icons.badge_outlined),
                   title: const Text("Personel Yönetimi"),
                   onTap: () {
                     Navigator.push(
@@ -378,6 +384,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
                 ListTile(
+                  leading: const Icon(Icons.apartment_outlined),
                   title: const Text('Kurumlar'),
                   onTap: () {
                     Navigator.push(
@@ -390,6 +397,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
                 ListTile(
+                  leading: const Icon(Icons.menu_book_outlined),
                   title: const Text('Hizmet Kataloğu (kurulum)'),
                   onTap: () {
                     Navigator.pop(context);
@@ -403,6 +411,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
                 ListTile(
+                  leading: const Icon(Icons.swap_horiz),
                   title: const Text('Kurum Değiştir'),
                   onTap: () async {
                     Navigator.pop(context);
@@ -424,6 +433,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
                 ListTile(
+                  leading: const Icon(Icons.sms_outlined),
                   title: const Text('SMS Sağlayıcılar (kurum kaydı)'),
                   onTap: () {
                     Navigator.pop(context);
@@ -437,6 +447,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               if (user.data['ustyonetici']?.toString().toLowerCase() == 'admin')
                 ListTile(
+                  leading: const Icon(Icons.forum_outlined),
                   title: const Text('Kanal Talepleri (WhatsApp / Instagram)'),
                   onTap: () {
                     Navigator.pop(context);
@@ -452,7 +463,7 @@ class _SearchPageState extends State<SearchPage> {
               if (isManagerUser(user.data))
                 ListTile(
                   leading: const Icon(Icons.smart_toy_outlined),
-                  title: const Text('AI Platform Ayarları'),
+                  title: const Text('AI Asistan Talimatları'),
                   onTap: () {
                     Navigator.pop(context);
                     Navigator.push(
@@ -465,6 +476,7 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               if (isManagerUser(user.data))
                 ListTile(
+                  leading: const Icon(Icons.settings_outlined),
                   title: const Text("Ayarlar"),
                   onTap: () {
                     Navigator.pop(context);
@@ -500,15 +512,18 @@ class _SearchPageState extends State<SearchPage> {
                   Navigator.pop(context);
                   final uri = Uri.parse('https://kurumtakip-docs.web.app');
                   if (await launcher.canLaunchUrl(uri)) {
+                    // Kılavuz yeni sekmede açılır; uygulamadan çıkılmaz.
                     await launcher.launchUrl(
                       uri,
                       mode: launcher.LaunchMode.externalApplication,
+                      webOnlyWindowName: '_blank',
                     );
                   }
                 },
               ),
               ListTile(
-                title: const Text('Gizlilik Politikasi'),
+                leading: const Icon(Icons.privacy_tip_outlined),
+                title: const Text('Gizlilik Politikası'),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.push(
@@ -520,6 +535,7 @@ class _SearchPageState extends State<SearchPage> {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.lock_reset_outlined),
                 title: const Text('Şifre Değiştir'),
                 onTap: () async {
                   Navigator.pop(context);
@@ -527,6 +543,7 @@ class _SearchPageState extends State<SearchPage> {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.logout),
                 title: const Text("Çıkış Yap"),
                 onTap: () async {
                   Navigator.pop(context);
@@ -534,6 +551,7 @@ class _SearchPageState extends State<SearchPage> {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.close),
                 title: const Text("Kapat"),
                 onTap: () async {
                   Navigator.pop(context);
@@ -542,6 +560,7 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -1252,6 +1271,7 @@ class _SearchPageState extends State<SearchPage> {
                     return const Center(child: CircularProgressIndicator());
                   }
                   final reservations = snapshot.data!.docs
+                      .where((doc) => !isCancelledReservationStatus(doc.data()['status']))
                       .map((doc) => Reservation.fromSnapshot(doc))
                       .toList();
                   final reservationIds = reservations
@@ -1369,8 +1389,7 @@ class _SearchPageState extends State<SearchPage> {
               (r) =>
                   !r.isBlocked &&
                   r.customerId.isNotEmpty &&
-                  r.status != 'iptal' &&
-                  r.status != 'cancelled',
+                  !isCancelledReservationStatus(r.status),
             )
             .toList();
 
@@ -2748,7 +2767,7 @@ class _ReservationGridState extends State<ReservationGrid> {
     }
     for (final other in widget.reservations) {
       if (other.id == moving.id) continue;
-      if (other.status == 'iptal' || other.status == 'cancelled') continue;
+      if (isCancelledReservationStatus(other.status)) continue;
       final overlaps =
           startMinutes < other.endMinutes && endMinutes > other.startMinutes;
       if (!overlaps) continue;
@@ -3659,6 +3678,7 @@ class _NotificationSheetState extends State<_NotificationSheet> {
                               canToggleAi: isManagerUser(
                                 Get.find<UserController>().data,
                               ),
+                              aiAvailable: Membership.of(Get.find<InstitutionController>().data).aiActive,
                               openCustomer: (context, customerId) =>
                                   Navigator.push(
                                     context,
@@ -3809,3 +3829,4 @@ class _NotificationItem extends StatelessWidget {
     return '${date.day}.${date.month.toString().padLeft(2, '0')}.${date.year}';
   }
 }
+

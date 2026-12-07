@@ -139,13 +139,16 @@ class _DanisanEklePageState extends State<DanisanEklePage> {
                     ),
                     onTap: () async {
                       final now = DateTime.now();
-                      final initialDate = _selectedBirthDate ?? now;
+                      // Doğum yılı seçimiyle açılır; bugünden geriye gitmek gerekmez.
+                      final initialDate =
+                          _selectedBirthDate ?? DateTime(now.year - 30, now.month, now.day);
                       final picked = await showDatePicker(
                         context: context,
                         initialDate: initialDate,
+                        initialDatePickerMode: DatePickerMode.year,
                         firstDate: DateTime(1900),
                         lastDate: now,
-                        helpText: 'Doğum tarihi seçin',
+                        helpText: 'Doğum tarihi',
                       );
                       if (picked == null) {
                         return;

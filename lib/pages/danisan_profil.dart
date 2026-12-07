@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/reservation_status.dart';
 import 'dart:typed_data';
 import 'package:kurum_takip/utils/org_terms.dart';
 import 'dart:convert';
@@ -134,6 +135,17 @@ class _DanisanProfilState extends State<DanisanProfil> {
   bool _savingToContacts = false;
   bool _showPastReservations = false;
   bool _showPastPackages = false;
+  bool _packageDialogLoading = false;
+
+  /// Paket pencereleri veri yüklerken düğmelerde gösterge görünür.
+  Future<void> _withPackageLoading(Future<void> Function() open) async {
+    setState(() => _packageDialogLoading = true);
+    try {
+      await open();
+    } finally {
+      if (mounted) setState(() => _packageDialogLoading = false);
+    }
+  }
   bool _initialReservationFormHandled = false;
   final Set<String> _packageStatusUpdates = {};
   late Future<DocumentSnapshot<Map<String, dynamic>>> _profileFuture;
@@ -317,7 +329,11 @@ class _DanisanProfilState extends State<DanisanProfil> {
       startMinutes: prefill.startMinutes,
       endMinutes: endMinutes,
     );
-    await _showReservationForm(selection, studentData);
+    final saved = await _showReservationForm(selection, studentData);
+    // Takvimden gelindiyse kaydedince takvime dön; arka arkaya randevu girilebilir.
+    if (saved && mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop(true);
+    }
   }
 
   Widget _buildAppBarMenu() {
@@ -632,7 +648,13 @@ class _DanisanProfilState extends State<DanisanProfil> {
   Widget _buildBalanceSection(Map<String, dynamic> data) {
     final theme = Theme.of(context);
     final balanceValue = _parsePriceValue(data['bakiye']);
-    final balanceLabel = '${_formatPrice(balanceValue)} TL';
+    // Pozitif bakiye müşterinin borcudur; negatif bakiye fazla ödemedir.
+    final balanceTitle = balanceValue > 0
+        ? 'Kalan borç'
+        : balanceValue < 0
+        ? 'Alacak (fazla ödeme)'
+        : 'Bakiye';
+    final balanceLabel = '${_formatPrice(balanceValue.abs())} TL';
     return _buildSectionCard(
       child: Row(
         children: [
@@ -641,7 +663,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Bakiye',
+                  balanceTitle,
                   style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -717,29 +739,41 @@ class _DanisanProfilState extends State<DanisanProfil> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _showPastPackages ? 'Geçmiş Paketler' : 'Aktif Paketler',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final busy = _packageDialogLoading;
+                  final actions = Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      FilledButton(
+                        onPressed: canAddPackage && !busy
+                            ? () => _withPackageLoading(() => _openAddPackageDialog(data))
+                            : null,
+                        child: const Text('+ Ekle'),
                       ),
+                      FilledButton.tonal(
+                        onPressed: canAddPackage && !busy
+                            ? () => _withPackageLoading(() => _openCreateCustomPackageDialog(data))
+                            : null,
+                        child: const Text('Oluştur'),
+                      ),
+                      if (busy)
+                        const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                    ],
+                  );
+                  final title = Text(
+                    _showPastPackages ? 'Geçmiş Paketler' : 'Aktif Paketler',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
-                  ),
-                  FilledButton(
-                    onPressed: canAddPackage ? () => _openAddPackageDialog(data) : null,
-                    child: const Text('+ Ekle'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.tonal(
-                    onPressed: canAddPackage ? () => _openCreateCustomPackageDialog(data) : null,
-                    child: const Text('Oluştur'),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
+                  );
+                  final historyButton = IconButton(
                     tooltip: _showPastPackages ? 'Geçmişi gizle' : 'Geçmişi göster',
                     icon: const Icon(Icons.history),
                     color: _showPastPackages
@@ -750,8 +784,26 @@ class _DanisanProfilState extends State<DanisanProfil> {
                         _showPastPackages = !_showPastPackages;
                       });
                     },
-                  ),
-                ],
+                  );
+                  // Dar ekranda düğmeler başlığın altına iner; başlık kesilmez.
+                  if (constraints.maxWidth < 520) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [Expanded(child: title), historyButton]),
+                        actions,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: title),
+                      actions,
+                      const SizedBox(width: 8),
+                      historyButton,
+                    ],
+                  );
+                },
               ),
               if (visibleItems.isEmpty) ...[
                 Padding(
@@ -1091,7 +1143,13 @@ class _DanisanProfilState extends State<DanisanProfil> {
     }
     if (definitions.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Uygun paket bulunamadı.')),
+        const SnackBar(
+          duration: Duration(seconds: 6),
+          content: Text(
+            'Satılabilecek paket yok. Önce Ayarlar → Paketler ekranından bir paket tanımlayın '
+            'ya da "Oluştur" ile bu müşteriye özel paket hazırlayın.',
+          ),
+        ),
       );
       return;
     }
@@ -2312,8 +2370,11 @@ class _DanisanProfilState extends State<DanisanProfil> {
     required String note,
     required Map<String, dynamic> studentData,
   }) async {
-    final performedById = _currentUserId();
-    final performedByName = _currentUserDisplayName();
+    // İşlemi seçilen personel yapar; sunucu kaydı yapanı ayrıca saklar.
+    final recorderId = _currentUserId();
+    final performedById = assignedUserId.isNotEmpty ? assignedUserId : recorderId;
+    final performedByName =
+        assignedUserId.isNotEmpty ? assignedUserName : _currentUserDisplayName();
 
     final payload = <String, dynamic>{
       'locationId': location.id,
@@ -2343,7 +2404,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         update: false, payload: payload, directPackage: true,
       );
       // Atanan kullanıcıya bildirim (kendisi kaydediyorsa gerek yok).
-      if (assignedUserId.isNotEmpty && assignedUserId != performedById) {
+      if (assignedUserId.isNotEmpty && assignedUserId != recorderId) {
         final studentName = _getStudentDisplayName();
         final kurumkodu = (kurum.data['kurumkodu'] ?? '').toString();
         final notif = NotificationService();
@@ -3679,6 +3740,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
         }
 
         final entries = snapshot.data!.docs
+            .where((doc) => !isCancelledReservationStatus(doc.data()['status']))
             .map((doc) => _ReservationEntry.fromSnapshot(doc))
             .toList()
           ..sort((a, b) {
@@ -4050,7 +4112,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                     itemBuilder: (context) => const [
                       PopupMenuItem(
                         value: _ReservationMenuAction.delete,
-                        child: Text('Sil'),
+                        child: Text('İptal et'),
                       ),
                     ],
                     icon: const Icon(Icons.more_vert),
@@ -4142,35 +4204,31 @@ class _DanisanProfilState extends State<DanisanProfil> {
                     children: [
                       Row(
                         children: [
+                          // Ad üstte, ücret ve personel altta: dar ekranda kesilmez.
                           Expanded(
-                            flex: 3,
-                            child: Text(
-                              operationName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textStyle?.copyWith(
-                                fontWeight:
-                                    isCompleted ? FontWeight.w500 : FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            flex: 2,
-                            child: Text(
-                              operationPrice,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: textStyle,
-                            ),
-                          ),
-                          Expanded(
-                            flex: 2,
-                            child: Text(
-                              assignedUser,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textStyle,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  operationName,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textStyle?.copyWith(
+                                    fontWeight: isCompleted
+                                        ? FontWeight.w500
+                                        : FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '$operationPrice • $assignedUser',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -4979,6 +5037,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                           }
 
                           final reservations = snapshot.data!.docs
+                              .where((doc) => !isCancelledReservationStatus(doc.data()['status']))
                               .map((doc) => _ReservationSlot.fromSnapshot(doc))
                               .toList();
                           _ReservationSelection? selection;
@@ -6107,7 +6166,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
     return rawKey.replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '_');
   }
 
-  Future<void> _showReservationForm(
+  Future<bool> _showReservationForm(
     _ReservationSelection selection,
     Map<String, dynamic> data, {
     List<_OperationOption>? allowedOperations,
@@ -6120,7 +6179,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
           const SnackBar(content: Text('Kurum bilgisi bulunamadı.')),
         );
       }
-      return;
+      return false;
     }
     _logReservation('open create form', {
       'day': selection.day.toIso8601String(),
@@ -6140,13 +6199,13 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final canSendReservationInfo = _resolvePhone(data).isNotEmpty;
 
     if (!mounted) {
-      return;
+      return false;
     }
     if (operations.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('İşlem bulunamadı. Önce işlem ekleyin.')),
       );
-      return;
+      return false;
     }
 
     final operationEntries = <_ReservationOperationDraft>[
@@ -6154,7 +6213,8 @@ class _DanisanProfilState extends State<DanisanProfil> {
     ];
     final removedEntries = <_ReservationOperationDraft>[];
     var isSaving = false;
-    var sendReservationInfo = canSendReservationInfo;
+    // Varsayılan kapalı: kullanıcı müşteriye mesaj gönderilmesini kendisi seçer.
+    var sendReservationInfo = false;
 
     Future<void> applyDefaultUser(
       _OperationOption? operation,
@@ -6196,14 +6256,32 @@ class _DanisanProfilState extends State<DanisanProfil> {
       });
     }
 
+    // Seçilen hizmetlerin toplam süresi seçili aralıktan uzunsa bitiş uzar.
+    _ReservationSelection effectiveSelection() {
+      final total = operationEntries.fold<int>(
+        0,
+        (sum, entry) => sum + (entry.operation?.durationMinutes ?? 0),
+      );
+      final end = selection.startMinutes + total;
+      if (end <= selection.endMinutes || end > 24 * 60) return selection;
+      return _ReservationSelection(
+        day: selection.day,
+        location: selection.location,
+        startMinutes: selection.startMinutes,
+        endMinutes: end,
+      );
+    }
+
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setState) {
             final dateLabel = DateFormat('dd.MM.yyyy').format(selection.day);
+            final effective = effectiveSelection();
             final timeLabel =
-                '${_formatMinutes(selection.startMinutes)} - ${_formatMinutes(selection.endMinutes)}';
+                '${_formatMinutes(effective.startMinutes)} - ${_formatMinutes(effective.endMinutes)}'
+                '${effective.endMinutes != selection.endMinutes ? ' (hizmet süresine göre)' : ''}';
             return AlertDialog(
               title: const Text('Randevu Kartı'),
               content: SingleChildScrollView(
@@ -6445,7 +6523,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
                             'operationsCount': operationsToSave.length,
                           });
                           final saved = await _saveReservation(
-                            selection: selection,
+                            selection: effectiveSelection(),
                             studentData: data,
                             operations: operationsToSave,
                             sendReservationInfo: sendReservationInfo,
@@ -6478,9 +6556,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
 
     await _disposeReservationDrafts(operationEntries, removedEntries);
 
-    if (result == true) {
-      return;
-    }
+    return result == true;
   }
 
   Future<void> _confirmDeleteReservation(_ReservationEntry entry) async {
@@ -6495,8 +6571,11 @@ class _DanisanProfilState extends State<DanisanProfil> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Randevu Silinsin mi?'),
-        content: const Text('Bu randevuyu silmek istediğinize emin misiniz?'),
+        title: const Text('Randevu iptal edilsin mi?'),
+        content: const Text(
+          'Randevu takvimden kalkar ve saat yeniden boşalır. '
+          'Kayıt geçmişte "iptal" olarak saklanır.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -6504,7 +6583,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Sil'),
+            child: const Text('İptal et'),
           ),
         ],
       ),
@@ -6518,13 +6597,13 @@ class _DanisanProfilState extends State<DanisanProfil> {
       await AdminReservationService().save(orgId: (kurum.data['kurumkodu'] ?? '').toString(), customerId: widget.id, reservationId: entry.id, update: true, payload: {}, action: 'remove');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Randevu silindi.')),
+          const SnackBar(content: Text('Randevu iptal edildi.')),
         );
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Randevu silinemedi: ${friendlyError(error)}')),
+          SnackBar(content: Text('Randevu iptal edilemedi: ${friendlyError(error)}')),
         );
       }
     }
@@ -7591,6 +7670,7 @@ class _DanisanProfilState extends State<DanisanProfil> {
             defaultUserName: defaultUserName.isEmpty ? null : defaultUserName,
             malzemeKullan: malzemeKullan,
             malzemeler: malzemeler,
+            durationMinutes: (data['sureDakika'] as num?)?.toInt() ?? 0,
           ),
         );
       }
@@ -8976,8 +9056,11 @@ class _OperationOption {
     this.packageUnlimited,
     this.malzemeKullan = false,
     this.malzemeler = const [],
+    this.durationMinutes = 0,
   });
 
+  /// Hizmet süresi (dk); randevu bitişini en az bu kadar uzatır.
+  final int durationMinutes;
   final String id;
   final String name;
   final String categoryId;

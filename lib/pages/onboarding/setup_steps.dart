@@ -65,12 +65,12 @@ class SetupTeamStep extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const SetupHint(
-        'Her çalışan kendi e-posta ve şifresiyle giriş yapar. Personel eklerken yalnız ihtiyaç duyduğu yetkileri verin; örneğin ödeme alma, fiyat görme veya tüm randevuları görme.',
+        'Personelinizi takvimde görmek için eklemeniz yeterli. Uygulamaya kendisi girecekse "Giriş hesabı oluştur" seçeneğini açın ve yalnız ihtiyaç duyduğu yetkileri verin; örneğin ödeme alma, fiyat görme veya tüm randevuları görme.',
       ),
       Text(
         staffCount <= 1
             ? 'Şu an yalnız siz varsınız. Tek başınıza çalışıyorsanız bu adımı hemen geçebilirsiniz; ekibinizi daha sonra da ekleyebilirsiniz.'
-            : '$staffCount aktif kullanıcı var. Yetkilerini şimdi ya da daha sonra kontrol edebilirsiniz.',
+            : '$staffCount personel var. Yetkilerini şimdi ya da daha sonra kontrol edebilirsiniz.',
       ),
       const SizedBox(height: 8),
       OutlinedButton.icon(

@@ -590,9 +590,14 @@ class _DetayliAraState extends State<DetayliAra> {
     final hasActivePackage = _studentsWithActivePackages.contains(id);
     final lastOperationDate = _readLastOperationDate(danisan);
     final registerDate = _readRegistrationDate(danisan);
+    // İşlemi olmayan müşteride kayıt tarihi "son işlem" diye gösterilmez.
+    final hasOperation = _readDateValue(danisan['sonislemtarihi']) != null ||
+        _readDateValue(danisan['sonIslemTarihi']) != null;
     final dateLabel = _sortMode == _sortByRegisterDate
         ? _formatDateLabel(registerDate)
-        : _formatDateLabel(lastOperationDate);
+        : hasOperation
+        ? _formatDateLabel(lastOperationDate)
+        : 'Henüz yok';
     final dateTitle = _sortMode == _sortByRegisterDate ? 'Kayıt' : 'Son işlem';
     final firstInitial = adi.isNotEmpty
         ? adi.characters.first.toUpperCase()
@@ -626,11 +631,11 @@ class _DetayliAraState extends State<DetayliAra> {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(phone.isEmpty ? '-' : phone),
+            Text(phone.isEmpty ? '-' : formatPhoneForDisplay(phone)),
             Text('$dateTitle: $dateLabel'),
             if (gender.isNotEmpty)
               Text(
-                gender,
+                displayPersonName(gender),
                 style: TextStyle(color: context.colors.onSurfaceVariant),
               ),
             Text(

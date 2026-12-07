@@ -71,3 +71,17 @@ String toTitleCaseTr(String input) {
       })
       .join(' ');
 }
+
+/// Eski kayıtlarda tümü büyük harf saklanan adları ("ZEYNEP KAYA") okunur gösterir;
+/// kullanıcının yazdığı karışık harfli adlara dokunmaz.
+String displayPersonName(String name) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return trimmed;
+  final hasLower = RegExp(r'[a-zçğıöşü]').hasMatch(trimmed);
+  if (hasLower) return trimmed;
+  final lowered = trimmed
+      .replaceAll('İ', 'i')
+      .replaceAll('I', 'ı')
+      .toLowerCase();
+  return toTitleCaseTr(lowered);
+}

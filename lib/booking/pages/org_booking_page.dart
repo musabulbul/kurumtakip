@@ -1860,7 +1860,8 @@ class _StaffStep extends StatelessWidget {
                 const SizedBox(width: 4),
                 Expanded(
                   child: _StepHeader(
-                    index: 3,
+                    // Personel seçimi üstteki adım çubuğunda "Hizmet" adımına aittir.
+                    index: 2,
                     title: controller.selectedService != null
                         ? '${controller.selectedService!.name} — Personel'
                         : 'Personel seçin',
@@ -2177,7 +2178,11 @@ class _DateTimeStepState extends State<_DateTimeStep> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  'Seçilen tarih için uygun saat bulunamadı.',
+                  // Bugün için boş saat çoğu zaman "en az X saat önceden" kuralı yüzünden yoktur.
+                  DateUtils.isSameDay(widget.controller.selectedDate, DateTime.now())
+                      ? 'Bugün için alınabilecek saat kalmadı. Randevular birkaç saat '
+                            'önceden alınabildiği için lütfen başka bir gün seçin.'
+                      : 'Bu gün için boş saat yok. Lütfen başka bir gün seçin.',
                   style: TextStyle(color: cs.onSurfaceVariant),
                 ),
               )
@@ -2414,7 +2419,8 @@ class _SuccessStep extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  'Randevu No: ${controller.createdBookingId}',
+                  // Uzun teknik kimlik yerine kısa, okunur bir kod.
+                  'Randevu kodu: ${shortBookingCode(controller.createdBookingId)}',
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     color: cs.onPrimaryContainer,
@@ -3015,4 +3021,11 @@ class _ErrorBox extends StatelessWidget {
       child: Text(message, style: TextStyle(color: cs.onErrorContainer)),
     );
   }
+}
+
+/// "request_4ce298…358" → "981358": müşteriye gösterilecek kısa kod.
+String shortBookingCode(String? id) {
+  final clean = (id ?? '').replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+  if (clean.length <= 6) return clean.toUpperCase();
+  return clean.substring(clean.length - 6).toUpperCase();
 }

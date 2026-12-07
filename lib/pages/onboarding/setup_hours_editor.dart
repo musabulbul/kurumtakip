@@ -163,10 +163,16 @@ class _SetupHoursEditorState extends State<SetupHoursEditor> {
             runSpacing: 4,
             children: [
               SizedBox(
-                width: 150,
+                // Anahtar ~60 px kaplar; "Cumartesi" tek satırda kalmalı.
+                width: 190,
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(_names[i - 1]),
+                  title: Text(
+                    _names[i - 1],
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
+                  ),
                   value: _days['$i']['isOpen'] == true,
                   onChanged: (v) {
                     setState(

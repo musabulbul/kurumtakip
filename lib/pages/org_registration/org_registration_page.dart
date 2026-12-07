@@ -716,6 +716,9 @@ class _OrgRegistrationPageState extends State<OrgRegistrationPage> {
       decoration: InputDecoration(
         labelText: 'Şifre',
         hintText: 'En az 6 karakter',
+        // İpucu alan boşken de görünsün (H5).
+        helperText: 'En az 6 karakter',
+        helperStyle: const TextStyle(color: Colors.white70, fontSize: 11),
         labelStyle: const TextStyle(color: Colors.white70, fontSize: 13),
         hintStyle: TextStyle(
           color: Colors.white.withValues(alpha: 0.35),

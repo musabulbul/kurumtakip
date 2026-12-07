@@ -13,8 +13,8 @@ class BookingSlot {
 
   Map<String, dynamic> toMap() {
     return {
-      'start': start.toIso8601String(),
-      'end': end.toIso8601String(),
+      'start': start.toUtc().toIso8601String(),
+      'end': end.toUtc().toIso8601String(),
       if (mekanId != null) 'mekanId': mekanId,
     };
   }
@@ -76,8 +76,9 @@ class BookingDraft {
       'serviceId': serviceId,
       'serviceName': serviceName,
       'bookingDate': bookingDate.toIso8601String(),
-      'startTime': startTime.toIso8601String(),
-      'endTime': endTime.toIso8601String(),
+      // UTC gönderilir: saat dilimsiz ISO metnini sunucu (UTC) yanlış yorumluyordu.
+      'startTime': startTime.toUtc().toIso8601String(),
+      'endTime': endTime.toUtc().toIso8601String(),
       'source': source,
       'notes': notes,
       'staffId': staffId,

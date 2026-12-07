@@ -35,6 +35,20 @@ export function dayStartInZone(dayKey, timeZone) {
   return new Date(guess);
 }
 
+// Parses an ISO time; one without an offset ("2026-12-08T12:00:00") is a wall-clock
+// time in timeZone, not in the server's own zone (Cloud Run runs in UTC).
+export function parseBookingTime(value, timeZone) {
+  if (!value) return null;
+  const text = String(value).trim();
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(text);
+  if (m) {
+    const minutes = Number(m[2]) * 60 + Number(m[3]);
+    return new Date(dayStartInZone(m[1], timeZone).getTime() + minutes * 60000 + Number(m[4] || 0) * 1000);
+  }
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export function fitsWorkingHours(time, workingHours) {
   if (!time.sameDay || (workingHours.closedDates || []).includes(time.dayKey)) return false;
   const day = workingHours[String(time.weekday)] || {};

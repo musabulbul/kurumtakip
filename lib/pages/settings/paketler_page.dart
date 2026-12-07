@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/money_format.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -793,7 +794,7 @@ class _PaketlerPageState extends State<PaketlerPage> {
                       [
                         dateLabel,
                         if (item.description.isNotEmpty) item.description,
-                        'Fiyat: ${_formatPrice(item.price)} TL',
+                        'Fiyat: ${formatAmount(item.price)} TL',
                       ].join(' • '),
                     ),
                     if (operationsSummary.isNotEmpty)

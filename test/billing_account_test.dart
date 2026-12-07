@@ -33,6 +33,7 @@ Map<String, dynamic> _account({bool planActive = true, bool ai = false}) => {
       'plan': 'mini',
       'name': 'Mini paket (1 yıl)',
       'price': 2388,
+      'months': 12,
     },
     {
       'code': 'standart_yearly',
@@ -46,7 +47,8 @@ Map<String, dynamic> _account({bool planActive = true, bool ai = false}) => {
       'kind': 'ai',
       'plan': null,
       'name': 'Mebs AI eklentisi (1 ay)',
-      'price': 399,
+      'price': 499,
+      'months': 1,
     },
   ],
   'orders': [
@@ -100,7 +102,7 @@ void main() {
         findsOneWidget,
       );
       final mini = tester.widget<OutlinedButton>(
-        find.widgetWithText(OutlinedButton, 'Mini paket (1 yıl) · 2.388 TL'),
+        find.widgetWithText(OutlinedButton, 'Mini paket (1 yıl) · 2.388 TL (aylık 199 TL)'),
       );
       final standart = tester.widget<OutlinedButton>(
         find.widgetWithText(
@@ -139,7 +141,7 @@ void main() {
       final ai = tester.widget<OutlinedButton>(
         find.widgetWithText(
           OutlinedButton,
-          'Mebs AI eklentisi (1 ay) · 399 TL (web)',
+          'Mebs AI eklentisi (1 ay) · 499 TL (web)',
         ),
       );
       expect(ai.onPressed, isNull);

@@ -1,10 +1,14 @@
 // Single source of truth for purchasable items. Prices follow the approved sales
-// content (mebs_ai_platform sales-prompt): Mini 199 TL and Standart 499 TL per
-// month billed yearly, Mebs AI 399 TL per month. Kurumsal is quoted, not sold here.
+// content (mebs_ai_platform sales-prompt): the discount is for yearly purchase.
+// Monthly: Mini 349, Standart 699, Mebs AI 499 TL. Yearly (per month): Mini 199,
+// Standart 499, Mebs AI 399 TL. Kurumsal is quoted, not sold here.
 export const CATALOG = Object.freeze({
+  mini_monthly: { code: 'mini_monthly', kind: 'plan', plan: 'mini', name: 'Mini paket (1 ay)', price: 349, months: 1 },
   mini_yearly: { code: 'mini_yearly', kind: 'plan', plan: 'mini', name: 'Mini paket (1 yıl)', price: 2388, months: 12 },
+  standart_monthly: { code: 'standart_monthly', kind: 'plan', plan: 'standart', name: 'Standart paket (1 ay)', price: 699, months: 1 },
   standart_yearly: { code: 'standart_yearly', kind: 'plan', plan: 'standart', name: 'Standart paket (1 yıl)', price: 5988, months: 12 },
-  ai_monthly: { code: 'ai_monthly', kind: 'ai', name: 'Mebs AI eklentisi (1 ay)', price: 399, months: 1 },
+  ai_monthly: { code: 'ai_monthly', kind: 'ai', name: 'Mebs AI eklentisi (1 ay)', price: 499, months: 1 },
+  ai_yearly: { code: 'ai_yearly', kind: 'ai', name: 'Mebs AI eklentisi (1 yıl)', price: 4788, months: 12 },
 });
 export const PLAN_NAMES = Object.freeze({ mini: 'Mini', standart: 'Standart', kurumsal: 'Kurumsal' });
 export const AI_MONTHLY_WHATSAPP_REPLIES = 1000;

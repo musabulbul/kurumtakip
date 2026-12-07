@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:kurum_takip/utils/money_format.dart';
+import 'package:kurum_takip/utils/reservation_status.dart';
 
 class OperationalOverview extends StatefulWidget {
   const OperationalOverview({
@@ -14,77 +16,87 @@ class OperationalOverview extends StatefulWidget {
 }
 
 class _OperationalOverviewState extends State<OperationalOverview> {
-  late Future<List<num>> _future = _load();
-  Future<List<num>> _load() async {
+  late Future<List<num?>> _future = _load();
+
+  /// Her özet ayrı yüklenir: biri başarısız olursa (ör. eksik indeks) diğerleri yine görünür.
+  Future<num?> _safe(String label, Future<num?> Function() query) async {
+    try {
+      return await query();
+    } catch (error) {
+      debugPrint('Özet "$label" yüklenemedi: $error');
+      return null;
+    }
+  }
+
+  Future<List<num?>> _load() async {
     final db = FirebaseFirestore.instance,
         org = db.collection('kurumlar').doc(widget.orgId);
     final today = DateUtils.dateOnly(DateTime.now()),
-        tomorrow = DateUtils.dateOnly(
-          DateTime.now(),
-        ).add(const Duration(days: 1));
+        tomorrow = today.add(const Duration(days: 1)),
+        yesterday = today.subtract(const Duration(days: 1));
     final payments = db
         .collectionGroup('odemeler')
         .where('kurumId', isEqualTo: widget.orgId);
-    final dayBookings = org
-        .collection('rezervasyonlar')
-        .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(today))
-        .where('date', isLessThan: Timestamp.fromDate(tomorrow));
-    final results = await Future.wait([
-      dayBookings.count().get(),
-      payments
-          .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(today))
-          .where('createdAt', isLessThan: Timestamp.fromDate(tomorrow))
-          .aggregate(sum('amount'))
-          .get(),
-      org
-          .collection('danisanlar')
-          .where('bakiye', isGreaterThan: 0)
-          .aggregate(sum('bakiye'))
-          .get(),
-      org
-          .collection('stokUrunler')
-          .where('stok', isLessThanOrEqualTo: 5)
-          .count()
-          .get(),
-      org
-          .collection('tuketimUrunler')
-          .where('stok', isLessThanOrEqualTo: 5)
-          .count()
-          .get(),
-      payments
-          .where(
-            'createdAt',
-            isGreaterThanOrEqualTo: Timestamp.fromDate(
-              today.subtract(const Duration(days: 1)),
-            ),
-          )
-          .where('createdAt', isLessThan: Timestamp.fromDate(today))
-          .aggregate(sum('amount'))
-          .get(),
+    Future<num?> paymentsBetween(DateTime from, DateTime to) async =>
+        (await payments
+                .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(from))
+                .where('createdAt', isLessThan: Timestamp.fromDate(to))
+                .aggregate(sum('amount'))
+                .get())
+            .getSum('amount') ??
+        0;
+    return Future.wait([
+      _safe('randevu', () async {
+        final snap = await org
+            .collection('rezervasyonlar')
+            .where('date', isGreaterThanOrEqualTo: Timestamp.fromDate(today))
+            .where('date', isLessThan: Timestamp.fromDate(tomorrow))
+            .get();
+        return snap.docs
+            .where((doc) {
+              final data = doc.data();
+              return !isCancelledReservationStatus(data['status']) &&
+                  data['status'] != 'blocked' &&
+                  data['customerId'] != '__blocked__';
+            })
+            .length;
+      }),
+      _safe('bugünkü tahsilat', () => paymentsBetween(today, tomorrow)),
+      _safe('açık alacak', () async =>
+          (await org
+                  .collection('danisanlar')
+                  .where('bakiye', isGreaterThan: 0)
+                  .aggregate(sum('bakiye'))
+                  .get())
+              .getSum('bakiye') ??
+          0),
+      _safe('kritik stok', () async {
+        final counts = await Future.wait([
+          org.collection('stokUrunler').where('stok', isLessThanOrEqualTo: 5).count().get(),
+          org.collection('tuketimUrunler').where('stok', isLessThanOrEqualTo: 5).count().get(),
+        ]);
+        return (counts[0].count ?? 0) + (counts[1].count ?? 0);
+      }),
+      _safe('dünkü tahsilat', () => paymentsBetween(yesterday, today)),
     ]);
-    return [
-      results[0].count ?? 0,
-      results[1].getSum('amount') ?? 0,
-      results[2].getSum('bakiye') ?? 0,
-      (results[3].count ?? 0) + (results[4].count ?? 0),
-      results[5].getSum('amount') ?? 0,
-    ];
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<num>>(
+  Widget build(BuildContext context) => FutureBuilder<List<num?>>(
     future: _future,
     builder: (context, snapshot) {
-      if (snapshot.hasError)
+      if (snapshot.hasError || (snapshot.hasData && snapshot.data!.every((v) => v == null))) {
         return TextButton.icon(
           onPressed: () => setState(() => _future = _load()),
           icon: const Icon(Icons.refresh),
           label: const Text('Özet yüklenemedi. Yeniden dene'),
         );
-      if (!snapshot.hasData)
+      }
+      if (!snapshot.hasData) {
         return const LinearProgressIndicator(
           semanticsLabel: 'Kurum özeti yükleniyor',
         );
+      }
       final data = snapshot.data!;
       final labels = [
         'Bugünkü randevu',
@@ -93,6 +105,12 @@ class _OperationalOverviewState extends State<OperationalOverview> {
         'Kritik stok (≤5)',
         'Dünkü tahsilat',
       ];
+      String valueText(int index) {
+        final value = data[index];
+        if (value == null) return '—';
+        return index == 0 || index == 3 ? '$value' : formatTl(value);
+      }
+
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Wrap(
@@ -116,9 +134,7 @@ class _OperationalOverviewState extends State<OperationalOverview> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          index == 0 || index == 3
-                              ? '${data[index]}'
-                              : '${data[index].toStringAsFixed(2)} TL',
+                          valueText(index),
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ],

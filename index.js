@@ -13,7 +13,7 @@ import { initializeApp, getApps } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getAuth } from 'firebase-admin/auth';
 import { newSessionToken, sessionTokenHash, sessionMatches, sessionOwnsCustomer } from './server/booking_session.js';
-import { reservationConflicts, localBookingTime, fitsWorkingHours, staffCanWork, packageAllowsBooking, reservedPackageSessions, requestedPackageGroups, consumeUnreservedPackageSession, patchOperationMaterials, dayStartInZone } from './server/booking_rules.js';
+import { reservationConflicts, localBookingTime, fitsWorkingHours, staffCanWork, packageAllowsBooking, reservedPackageSessions, requestedPackageGroups, consumeUnreservedPackageSession, patchOperationMaterials, dayStartInZone, parseBookingTime } from './server/booking_rules.js';
 import { OAuth2Client } from 'google-auth-library';
 import { jobAuthorization } from './server/job_authorization.js';
 import { installSecureRoutes, publicServices, normalizeRole } from './server/secure_routes.js';
@@ -1781,8 +1781,8 @@ app.post('/booking/create', async (req, res) => {
   }
 
   const bookingDate = parseIsoDate(body.bookingDate);
-  const startTime = parseIsoDate(body.startTime);
-  const endTime = parseIsoDate(body.endTime);
+  const startTime = parseBookingTime(body.startTime, DEFAULT_TIME_ZONE);
+  const endTime = parseBookingTime(body.endTime, DEFAULT_TIME_ZONE);
 
   if (
     !orgId || orgId.includes('/') ||
@@ -2183,7 +2183,10 @@ app.post('/admin/packages/use', async (req, res) => {
         operationCategoryId: definition.categoryId || '', operationCategoryName: definition.categoryName || '',
         locationName: location.data().adi || '', locationId,
         assignedUserId: assignedId, assignedUserName: [assigned.data().adi, assigned.data().soyadi].filter(Boolean).join(' '),
-        performedById: actor.id, performedByName: [actorData.adi, actorData.soyadi].filter(Boolean).join(' '),
+        // The selected staff member did the session (performance reports count it);
+        // the signed-in user only recorded it.
+        performedById: assignedId, performedByName: [assigned.data().adi, assigned.data().soyadi].filter(Boolean).join(' '),
+        recordedById: actor.id, recordedByName: [actorData.adi, actorData.soyadi].filter(Boolean).join(' '),
         note: String(payload.note || '').slice(0, 2000), paketId: packageId,
         paketAdi: pkg.data().paketAdi || '', paketKodu: pkg.data().paketKodu || '', completedAt: now,
       });

@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/money_format.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -24,7 +25,7 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
     'Fatura',
     'Tamir-Bakım',
     'Personel',
-    'Makine -Techizat',
+    'Makine-Teçhizat',
     'Tüketim Malzemesi',
     'Gıda',
     'Satış Ürünü',
@@ -465,7 +466,7 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
               ),
             ),
             Text(
-              'Toplam: ${_formatPrice(totalAmount)} TL',
+              'Toplam: ${formatAmount(totalAmount)} TL',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ],
@@ -500,7 +501,7 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
                 ),
               ),
               Text(
-                '${_formatPrice(entry.amount)} TL',
+                '${formatAmount(entry.amount)} TL',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -848,7 +849,7 @@ class _GiderlerRaporuPageState extends State<GiderlerRaporuPage> {
               e.title.isNotEmpty ? e.title : 'Gider',
               e.typeLabel,
               e.paymentTypeLabel,
-              '${_formatPrice(e.amount)} TL',
+              '${formatAmount(e.amount)} TL',
               e.paidByName,
               e.createdAt != null
                   ? DateFormat('dd.MM.yyyy HH:mm').format(e.createdAt!)

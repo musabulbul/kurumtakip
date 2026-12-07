@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/text_utils.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -270,7 +271,8 @@ class _KullanicilarState extends State<Kullanicilar> {
                   .map(
                     (value) => DropdownMenuItem<String>(
                       value: value,
-                      child: Text(value),
+                      // "ROL" yalnız iç değer; kullanıcı "Tümü" görür.
+                      child: Text(value == "ROL" ? 'Tümü' : toTitleCaseTr(value.toLowerCase())),
                     ),
                   )
                   .toList(),
@@ -387,7 +389,7 @@ class _KullanicilarState extends State<Kullanicilar> {
               child: Text(initials),
             ),
             title: Text(
-              "${item['adi']} ${item['soyadi']}",
+              displayPersonName("${item['adi']} ${item['soyadi']}"),
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 color: isPasif ? context.colors.onSurfaceVariant : null,

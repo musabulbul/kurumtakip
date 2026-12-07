@@ -100,17 +100,18 @@ class _PriceImportPageState extends State<PriceImportPage> {
 
   /// New rows (photo, file or catalog) join the list; same names are skipped
   /// so ticks and prices already entered are kept.
-  void _addRows(List<PriceRow> rows) {
-    final seen = _rows.map((r) => r.name.trim().toLowerCase()).toSet();
-    final fresh = [
-      for (final r in rows)
-        if (seen.add(r.name.trim().toLowerCase())) r,
-    ];
-    markExisting(fresh, widget.existingServices);
-    _rows = [..._rows, ...fresh];
-    _assignRooms(fresh);
+  /// Aynı adlı satırlar yeniden eklenmez; dosyadaki fiyat ve süre mevcut
+  /// satıra işlenir ve satır seçilir (H12).
+  ({int added, int updated}) _addRows(List<PriceRow> rows) {
+    markExisting(rows, widget.existingServices);
+    final before = _rows.length;
+    final merged = [..._rows];
+    final result = mergePriceRows(merged, rows);
+    _rows = merged;
+    _assignRooms(_rows.sublist(before));
     _generation++;
     _showErrors = false;
+    return result;
   }
 
   void _assignRooms(List<PriceRow> rows) {
@@ -144,7 +145,18 @@ class _PriceImportPageState extends State<PriceImportPage> {
     });
     try {
       final rows = await load();
-      if (rows != null && mounted) setState(() => _addRows(rows));
+      if (rows != null && mounted) {
+        late ({int added, int updated}) result;
+        setState(() => result = _addRows(rows));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${rows.length} hizmet okundu: ${result.added} yeni eklendi, '
+              '${result.updated} mevcut satır fiyat/süreyle güncellendi.',
+            ),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         setState(

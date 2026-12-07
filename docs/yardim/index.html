@@ -3,785 +3,397 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kurum Takip – Kullanıcı Kılavuzu</title>
+  <title>Mebs – Kullanıcı Kılavuzu</title>
+  <meta name="description" content="Mebs kurum yönetimi ve online randevu uygulamasının kullanıcı kılavuzu." />
   <style>
     :root {
-      --red: #e53935;
-      --red-dark: #b71c1c;
-      --red-light: #ffebee;
-      --gray-100: #f5f5f5;
-      --gray-200: #eeeeee;
-      --gray-400: #bdbdbd;
-      --gray-600: #757575;
-      --gray-800: #424242;
-      --gray-900: #212121;
-      --sidebar-w: 260px;
-      --header-h: 56px;
+      --brand: #9c0f48;
+      --brand-dark: #6d0a32;
+      --brand-light: #fdeef3;
+      --ink: #231a1e;
+      --muted: #6b5f64;
+      --line: #eadde2;
+      --bg-soft: #fbf6f8;
+      --ok: #1b7a43;
+      --warn: #9a5b00;
+      --sidebar-w: 280px;
+      --header-h: 58px;
     }
-
     * { box-sizing: border-box; margin: 0; padding: 0; }
-
+    html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-h) + 16px); }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      font-size: 15px;
-      color: var(--gray-900);
-      background: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 16px; line-height: 1.6; color: var(--ink); background: #fff;
     }
-
-    /* ── HEADER ── */
     header {
-      position: fixed;
-      top: 0; left: 0; right: 0;
-      height: var(--header-h);
-      background: var(--red);
-      color: #fff;
-      display: flex;
-      align-items: center;
-      padding: 0 20px;
-      z-index: 100;
-      box-shadow: 0 2px 6px rgba(0,0,0,.2);
-      gap: 14px;
+      position: fixed; inset: 0 0 auto 0; height: var(--header-h);
+      background: var(--brand); color: #fff; display: flex; align-items: center;
+      gap: 12px; padding: 0 20px; z-index: 10; box-shadow: 0 2px 8px rgba(0,0,0,.15);
     }
-    header .logo { font-size: 20px; font-weight: 700; letter-spacing: -.3px; }
-    header .sub  { font-size: 13px; opacity: .85; }
-    #menu-toggle {
-      display: none;
-      background: none;
-      border: none;
-      color: #fff;
-      font-size: 22px;
-      cursor: pointer;
-      margin-right: 4px;
+    header .logo { font-weight: 700; font-size: 20px; letter-spacing: .2px; }
+    header .sub { opacity: .85; font-size: 14px; }
+    header input {
+      margin-left: auto; width: min(320px, 45vw); padding: 8px 12px; border-radius: 8px;
+      border: 0; font-size: 14px;
     }
-
-    /* ── LAYOUT ── */
-    .layout {
-      display: flex;
-      margin-top: var(--header-h);
-      min-height: calc(100vh - var(--header-h));
+    #menu-toggle { display: none; background: none; border: 0; color: #fff; font-size: 24px; cursor: pointer; }
+    .layout { display: flex; padding-top: var(--header-h); }
+    nav {
+      position: fixed; top: var(--header-h); bottom: 0; left: 0; width: var(--sidebar-w);
+      overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg-soft); padding: 16px 0;
     }
-
-    /* ── SIDEBAR ── */
-    aside {
-      width: var(--sidebar-w);
-      flex-shrink: 0;
-      background: var(--gray-100);
-      border-right: 1px solid var(--gray-200);
-      position: fixed;
-      top: var(--header-h);
-      bottom: 0;
-      overflow-y: auto;
-      padding: 12px 0 40px;
-      transition: transform .25s ease;
-    }
-    aside .section-label {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .8px;
-      color: var(--gray-600);
-      padding: 16px 18px 4px;
-    }
-    aside a {
-      display: block;
-      padding: 8px 18px 8px 22px;
-      text-decoration: none;
-      color: var(--gray-800);
-      font-size: 14px;
-      border-left: 3px solid transparent;
-      transition: background .15s, border-color .15s;
-    }
-    aside a:hover  { background: var(--gray-200); }
-    aside a.active { background: var(--red-light); border-left-color: var(--red); color: var(--red-dark); font-weight: 600; }
-
-    /* ── MAIN CONTENT ── */
-    main {
-      margin-left: var(--sidebar-w);
-      flex: 1;
-      padding: 40px 48px 80px;
-      max-width: 860px;
-    }
-
-    /* sections */
-    .section { display: none; }
-    .section.active { display: block; }
-
-    h1 { font-size: 26px; font-weight: 700; margin-bottom: 6px; color: var(--gray-900); }
-    .page-subtitle { color: var(--gray-600); margin-bottom: 32px; font-size: 15px; }
-    h2 { font-size: 19px; font-weight: 600; margin: 36px 0 12px; color: var(--gray-900); border-bottom: 2px solid var(--gray-200); padding-bottom: 6px; }
-    h3 { font-size: 16px; font-weight: 600; margin: 24px 0 8px; color: var(--gray-800); }
-    p  { line-height: 1.7; color: var(--gray-800); margin-bottom: 10px; }
-    ul, ol { padding-left: 22px; margin-bottom: 12px; }
-    li { line-height: 1.8; color: var(--gray-800); }
-    strong { color: var(--gray-900); }
-
-    /* steps */
-    .steps { counter-reset: step; margin: 16px 0; }
-    .step {
-      display: flex;
-      gap: 14px;
-      margin-bottom: 14px;
-      align-items: flex-start;
-    }
-    .step-num {
-      counter-increment: step;
-      flex-shrink: 0;
-      width: 28px; height: 28px;
-      background: var(--red);
-      color: #fff;
-      border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 13px; font-weight: 700;
-    }
-    .step-body { flex: 1; padding-top: 4px; }
-    .step-body strong { display: block; margin-bottom: 2px; }
-
-    /* callout boxes */
-    .tip, .warning, .info {
-      padding: 12px 16px;
-      border-radius: 6px;
-      margin: 16px 0;
-      font-size: 14px;
-      line-height: 1.6;
-    }
-    .tip     { background: #e8f5e9; border-left: 4px solid #43a047; }
-    .warning { background: #fff8e1; border-left: 4px solid #ffa000; }
-    .info    { background: #e3f2fd; border-left: 4px solid #1e88e5; }
-    .tip::before     { content: "✅ "; font-weight: 700; }
-    .warning::before { content: "⚠️ "; font-weight: 700; }
-    .info::before    { content: "ℹ️ "; font-weight: 700; }
-
-    /* badge */
-    .badge {
-      display: inline-block;
-      background: var(--red);
-      color: #fff;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 10px;
-      margin-left: 6px;
-      vertical-align: middle;
-    }
-    .badge.green  { background: #43a047; }
-    .badge.orange { background: #ffa000; }
-    .badge.blue   { background: #1e88e5; }
-
-    /* card grid */
-    .card-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-      gap: 16px;
-      margin: 20px 0;
-    }
-    .card {
-      background: var(--gray-100);
-      border: 1px solid var(--gray-200);
-      border-radius: 8px;
-      padding: 18px 16px;
-      cursor: pointer;
-      transition: box-shadow .15s, border-color .15s;
-      text-decoration: none;
-      color: inherit;
-    }
-    .card:hover { box-shadow: 0 2px 12px rgba(0,0,0,.1); border-color: var(--red); }
-    .card .card-icon { font-size: 26px; margin-bottom: 8px; }
-    .card .card-title { font-weight: 600; font-size: 14px; }
-    .card .card-desc  { font-size: 13px; color: var(--gray-600); margin-top: 4px; }
-
-    /* table */
-    table { width: 100%; border-collapse: collapse; margin: 12px 0 20px; font-size: 14px; }
-    th { background: var(--gray-100); text-align: left; padding: 8px 12px; font-weight: 600; border: 1px solid var(--gray-200); }
-    td { padding: 8px 12px; border: 1px solid var(--gray-200); vertical-align: top; }
-    tr:nth-child(even) td { background: var(--gray-100); }
-
-    /* divider */
-    hr { border: none; border-top: 1px solid var(--gray-200); margin: 32px 0; }
-
-    /* responsive */
-    @media (max-width: 768px) {
+    nav a { display: block; color: var(--ink); text-decoration: none; padding: 6px 20px; font-size: 14px; }
+    nav a.h1 { font-weight: 700; margin-top: 10px; }
+    nav a.h2 { padding-left: 34px; color: var(--muted); }
+    nav a:hover, nav a.active { background: var(--brand-light); color: var(--brand-dark); }
+    main { margin-left: var(--sidebar-w); padding: 32px 48px 80px; max-width: 980px; }
+    h1 { font-size: 28px; color: var(--brand-dark); margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+    h1:first-of-type { border-top: 0; margin-top: 0; }
+    h2 { font-size: 20px; margin: 28px 0 8px; }
+    h3 { font-size: 16px; margin: 18px 0 6px; }
+    p, ul, ol { margin: 8px 0; }
+    ul, ol { padding-left: 24px; }
+    li { margin: 4px 0; }
+    .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; background: var(--bg-soft); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+    .note, .tip, .warn { border-radius: 10px; padding: 12px 16px; margin: 14px 0; border: 1px solid var(--line); }
+    .note { background: var(--bg-soft); }
+    .tip { background: #eef8f1; border-color: #cde9d6; }
+    .warn { background: #fff6e8; border-color: #f2ddb7; }
+    .tip strong, .warn strong, .note strong { display: block; margin-bottom: 2px; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 15px; }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: var(--bg-soft); }
+    .hero { background: var(--brand-light); border-radius: 14px; padding: 20px 24px; margin-bottom: 8px; }
+    .hero p { margin: 4px 0; }
+    .hidden { display: none !important; }
+    footer { margin-top: 56px; color: var(--muted); font-size: 14px; }
+    @media (max-width: 860px) {
       #menu-toggle { display: block; }
-      aside {
-        transform: translateX(-100%);
-        z-index: 90;
-        width: 80%;
-        max-width: 280px;
-      }
-      aside.open { transform: translateX(0); }
-      main { margin-left: 0; padding: 24px 20px 60px; }
-      .card-grid { grid-template-columns: 1fr 1fr; }
+      header .sub { display: none; }
+      nav { transform: translateX(-100%); transition: transform .2s; z-index: 9; width: 84vw; }
+      nav.open { transform: none; }
+      main { margin-left: 0; padding: 20px 18px 64px; }
     }
-
-    /* overlay */
-    #overlay {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,.35);
-      z-index: 89;
-    }
-    #overlay.show { display: block; }
+    @media print { header, nav { display: none; } main { margin: 0; } }
   </style>
 </head>
 <body>
-
 <header>
-  <button id="menu-toggle" onclick="toggleMenu()">☰</button>
-  <span class="logo">Kurum Takip</span>
+  <button id="menu-toggle" aria-label="İçindekileri aç">☰</button>
+  <span class="logo">Mebs</span>
   <span class="sub">Kullanıcı Kılavuzu</span>
+  <input id="search" type="search" placeholder="Kılavuzda ara…" aria-label="Kılavuzda ara" />
 </header>
-
-<div id="overlay" onclick="closeMenu()"></div>
-
 <div class="layout">
-
-  <!-- ── SIDEBAR ── -->
-  <aside id="sidebar">
-    <div class="section-label">Başlangıç</div>
-    <a href="#" onclick="showSection('giris')">🔐 Giriş Yapma</a>
-
-    <div class="section-label">Temel İşlemler</div>
-    <a href="#" onclick="showSection('arama')">🔍 Ana Ekran & Arama</a>
-    <a href="#" onclick="showSection('danisan')">👤 Danışan Yönetimi</a>
-    <a href="#" onclick="showSection('randevu')">📅 Randevular</a>
-    <a href="#" onclick="showSection('odeme')">💳 Ödemeler & Paketler</a>
-
-    <div class="section-label">Yönetici</div>
-    <a href="#" onclick="showSection('raporlar')">📊 Raporlar</a>
-    <a href="#" onclick="showSection('ayarlar')">⚙️ Ayarlar</a>
-    <a href="#" onclick="showSection('kullanicilar')">👥 Kullanıcı Yönetimi</a>
-    <a href="#" onclick="showSection('online')">🌐 Online Rezervasyon</a>
-    <a href="#" onclick="showSection('stok')">📦 Stok Takibi</a>
-  </aside>
-
-  <!-- ── MAIN ── -->
-  <main>
-
-    <!-- HOME (default) -->
-    <div class="section active" id="sec-home">
-      <h1>Kurum Takip Kılavuzu</h1>
-      <p class="page-subtitle">Uygulamanın tüm özelliklerini buradan öğrenebilirsiniz.</p>
-      <div class="card-grid">
-        <a class="card" href="#" onclick="showSection('giris')">
-          <div class="card-icon">🔐</div>
-          <div class="card-title">Giriş Yapma</div>
-          <div class="card-desc">Hesabınıza nasıl giriş yapacağınız</div>
-        </a>
-        <a class="card" href="#" onclick="showSection('arama')">
-          <div class="card-icon">🔍</div>
-          <div class="card-title">Ana Ekran & Arama</div>
-          <div class="card-desc">Danışan arama ve takvim kullanımı</div>
-        </a>
-        <a class="card" href="#" onclick="showSection('danisan')">
-          <div class="card-icon">👤</div>
-          <div class="card-title">Danışan Yönetimi</div>
-          <div class="card-desc">Danışan ekleme, düzenleme, profil</div>
-        </a>
-        <a class="card" href="#" onclick="showSection('randevu')">
-          <div class="card-icon">📅</div>
-          <div class="card-title">Randevular</div>
-          <div class="card-desc">Randevu oluşturma ve yönetimi</div>
-        </a>
-        <a class="card" href="#" onclick="showSection('odeme')">
-          <div class="card-icon">💳</div>
-          <div class="card-title">Ödemeler & Paketler</div>
-          <div class="card-desc">Ödeme alma, paket satışı</div>
-        </a>
-        <a class="card" href="#" onclick="showSection('raporlar')">
-          <div class="card-icon">📊</div>
-          <div class="card-title">Raporlar</div>
-          <div class="card-desc">Gelir, gider, işlem raporları</div>
-        </a>
-        <a class="card" href="#" onclick="showSection('ayarlar')">
-          <div class="card-icon">⚙️</div>
-          <div class="card-title">Ayarlar</div>
-          <div class="card-desc">Mekan, saat, hizmet tanımları</div>
-        </a>
-        <a class="card" href="#" onclick="showSection('kullanicilar')">
-          <div class="card-icon">👥</div>
-          <div class="card-title">Kullanıcı Yönetimi</div>
-          <div class="card-desc">Çalışan ekleme ve yetkilendirme</div>
-        </a>
-        <a class="card" href="#" onclick="showSection('online')">
-          <div class="card-icon">🌐</div>
-          <div class="card-title">Online Rezervasyon</div>
-          <div class="card-desc">Müşteri randevu portalı</div>
-        </a>
-        <a class="card" href="#" onclick="showSection('stok')">
-          <div class="card-icon">📦</div>
-          <div class="card-title">Stok Takibi</div>
-          <div class="card-desc">Ürün ve stok yönetimi</div>
-        </a>
-      </div>
-    </div>
-
-    <!-- ── GİRİŞ ── -->
-    <div class="section" id="sec-giris">
-      <h1>🔐 Giriş Yapma</h1>
-      <p class="page-subtitle">Uygulamaya giriş ve oturum yönetimi</p>
-
-      <h2>Uygulamaya Giriş</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>E-posta ve şifrenizi girin</strong>Yönetici tarafından oluşturulan hesap bilgilerinizi kullanın.</div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>"Beni Hatırla" seçeneğini işaretleyin</strong>Bir sonraki açılışta otomatik giriş yapılır.</div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Giriş Yap butonuna basın</strong>Başarılı girişin ardından ana ekrana yönlendirilirsiniz.</div></div>
-      </div>
-
-      <div class="warning">Şifrenizi unuttuysanız yönetici ile iletişime geçin. Firebase üzerinden şifre sıfırlama yapılabilir.</div>
-
-      <h2>Şifre Değiştirme</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Sol üstteki menü (☰) ikonuna dokunun</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>"Şifre Değiştir" seçeneğine tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Mevcut şifrenizi ve yeni şifrenizi girin</strong></div></div>
-      </div>
-
-      <h2>Çıkış Yapma</h2>
-      <p>Menü → <strong>Çıkış Yap</strong> seçeneğini kullanın. Uygulamayı tamamen kapatmak için <strong>Kapat</strong> seçeneğini kullanabilirsiniz.</p>
-    </div>
-
-    <!-- ── ANA EKRAN & ARAMA ── -->
-    <div class="section" id="sec-arama">
-      <h1>🔍 Ana Ekran & Arama</h1>
-      <p class="page-subtitle">Danışan arama, takvim ve mekan yönetimi</p>
-
-      <h2>Ekran Yapısı</h2>
-      <p>Ana ekran üç ana bölümden oluşur:</p>
-      <ul>
-        <li><strong>Üst kısım:</strong> Tarih seçici ve takvim</li>
-        <li><strong>Orta kısım:</strong> Mekan sekmeleri ve saat dilimleri</li>
-        <li><strong>Alt kısım:</strong> Danışan arama çubuğu</li>
-      </ul>
-
-      <h2>Danışan Arama</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Arama çubuğuna danışan adını veya telefonunu yazın</strong>Türkçe karakter farkı gözetmeksizin arama yapabilirsiniz (örn. "sahin" yazarak "Şahin"i bulabilirsiniz).</div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Listeden danışanı seçin</strong>Danışanın profil sayfasına geçiş yapılır.</div></div>
-      </div>
-
-      <div class="tip">Arama yaparken ad, soyad veya telefon numarasının bir kısmını yazmanız yeterlidir.</div>
-
-      <h2>Tarih Seçimi</h2>
-      <p>Ekranın üst kısmındaki tarih seçicide ileri/geri ok butonlarıyla gün değiştirebilirsiniz. Tarihe tıklayarak takvimden doğrudan seçim yapılabilir.</p>
-
-      <h2>Mekan Sekmeleri</h2>
-      <p>Birden fazla mekanınız varsa her mekan ayrı bir sekme olarak görünür. Sekmeye tıklayarak o mekana ait müsait saatleri ve rezervasyonları görürsünüz.</p>
-
-      <h2>Saat Dilimlerinden Randevu Oluşturma</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Bir mekan sekmesi seçin</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Müsait saat dilimine uzun basın veya tıklayın</strong>Birden fazla saat seçmek için arka arkaya tıklayabilirsiniz.</div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Danışan arama kutusundan danışanı seçin</strong>Seçim sonrası randevu oluşturma ekranı açılır.</div></div>
-      </div>
-
-      <h2>Sol Menü</h2>
-      <p>Sol üstteki ☰ ikonuyla menüye erişebilirsiniz:</p>
-      <table>
-        <tr><th>Menü Öğesi</th><th>Açıklama</th><th>Yetki</th></tr>
-        <tr><td>Kullanıcılar</td><td>Çalışanları görüntüle ve yönet</td><td><span class="badge">YÖNETİCİ</span></td></tr>
-        <tr><td>Ayarlar</td><td>Kurum ayarlarına erişim</td><td><span class="badge">YÖNETİCİ</span></td></tr>
-        <tr><td>Şifre Değiştir</td><td>Kişisel şifre güncellemesi</td><td>Tüm roller</td></tr>
-        <tr><td>Yardım</td><td>Bu kılavuz</td><td>Tüm roller</td></tr>
-        <tr><td>Çıkış Yap</td><td>Oturumu kapat</td><td>Tüm roller</td></tr>
-      </table>
-    </div>
-
-    <!-- ── DANIŞAN YÖNETİMİ ── -->
-    <div class="section" id="sec-danisan">
-      <h1>👤 Danışan Yönetimi</h1>
-      <p class="page-subtitle">Danışan ekleme, düzenleme ve profil yönetimi</p>
-
-      <h2>Yeni Danışan Ekleme</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Ana ekranda sağ alt köşedeki + butonuna basın</strong>veya arama çubuğuna yazarken "Yeni danışan ekle" seçeneğine tıklayın.</div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Zorunlu alanları doldurun</strong>Ad ve soyad girilmesi zorunludur.</div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>İsteğe bağlı bilgileri ekleyin</strong>Telefon, doğum tarihi, cinsiyet, adres.</div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Kaydet butonuna basın</strong></div></div>
-      </div>
-
-      <div class="tip">Telefon numarası girerken başında 0 olmadan yazın (örn. 5321234567).</div>
-
-      <h2>Danışan Profili</h2>
-      <p>Danışan profilinde şu bilgilere ve işlemlere erişebilirsiniz:</p>
-
-      <h3>Genel Bilgiler</h3>
-      <ul>
-        <li>Ad, soyad, telefon, e-posta, doğum tarihi, cinsiyet, adres</li>
-        <li>Sağ üst köşedeki kalem ikonuyla bilgileri düzenleyebilirsiniz</li>
-      </ul>
-
-      <h3>Rezervasyonlar Sekmesi</h3>
-      <ul>
-        <li>Danışana ait tüm geçmiş ve gelecek rezervasyonlar listelenir</li>
-        <li>Her rezervasyona tıklayarak detayları görebilir, düzenleyebilirsiniz</li>
-      </ul>
-
-      <h3>Ödemeler Sekmesi</h3>
-      <ul>
-        <li>Danışanın tüm ödemeleri ve hesap ekstresi</li>
-        <li>Bakiye durumu (borçlu/alacaklı)</li>
-      </ul>
-
-      <h3>Paketler Sekmesi</h3>
-      <ul>
-        <li>Satın alınan paketler ve kalan seans sayıları</li>
-      </ul>
-
-      <h3>Fotoğraflar Sekmesi</h3>
-      <ul>
-        <li>Danışana ait fotoğrafları görüntüleyin ve yükleyin</li>
-      </ul>
-
-      <h2>Danışan Bilgilerini Düzenleme</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Danışan profilini açın</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Sağ üstteki düzenleme ikonuna tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Bilgileri güncelleyip kaydedin</strong></div></div>
-      </div>
-
-      <h2>Fotoğraf Yükleme</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Danışan profili → Fotoğraflar sekmesine gidin</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>+ butonuna tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Galeriden veya kameradan fotoğraf seçin</strong></div></div>
-      </div>
-
-      <div class="info">Fotoğraflar Firebase Storage'da güvenli şekilde saklanır ve yalnızca yetkilendirilmiş kullanıcılar görebilir.</div>
-
-      <h2>Gelişmiş Arama</h2>
-      <p>Ana ekranda filtre ikonuna tıklayarak gelişmiş arama ekranına geçebilirsiniz. Buradan cinsiyet, paket durumu ve diğer kriterlere göre filtreleme yapılabilir.</p>
-    </div>
-
-    <!-- ── RANDEVULAR ── -->
-    <div class="section" id="sec-randevu">
-      <h1>📅 Randevular</h1>
-      <p class="page-subtitle">Randevu oluşturma, düzenleme ve takibi</p>
-
-      <h2>Randevu Oluşturma (Takvimden)</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Ana ekranda istediğiniz tarihe gidin</strong>Tarih seçicide ok butonlarıyla veya takvime tıklayarak tarih seçin.</div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Mekan sekmesini seçin</strong>Randevunun yapılacağı mekana ait sekmeye geçin.</div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Müsait saat dilimine tıklayın</strong>Birden fazla saat seçmek için arka arkaya tıklayın.</div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Arama kutusundan danışanı seçin</strong>İsim veya telefon ile arama yapın.</div></div>
-        <div class="step"><div class="step-num">5</div><div class="step-body"><strong>Hizmeti ve notları girin, kaydedin</strong></div></div>
-      </div>
-
-      <h2>Randevu Oluşturma (Danışan Profilinden)</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Danışan profilini açın</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Rezervasyonlar sekmesine gidin</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>+ butonuna tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Tarih, saat, mekan ve hizmet seçin</strong></div></div>
-        <div class="step"><div class="step-num">5</div><div class="step-body"><strong>Kaydedin</strong></div></div>
-      </div>
-
-      <h2>Randevu Düzenleme</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Danışan profili → Rezervasyonlar sekmesine gidin</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>İlgili randevuya tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Düzenle butonuna basın, değişiklik yapın ve kaydedin</strong></div></div>
-      </div>
-
-      <h2>Randevu İptali</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>İlgili randevuyu açın</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>İptal / Sil seçeneğine tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Onay ekranında işlemi onaylayın</strong></div></div>
-      </div>
-
-      <div class="warning">İptal edilen randevuya ait ödeme kaydı varsa ayrıca incelemeniz gerekebilir.</div>
-
-      <h2>Randevu Notları</h2>
-      <p>Her randevuya serbest metin olarak not eklenebilir. Bu notlar yalnızca yetkili kullanıcılar tarafından görülebilir.</p>
-
-      <h2>Çakışma Kontrolü</h2>
-      <p>Sistem aynı mekan ve saate ait çakışan randevularda uyarı verir. Müsait saatler takvimde farklı renkte gösterilir.</p>
-    </div>
-
-    <!-- ── ÖDEMELER & PAKETLER ── -->
-    <div class="section" id="sec-odeme">
-      <h1>💳 Ödemeler & Paketler</h1>
-      <p class="page-subtitle">Ödeme alma, paket satışı ve hesap yönetimi</p>
-
-      <h2>Ödeme Alma</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Danışan profilini açın</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Ödemeler sekmesine gidin</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>+ butonuna tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Tutar, ödeme türü ve tarihi girin</strong>Nakit, kredi kartı veya havale seçeneklerinden birini seçin.</div></div>
-        <div class="step"><div class="step-num">5</div><div class="step-body"><strong>Kaydedin</strong></div></div>
-      </div>
-
-      <h2>Hesap Ekstresi</h2>
-      <p>Danışan profili → Ödemeler sekmesinde tüm işlemler ve güncel bakiye görüntülenir.</p>
-      <ul>
-        <li><strong>Borçlu:</strong> Danışanın ödemesi gereken tutar var</li>
-        <li><strong>Alacaklı:</strong> Danışanın fazla ödeme yaptığı durum (avans)</li>
-      </ul>
-
-      <h2>Paket Satışı</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Danışan profili → Paketler sekmesine gidin</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>+ butonuna tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Satılacak paketi seçin</strong>Önceden Ayarlar → Paketler bölümünden tanımlanmış paketler listelenir.</div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Ödeme bilgilerini girin ve kaydedin</strong></div></div>
-      </div>
-
-      <h2>Paket Seansı Düşme</h2>
-      <p>Randevu oluşturulurken danışanın aktif paketi varsa seans sayısı otomatik düşürülebilir. Bu ayar randevu formunda seçilebilir.</p>
-
-      <div class="tip">Paket satmadan önce Ayarlar → Paketler bölümünden paketlerin tanımlı olduğundan emin olun.</div>
-
-      <h2>Ödeme Silme</h2>
-      <div class="warning">Ödeme kayıtları silindiğinde bakiye durumu değişir. Silmeden önce emin olun.</div>
-      <p>İlgili ödeme kaydına uzun basın veya sil ikonuna tıklayın.</p>
-    </div>
-
-    <!-- ── RAPORLAR ── -->
-    <div class="section" id="sec-raporlar">
-      <h1>📊 Raporlar</h1>
-      <p class="page-subtitle">İşlem, gelir ve gider raporları <span class="badge">YÖNETİCİ</span></p>
-
-      <div class="info">Raporlar bölümüne yalnızca YÖNETİCİ rolündeki kullanıcılar erişebilir.</div>
-
-      <h2>Raporlar Menüsüne Erişim</h2>
-      <p>Ana ekran → Alt navigasyon → <strong>Raporlar</strong> ikonuna tıklayın.</p>
-
-      <h2>İşlem Raporu</h2>
-      <p>Belirli bir tarih aralığında gerçekleştirilen tüm hizmet işlemlerini listeler.</p>
-      <ul>
-        <li>Tarih aralığı filtreleyebilirsiniz</li>
-        <li>Mekana veya hizmete göre filtreleme yapılabilir</li>
-        <li>Çalışan bazında görüntüleme mümkündür</li>
-        <li>Excel'e aktarım yapılabilir</li>
-      </ul>
-
-      <h2>Gelir Raporu (Ödemeler)</h2>
-      <p>Seçilen dönemde alınan tüm ödemeleri gösterir.</p>
-      <ul>
-        <li>Nakit / Kart / Havale kırılımı</li>
-        <li>Dönem toplamları</li>
-        <li>Danışan bazında detay</li>
-      </ul>
-
-      <h2>Gider Raporu</h2>
-      <p>Kurumun giderlerini takip etmek için kullanılır. Gider eklemek ve listelemek bu bölümden yapılır.</p>
-
-      <h2>Danışan Hesapları</h2>
-      <p>Tüm danışanların bakiye durumunu tek ekranda görüntüler. Borçlu danışanlar kırmızı, alacaklı danışanlar yeşil renkte gösterilir.</p>
-
-      <h2>Excel'e Aktarım</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>İlgili rapor ekranını açın</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Sağ üstteki paylaş / indir ikonuna tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Excel dosyası oluşturulur ve paylaşım menüsü açılır</strong></div></div>
-      </div>
-    </div>
-
-    <!-- ── AYARLAR ── -->
-    <div class="section" id="sec-ayarlar">
-      <h1>⚙️ Ayarlar</h1>
-      <p class="page-subtitle">Kurum ayarları ve tanımlamalar <span class="badge">YÖNETİCİ</span></p>
-
-      <div class="info">Ayarlar bölümüne yalnızca YÖNETİCİ rolündeki kullanıcılar erişebilir. Menü → Ayarlar yolu ile ulaşılır.</div>
-
-      <h2>Mekanlar</h2>
-      <p>Hizmet verilen fiziksel alanları (oda, koltuk, masa vb.) tanımlayın.</p>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Ayarlar → Mekanlar</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>+ butonuyla yeni mekan ekleyin</strong>İsim ve gerekiyorsa açıklama girin.</div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Kaydedin</strong>Mekan ana ekranda sekme olarak görünür.</div></div>
-      </div>
-      <div class="tip">Mekan silmeden önce o mekana ait tüm geçmiş randevuların tamamlandığından emin olun.</div>
-
-      <h2>Çalışma Saatleri</h2>
-      <p>Her gün için başlangıç ve bitiş saatlerini tanımlayın.</p>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Ayarlar → Çalışma Saatleri</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Her gün için başlangıç/bitiş saatini ayarlayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Kapalı günler için "Kapalı" seçeneğini işaretleyin</strong></div></div>
-      </div>
-
-      <h2>Hizmetler (İşlemler)</h2>
-      <p>Kurumunuzun sunduğu hizmetleri tanımlayın.</p>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Ayarlar → İşlemler / Hizmetler</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>+ butonuyla yeni hizmet ekleyin</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Hizmet adı, süresi ve fiyatını girin</strong></div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Kategoriye atayın (isteğe bağlı)</strong></div></div>
-        <div class="step"><div class="step-num">5</div><div class="step-body"><strong>Kaydedin</strong></div></div>
-      </div>
-
-      <h3>Hizmet Kategorileri</h3>
-      <p>Hizmetleri gruplamak için kategoriler oluşturabilirsiniz. Kategori listesi Ayarlar → Hizmet Kategorileri bölümünden yönetilir.</p>
-
-      <h2>Paketler</h2>
-      <p>Birden fazla seans içeren hizmet paketleri tanımlayın.</p>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Ayarlar → Paketler</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>+ butonuyla yeni paket ekleyin</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Paket adı, içerdiği hizmet, seans sayısı ve fiyatını girin</strong></div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Kaydedin</strong></div></div>
-      </div>
-
-      <h2>SMS Ayarları</h2>
-      <p>SMS gönderimi kurumlarda varsayılan olarak kapalıdır. Kendi SMS başlığınız ve krediniz varsa destek ekibimiz kurumunuz için açar; açıldığında otomatik randevu hatırlatma ve doğum günü mesajları SMS ile gider.</p>
-      <div class="info">Hatırlatmaları WhatsApp ile göndermek için takvimin liste görünümündeki WhatsApp düğmesini kullanın; gönderilen randevular işaretlenir.</div>
-
-      <h2>Online Rezervasyon Ayarları</h2>
-      <p>Müşteri rezervasyon portalınızın davranışını buradan yapılandırın. Detaylar için <a href="#" onclick="showSection('online')">Online Rezervasyon</a> bölümüne bakın.</p>
-    </div>
-
-    <!-- ── KULLANICI YÖNETİMİ ── -->
-    <div class="section" id="sec-kullanicilar">
-      <h1>👥 Kullanıcı Yönetimi</h1>
-      <p class="page-subtitle">Çalışan hesapları ve rol yönetimi <span class="badge">YÖNETİCİ</span></p>
-
-      <h2>Kullanıcı Rolleri</h2>
-      <table>
-        <tr><th>Rol</th><th>Açıklama</th></tr>
-        <tr><td><strong>YÖNETİCİ</strong></td><td>Tüm özellikler; ayarlar, raporlar, kullanıcı yönetimi dahil tam erişim</td></tr>
-        <tr><td><strong>ÇALIŞAN</strong></td><td>Danışan yönetimi, randevu ve ödeme işlemleri; ayarlara erişim yok</td></tr>
-        <tr><td><strong>MUHASEBE</strong></td><td>Finansal raporlar ve ödeme işlemleri; ayarlara erişim yok</td></tr>
-      </table>
-
-      <h2>Yeni Kullanıcı Ekleme</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Menü → Kullanıcılar</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Sağ alttaki + butonuna tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Ad, soyad, e-posta ve şifre girin</strong>E-posta adresi giriş için kullanılır; benzersiz olmalıdır.</div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Rolü seçin</strong></div></div>
-        <div class="step"><div class="step-num">5</div><div class="step-body"><strong>Kaydedin</strong>Kullanıcı girdiğiniz bilgilerle giriş yapabilir.</div></div>
-      </div>
-
-      <div class="tip">Şifreyi kullanıcıyla paylaştıktan sonra kullanıcı Menü → Şifre Değiştir bölümünden kendi şifresini güncelleyebilir.</div>
-
-      <h2>Kullanıcı Yetkilerini Düzenleme</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Menü → Kullanıcılar → İlgili kullanıcıya tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Kullanıcı profilinde yetkiler bölümüne gidin</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>İzin anahtarlarını açın/kapatın</strong></div></div>
-      </div>
-
-      <h2>Özel Yetkiler</h2>
-      <p>Rol dışında bireysel izinler atanabilir:</p>
-      <table>
-        <tr><th>İzin</th><th>Açıklama</th></tr>
-        <tr><td>Fiyat Görüntüleme</td><td>Hizmet fiyatlarını görebilir</td></tr>
-        <tr><td>Fiyat Güncelleme</td><td>Hizmet fiyatlarını değiştirebilir</td></tr>
-        <tr><td>Randevu Oluşturma</td><td>Yeni randevu ekleyebilir</td></tr>
-        <tr><td>Ödeme Alma</td><td>Ödeme kaydı oluşturabilir</td></tr>
-        <tr><td>İletişim Bilgisi Görme</td><td>Danışan telefon/e-posta görüntülenir</td></tr>
-        <tr><td>Danışan Güncelleme</td><td>Danışan bilgilerini düzenleyebilir</td></tr>
-      </table>
-
-      <h2>Kullanıcı Silme / Pasif Yapma</h2>
-      <div class="warning">Kullanıcı silindiğinde o kullanıcıya ait geçmiş işlem kayıtları etkilenmez fakat kullanıcı bir daha giriş yapamaz.</div>
-    </div>
-
-    <!-- ── ONLİNE REZERVASYON ── -->
-    <div class="section" id="sec-online">
-      <h1>🌐 Online Rezervasyon</h1>
-      <p class="page-subtitle">Müşteri randevu portalı kurulumu ve yönetimi</p>
-
-      <h2>Genel Bakış</h2>
-      <p>Online rezervasyon portalı, müşterilerinizin sizi aramadan 7/24 randevu almasını sağlar. Portal ayrı bir web adresi üzerinden erişilir ve kurumunuzun adına göre özelleştirilebilir.</p>
-
-      <h2>Rezervasyon Akışı (Müşteri Tarafı)</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Müşteri portal linkini açar</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Hizmet, tarih ve saat seçer</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Giriş yapar</strong>Mebs AI eklentisi ve bağlı WhatsApp numarası varsa WhatsApp'a gelen kodla, yoksa telefon + doğum tarihiyle.</div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Rezervasyon onaylanır</strong>Randevu sisteme düşer, siz bildirim alırsınız.</div></div>
-      </div>
-
-      <h2>Online Rezervasyon Ayarları</h2>
-      <p>Menü → Ayarlar → Online Rezervasyon Ayarları bölümünden yapılandırın:</p>
-      <table>
-        <tr><th>Ayar</th><th>Açıklama</th></tr>
-        <tr><td>Kaç gün önceden rezervasyon</td><td>Müşterinin kaç gün ilerisi için randevu alabileceği</td></tr>
-        <tr><td>Kaç saat öncesine kadar</td><td>Randevudan kaç saat önceye kadar alınabileceği</td></tr>
-        <tr><td>Seans süresi (dakika)</td><td>Slot büyüklüğü (ör. 30, 45, 60 dk)</td></tr>
-        <tr><td>Hafta sonu</td><td>C.tesi ve Pazar rezervasyona açık mı</td></tr>
-        <tr><td>Giriş</td><td>WhatsApp kodu (AI eklentisi) veya telefon + doğum tarihi</td></tr>
-        <tr><td>Fiyat gösterimi</td><td>Müşteriye fiyatlar gösterilsin mi</td></tr>
-      </table>
-
-      <h2>Rezervasyonları Yönetme</h2>
-      <p>Online gelen rezervasyonlar ana ekran takvimine otomatik olarak işlenir. Onay gerektiren rezervasyonlar için bildirim gelir.</p>
-
-      <div class="tip">Online rezervasyon aktif olmadan önce Ayarlar bölümünden çalışma saatlerinin ve mekanların eksiksiz tanımlandığından emin olun.</div>
-
-      <h2>Portal Linki Paylaşma</h2>
-      <p>Rezervasyon portalının linkini web sitenize, Instagram bio'nuza veya WhatsApp üzerinden müşterilerinizle paylaşabilirsiniz.</p>
-    </div>
-
-    <!-- ── STOK ── -->
-    <div class="section" id="sec-stok">
-      <h1>📦 Stok Takibi</h1>
-      <p class="page-subtitle">Ürün ve stok hareketi yönetimi <span class="badge">YÖNETİCİ</span></p>
-
-      <h2>Ürün Ekleme</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>Raporlar → Stok</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Ürünler sekmesine gidin</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>+ butonuyla yeni ürün ekleyin</strong>Ürün adı, birimi (adet, litre, kg) ve başlangıç stokunu girin.</div></div>
-      </div>
-
-      <h2>Stok Hareketi Ekleme</h2>
-      <div class="steps">
-        <div class="step"><div class="step-num">1</div><div class="step-body"><strong>İlgili ürüne tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">2</div><div class="step-body"><strong>Hareket ekle butonuna tıklayın</strong></div></div>
-        <div class="step"><div class="step-num">3</div><div class="step-body"><strong>Giriş mi Çıkış mı seçin, miktarı girin</strong></div></div>
-        <div class="step"><div class="step-num">4</div><div class="step-body"><strong>Kaydedin</strong>Güncel stok miktarı otomatik güncellenir.</div></div>
-      </div>
-
-      <h2>Stok Raporları</h2>
-      <p>Tüm stok hareketleri tarih sıralamasıyla listelenir. Ürün bazında hareket geçmişini görebilirsiniz.</p>
-
-      <div class="warning">Stok miktarı sıfırın altına düştüğünde uyarı gösterilir. Negatif stok kayıtları giriş hatası olabilir, kontrol edin.</div>
-    </div>
-
-  </main>
+<nav id="toc" aria-label="İçindekiler"></nav>
+<main id="content">
+
+<div class="hero">
+  <p><strong>Mebs</strong> güzellik salonu, klinik ve benzeri kurumların randevu, müşteri, paket, ödeme, stok ve personel işlerini tek yerden yönetmesini sağlar. Yönetim paneline tarayıcıdan (<span class="path">kurumtakip-admin.web.app</span>) ya da iOS ve Android uygulamasından girebilirsiniz. Müşterileriniz online randevu sayfasından kendileri randevu alabilir.</p>
+  <p>Bu kılavuzda menü adları uygulamadaki gibi yazılmıştır. Yollar <span class="path">Menü → Ayarlar → Saatler</span> biçiminde gösterilir.</p>
 </div>
 
+<div class="note"><strong>“Müşteri” kelimesi kurumunuza göre değişebilir</strong>Kurulumda ya da <span class="path">Ayarlar → Hizmet Grubu ve Terimler</span> ekranında hizmet verdiğiniz kişileri “Müşteri”, “Danışan”, “Hasta” veya “Üye” olarak adlandırabilirsiniz. Uygulamanın tamamı seçtiğiniz kelimeyi kullanır. Bu kılavuz “Müşteri” der.</div>
+
+<h1 id="hesap">1. Hesap açma ve giriş</h1>
+
+<h2 id="kurum-olustur">Kurum oluşturma</h2>
+<ol>
+  <li>Giriş ekranında <strong>Kurum oluştur</strong>'a dokunun.</li>
+  <li>Kurum adı, il, adres, yönetici adı soyadı, e-posta, şifre (en az 6 karakter) ve cep telefonunuzu (<span class="path">05XX XXX XX XX</span>) girin.</li>
+  <li><strong>Devam Et</strong>'e basın. Telefonunuza 6 haneli doğrulama kodu gelir. Kod önce WhatsApp'tan, olmazsa SMS ile gönderilir; ekran hangi kanalı kullandığını yazar.</li>
+  <li>Kodu girip kaydı tamamlayın. Kurulum sihirbazı açılır.</li>
+</ol>
+<p>Kayıtla birlikte 30 günlük ücretsiz deneme başlar. Kalan günü <span class="path">Ayarlar → Hesabım ve Paketler</span> ekranında görebilirsiniz.</p>
+<div class="tip"><strong>E-posta zaten kayıtlıysa</strong>Bu adresle daha önce hesap açılmıştır. Giriş ekranına dönüp giriş yapın; şifrenizi hatırlamıyorsanız <strong>Şifremi unuttum</strong>'u kullanın.</div>
+
+<h2 id="giris">Giriş yapma</h2>
+<ol>
+  <li>E-posta adresinizi ve şifrenizi yazıp <strong>Giriş yap</strong>'a basın.</li>
+  <li><strong>E-postamı hatırla</strong> işaretliyse bir sonraki girişte e-posta hazır gelir.</li>
+  <li>Şifrenizi unuttuysanız e-postanızı yazıp <strong>Şifremi unuttum</strong>'a basın; sıfırlama bağlantısı e-postanıza gelir.</li>
+</ol>
+<p>Mobil uygulamada ilk girişte bildirim izni istenir. Randevu bildirimlerini almak için izin verin; daha sonra telefonun ayarlarından değiştirebilirsiniz.</p>
+
+<h2 id="sifre-cikis">Şifre değiştirme ve çıkış</h2>
+<p><span class="path">Menü (☰) → Şifre Değiştir</span> ile şifrenizi değiştirin. <span class="path">Menü → Çıkış Yap</span> oturumu kapatır.</p>
+
+<h1 id="kurulum">2. Kurulum sihirbazı</h1>
+<p>Sihirbaz kurumunuzu altı adımda hazırlar. Yarıda bırakırsanız aynı kurumda kaldığınız yerden devam eder. Daha sonra <span class="path">Menü → Kurulum Sihirbazı</span> ile yeniden açabilirsiniz.</p>
+
+<h2 id="kurulum-1">Adım 1: İşletme bilgileri</h2>
+<p>İşletme türünü (ör. güzellik salonu), hizmet verdiğiniz grubu (Kadın, Erkek, Karma) ve hizmet verdiğiniz kişileri nasıl adlandırdığınızı (Müşteri, Danışan…) seçin.</p>
+<p><strong>İşletmenizi anlatın, formu biz dolduralım</strong> kartına işletmenizi birkaç cümleyle yazarsanız yapay zekâ işletme türünü, saatleri, odaları ve hizmetleri forma önerir. Öneriyi kontrol edip düzeltebilirsiniz. Yapay zekâ yanıt veremezse formu elle doldurun.</p>
+
+<h2 id="kurulum-2">Adım 2: Çalışma saatleri</h2>
+<p>Hızlı seçim şablonlarından birini seçin ya da her gün için açılış ve kapanış saatini ayrı ayrı belirleyin. Kapalı günlerin anahtarını kapatın. Öğle arası gibi ek aralıklar <span class="path">Ayarlar → Saatler</span> ekranında eklenir ve kaydederken korunur.</p>
+
+<h2 id="kurulum-3">Adım 3: Mekanlar ve hizmetler</h2>
+<p>Önce odalarınızı (mekanlarınızı) ekleyin, ör. “Cilt Bakım Odası”, “Lazer Odası”. Ardından hizmetlerinizi üç yoldan biriyle oluşturun:</p>
+<ul>
+  <li><strong>Hazır liste:</strong> Sektörünüze uygun hizmet listesini ekler. Fiyatı girdiğiniz satırlar seçili gelir.</li>
+  <li><strong>Fotoğraf:</strong> Fiyat listenizin fotoğrafını yükleyin; hizmet, fiyat ve süreler okunur.</li>
+  <li><strong>Excel / CSV:</strong> “Hizmet, Fiyat, Süre, Kategori” sütunlu bir dosya yükleyin.</li>
+</ul>
+<p>Dosyadaki bir hizmet hazır listede de varsa ikinci satır oluşmaz; dosyadaki fiyat ve süre mevcut satıra işlenir ve satır seçilir. Yüklemeden sonra kaç hizmetin okunduğu ve kaç satırın güncellendiği ekranın altında yazar. Kaydetmeden önce her satırın fiyatını, süresini, kategorisini ve hangi odada yapıldığını kontrol edin. Yalnız seçili satırlar kaydedilir.</p>
+<div class="warn"><strong>Hizmet süresi önemlidir</strong>Takvimde randevu oluştururken bitiş saati hizmet süresine göre uzar. Süresi yanlış girilen hizmet takvimde çakışmaya yol açabilir.</div>
+
+<h2 id="kurulum-4">Adım 4: Ekip</h2>
+<p>Personelinizi takvimde görmek için eklemeniz yeterlidir. Bir personel uygulamaya kendisi girecekse <strong>Giriş hesabı oluştur</strong> seçeneğini açın ve yalnız ihtiyaç duyduğu yetkileri verin. Tek başınıza çalışıyorsanız bu adımı geçebilirsiniz. Ayrıntılar: <a href="#personel">Personel ve yetkiler</a>.</p>
+
+<h2 id="kurulum-5">Adım 5: İletişim kanalları</h2>
+<p>Müşterilere gidecek WhatsApp mesaj şablonlarını kontrol edin ve isterseniz WhatsApp numaranızı ve Instagram hesabınızı bağlayın. Ayrıntılar: <a href="#whatsapp">WhatsApp, Instagram ve AI asistan</a>.</p>
+
+<h2 id="kurulum-6">Adım 6: Son kontrol</h2>
+<p>Açık gün, hizmet, mekan ve kullanıcı sayıları özetlenir. Eksik bir adım varsa geri dönüp tamamlayın, ardından <strong>Kurulumu tamamla</strong>'ya basın. “Kurumunuz hazır!” ekranında önerilen ilk adımlar listelenir.</p>
+
+<h1 id="genel">3. Ana ekran, menü ve ayarlar</h1>
+<h2 id="ana-ekran">Ana ekran</h2>
+<p>Telefonda alt çubukta, geniş ekranda sol rayda üç ana bölüm vardır: <strong>Takvim</strong>, <strong>Müşteriler</strong> ve <strong>Raporlar</strong>. Üst çubukta kurum adı ve oturum açan kişi, sağ üstte destek asistanı (kulaklık simgesi) ve bildirimler (zil simgesi) bulunur.</p>
+<h2 id="menu">Menü</h2>
+<p>Sol üstteki ☰ ile açılır. Yetkinize göre şu satırlar görünür:</p>
+<table>
+  <tr><th>Menü satırı</th><th>Ne işe yarar</th></tr>
+  <tr><td>Profilim</td><td>Kendi bilgileriniz, fotoğrafınız ve takvim renginiz.</td></tr>
+  <tr><td>WhatsApp Mesajları</td><td>Bağlı WhatsApp numaranıza gelen konuşmalar ve AI otomatik yanıt ayarı.</td></tr>
+  <tr><td>Personel Yönetimi</td><td>Personel ekleme, rol, yetki, çalışma saati ve izinler (yönetici).</td></tr>
+  <tr><td>AI Asistan Talimatları</td><td>WhatsApp ve online randevu asistanına kurumunuza özel bilgiler (yönetici).</td></tr>
+  <tr><td>Ayarlar</td><td>Kurum ayarları (yönetici). Aşağıdaki tabloya bakın.</td></tr>
+  <tr><td>Kurulum Sihirbazı</td><td>Kurulum adımlarını yeniden açar.</td></tr>
+  <tr><td>Görünüm</td><td>Açık/koyu tema ve renk.</td></tr>
+  <tr><td>Yardım</td><td>Bu kılavuzu yeni sekmede açar.</td></tr>
+  <tr><td>Gizlilik Politikası, Şifre Değiştir, Çıkış Yap</td><td>Adlarıyla aynı.</td></tr>
+</table>
+<h2 id="ayarlar">Ayarlar</h2>
+<table>
+  <tr><th>Ayar</th><th>İçerik</th></tr>
+  <tr><td>Hesabım ve Paketler</td><td>Deneme süresi, ana paket, Mebs AI eklentisi, aylık WhatsApp kullanımı.</td></tr>
+  <tr><td>Hizmet Grubu ve Terimler</td><td>Kadın/Erkek/Karma ve “Müşteri/Danışan/Hasta/Üye” seçimi.</td></tr>
+  <tr><td>Mekanlar</td><td>Odalar; takvim sütunları bu listeden oluşur.</td></tr>
+  <tr><td>Saatler</td><td>Takvimin çalışma saatleri ve ek aralıklar.</td></tr>
+  <tr><td>İşlemler</td><td>Hizmet kategorileri, hizmetler, fiyat, süre, oda ve personel eşleştirmesi, online görünürlük.</td></tr>
+  <tr><td>WhatsApp Şablonları</td><td>Randevu kaydı, hatırlatma, değişiklik mesajlarının metni.</td></tr>
+  <tr><td>WhatsApp ve Instagram</td><td>Numara ve hesap bağlama, bağlantı durumu.</td></tr>
+  <tr><td>Online Randevu</td><td>Randevu sayfası, kurallar, kapalı günler. Bkz. <a href="#online">Online randevu</a>.</td></tr>
+  <tr><td>AI Asistan Talimatları</td><td>Asistanın bilmesi gereken kurum bilgileri.</td></tr>
+  <tr><td>Paketler</td><td>Satılacak paket tanımları.</td></tr>
+  <tr><td>Konum</td><td>Kurumun haritadaki yeri (müşteriye yol tarifi için).</td></tr>
+  <tr><td>Telefon Rehberi</td><td>Müşterileri telefon rehberine ekleme ayarları (mobil).</td></tr>
+</table>
+
+<h1 id="musteriler">4. Müşteriler</h1>
+<h2 id="musteri-ekle">Müşteri ekleme</h2>
+<ol>
+  <li>Takvim ekranında <strong>Müşteri ekle</strong>'ye (kişi + simgesi) basın.</li>
+  <li>Ad soyad ve telefon zorunludur. Cinsiyet, doğum tarihi, adres ve açıklama isteğe bağlıdır.</li>
+  <li>Doğum tarihi seçici yıl listesiyle açılır: önce yılı, sonra ayı ve günü seçin. Kalem simgesiyle tarihi elle de yazabilirsiniz.</li>
+  <li><strong>Kaydet</strong>'e basın.</li>
+</ol>
+<div class="tip"><strong>Doğum tarihi neden önemli?</strong>Müşteri online randevu sayfasına telefon numarası ve doğum tarihiyle giriş yapar. Kayıtta doğum tarihi yoksa ilk online girişte girdiği tarih kaydedilir.</div>
+<h2 id="musteri-liste">Müşteri listesi ve arama</h2>
+<p><strong>Müşteriler</strong> sekmesinde isme göre arayabilir, <strong>Filtreler</strong> ile cinsiyet, aktif paket ve tarih aralığına göre süzebilir, sıralamayı “Son işlem” ya da “Kayıt” tarihine göre değiştirebilirsiniz. Hiç işlemi olmayan müşteride son işlem “Henüz yok” yazar. Listeyi <strong>Excel</strong> veya <strong>PDF</strong> olarak dışa aktarabilirsiniz. Kartlardaki telefon ve WhatsApp simgeleriyle müşteriyi doğrudan arayabilirsiniz.</p>
+<h2 id="musteri-profil">Müşteri profili</h2>
+<p>Profilin üstünde müşterinin hesap durumu görünür:</p>
+<ul>
+  <li><strong>Kalan borç:</strong> Müşterinin ödemesi gereken tutar.</li>
+  <li><strong>Alacak (fazla ödeme):</strong> Müşterinin fazladan ödediği tutar.</li>
+  <li><strong>Bakiye 0 TL:</strong> Hesap kapalı.</li>
+</ul>
+<p><strong>Genel</strong> sekmesinde iletişim bilgileri, aktif paketler ve randevular; <strong>İşlemler</strong> sekmesinde yapılan işlemler ve satışlar bulunur. Sağ üstteki kalemle bilgileri düzenleyebilir, kamera simgesiyle fotoğraf ekleyebilirsiniz.</p>
+
+<h1 id="randevular">5. Randevular</h1>
+<h2 id="takvim">Takvim görünümleri</h2>
+<p>Takvim iki biçimde gösterilir; başlıktaki simgelerle geçiş yapın:</p>
+<ul>
+  <li><strong>Liste:</strong> Günün randevuları saat sırasıyla; oda, hizmet ve personelle.</li>
+  <li><strong>Tablo:</strong> Odalar sütun, saatler satır. Boş saati görmek ve sürükleyerek taşımak için.</li>
+</ul>
+<p>Tarih çubuğundaki oklarla gün değiştirin, takvim simgesiyle belirli bir tarihe gidin.</p>
+<h2 id="randevu-olustur">Randevu oluşturma</h2>
+<ol>
+  <li>Tablo görünümünde ilgili odanın boş saatine dokunun (birden çok saat seçebilirsiniz) ve <strong>Randevu oluştur</strong>'a basın.</li>
+  <li>Açılan pencereden müşteriyi seçin.</li>
+  <li><strong>Randevu Kartı</strong>'nda hizmeti, ücreti ve personeli seçin. Birden fazla hizmet ekleyebilirsiniz.</li>
+  <li>Seçilen hizmetlerin toplam süresi seçtiğiniz saatten uzunsa bitiş saati otomatik uzar ve kartta “(hizmet süresine göre)” yazar.</li>
+  <li>Müşteriye WhatsApp ile bilgi göndermek istiyorsanız <strong>Randevu bilgisini WhatsApp ile gönder</strong> kutusunu işaretleyin (varsayılan olarak kapalıdır).</li>
+  <li><strong>Kaydet</strong>'e basın. Takvimden başladıysanız takvime dönülür; sıradaki randevuyu hemen girebilirsiniz.</li>
+</ol>
+<p>Müşteri profilindeki <strong>Randevular → + Ekle</strong> ile de randevu oluşturabilirsiniz.</p>
+<div class="note"><strong>Çakışma kontrolü</strong>Aynı odada ya da aynı personelde çakışan bir randevu varsa kayıt yapılmaz ve nedeni yazılır.</div>
+<h2 id="randevu-tasi">Randevu taşıma ve düzenleme</h2>
+<p>Tablo görünümünde randevu kartına <strong>basılı tutup</strong> yeni saate veya odaya sürükleyin. “Randevu taşınsın mı?” penceresinde eski ve yeni saati kontrol edin; isterseniz müşteriye WhatsApp ile bildirin. Taşımayı hemen ardından çıkan <strong>Geri al</strong> ile iptal edebilirsiniz.</p>
+<p>Saat, oda, hizmet veya personeli değiştirmek için müşteri profilinde randevu kartındaki kalem simgesine dokunun (<strong>Randevuyu Güncelle</strong>).</p>
+<h2 id="randevu-iptal">Randevu iptali</h2>
+<p>Müşteri profilinde randevu kartındaki <strong>⋮ → İptal et</strong>'i seçin. Randevu takvimden kalkar ve saat yeniden boşalır; kayıt geçmişte “iptal” olarak saklanır. İşlemi tamamlanmış randevu iptal edilemez.</p>
+<h2 id="kapali-saat">Saati kapatma</h2>
+<p>Tablo görünümünde boş saatleri seçip kilit simgesine (<strong>Seçili Saatleri Kapat</strong>) basarak o saatleri randevuya kapatabilirsiniz (ör. toplantı). Kapalı saati seçip açık kilit simgesiyle yeniden açın.</p>
+<h2 id="hatirlatma">Hatırlatma</h2>
+<p>Liste görünümünde randevunun yanındaki WhatsApp simgesi hazır hatırlatma mesajını açar. Gönderilen hatırlatmalar işaretlenir; böylece aynı müşteriye iki kez yazılmaz.</p>
+
+<h1 id="paketler">6. Paketler</h1>
+<h2 id="paket-tanim">Paket tanımlama</h2>
+<ol>
+  <li><span class="path">Ayarlar → Paketler → Paket Ekle</span>'yi açın.</li>
+  <li>Paket adını, açıklamasını ve fiyatını girin.</li>
+  <li><strong>Başlama/Bitiş tarihi:</strong> Paketin satılabileceği dönemdir. Müşteriye satılan paketin geçerlilik süresi satış sırasında ayrıca seçilir.</li>
+  <li>Pakete hizmetleri ve seans sayılarını ekleyin (ör. Hydrafacial × 4). En az bir hizmet gerekir.</li>
+</ol>
+<h2 id="paket-sat">Müşteriye paket satma</h2>
+<p>Müşteri profilinde <strong>Aktif Paketler → + Ekle</strong> ile tanımlı bir paketi satın; <strong>Oluştur</strong> ile yalnız bu müşteriye özel paket hazırlayın. Tanımlı paket yoksa uygulama sizi <span class="path">Ayarlar → Paketler</span>'e yönlendirir. Paket bedeli müşterinin borcuna eklenir; ödemeyi <a href="#odeme">Ödeme</a> ile alın.</p>
+<h2 id="paket-kullan">Paketten seans kullanma</h2>
+<p>Aktif paket kartında <strong>İşlem Yap</strong>'a basın, mekanı ve işlemi yapan personeli seçin. Seans paketten düşer ve işlem seçtiğiniz personelin adına kaydedilir (personel performans raporu buna göre hesaplanır). Paket için ileri tarihli randevu vermek için <strong>Randevu Ekle</strong>'yi kullanın.</p>
+
+<h1 id="odeme">7. Ödeme, ekstre ve işlemler</h1>
+<h2 id="odeme-al">Ödeme alma</h2>
+<p>Müşteri profilinde <strong>Ödeme</strong>'ye basın; tutarı, ödeme türünü (Nakit, Kart, Havale…) ve açıklamayı girin. Ödeme müşterinin borcundan düşer ve gelir raporuna yansır.</p>
+<h2 id="ekstre">Hesap ekstresi</h2>
+<p><strong>Ekstre</strong> müşterinin borç, ödeme ve bakiye hareketlerini tarih sırasıyla gösterir.</p>
+<h2 id="islemler-sekmesi">İşlemler sekmesi</h2>
+<p>Yapılan işlemler ve satışlar burada listelenir. <strong>İşlem+</strong> ile randevusuz yapılan bir işlemi, <strong>Satış+</strong> ile ürün satışını kaydedin. Randevudaki bir işlemi tamamlamak için randevu kartındaki onay simgesine (<strong>İşlem Yap</strong>) basın.</p>
+
+<h1 id="raporlar">8. Raporlar</h1>
+<p><strong>Raporlar</strong> sekmesinin üstünde günün özeti yer alır: bugünkü randevu, bugünkü ve dünkü tahsilat, açık alacak ve kritik stok (5 ve altı). Kutulara dokunarak ilgili rapora geçebilirsiniz.</p>
+<table>
+  <tr><th>Rapor</th><th>Ne gösterir</th></tr>
+  <tr><td>İşlemler</td><td>Tamamlanmış işlemler; tarih, mekan, kategori ve personele göre. Paketten yapılan seanslar 0 TL görünür (ücreti paket satışında alınmıştır). Tamamlanmamış randevular bu rapora girmez.</td></tr>
+  <tr><td>Gelirler</td><td>Tahsilatlar; gelir türüne ve geliri alan kişiye göre.</td></tr>
+  <tr><td>Giderler</td><td>Kira, malzeme, makine-teçhizat vb. giderler. <strong>Gider Ekle</strong> ile kaydedilir; “Ödemeyi Yapan” oturum açan kişidir.</td></tr>
+  <tr><td>Müşteri Hesapları</td><td>Her müşterinin borç, ödeme, bakiye ve kalan seansı.</td></tr>
+  <tr><td>Stok</td><td>Bkz. <a href="#stok">Stok</a>.</td></tr>
+</table>
+<p>Tarih çipleri (Dün, Bugün, Bu Ay, Geçen Ay, Bu Yıl, Geçen Yıl) ya da tarih kutularıyla aralık seçin. Sağ üstteki simgelerle raporu <strong>Excel</strong> veya <strong>PDF</strong> olarak paylaşın.</p>
+
+<h1 id="stok">9. Stok</h1>
+<p><span class="path">Raporlar → Stok</span> iki tür ürünü izler:</p>
+<ul>
+  <li><strong>Satış ürünleri:</strong> Müşteriye satılan ürünler (ör. serum). Ürün tanımlayın, stok girişi yapın; satış yapıldıkça stok düşer.</li>
+  <li><strong>Tüketim ürünleri:</strong> İşlemde kullanılan sarf malzemesi. Giriş birimi (ör. şişe) ve kullanım birimi (ör. ml) seçin. <strong>İçerik miktarı</strong> “1 şişe içinde kaç ml var?” sorusunun cevabıdır (ör. 500). İşlemde kullanılan miktar ml olarak girilir, stoktan şişe karşılığı düşülür.</li>
+</ul>
+<p>Hizmette <strong>Malzeme kullan</strong> açıksa randevu kartındaki deney tüpü simgesiyle o işlemde kullanılan malzemeler kaydedilir. Ürün adları yazdığınız gibi saklanır.</p>
+
+<h1 id="personel">10. Personel ve yetkiler</h1>
+<h2 id="personel-ekle">Personel ekleme</h2>
+<ol>
+  <li><span class="path">Menü → Personel Yönetimi → Personel Ekle</span>.</li>
+  <li>Ad, soyad ve rolü (Yönetici, Çalışan, Muhasebe) girin.</li>
+  <li>Personel uygulamaya girecekse <strong>Giriş hesabı oluştur</strong>'u açın ve e-posta/şifre belirleyin.</li>
+</ol>
+<h2 id="yetkiler">Yetkiler</h2>
+<p>Personelin profilinde <strong>Yetkiler</strong> bölümünden yalnız gerekli olanları açın. Yöneticiler tüm yetkilere sahiptir.</p>
+<table>
+  <tr><th>Yetki</th><th>Açıklama</th></tr>
+  <tr><td>Randevu alma / Randevu güncelleme</td><td>Randevu oluşturma; saat, oda veya hizmet değiştirme ve iptal.</td></tr>
+  <tr><td>Tüm randevuları görme</td><td>Kapalıysa personel yalnız kendisine atanan randevuları görür.</td></tr>
+  <tr><td>Fiyat bilgilerini görme / Fiyat değiştirme</td><td>Ücretleri görme ve randevuda ücret değiştirme.</td></tr>
+  <tr><td>Ödeme alma / Satış yapma</td><td>Tahsilat ve ürün satışı kaydı.</td></tr>
+  <tr><td>Paket ekleme / oluşturma</td><td>Müşteriye paket satma veya özel paket oluşturma.</td></tr>
+  <tr><td>Müşteri arama / güncelleme / iletişim bilgilerini görme</td><td>Müşteri kayıtlarına erişim.</td></tr>
+  <tr><td>WhatsApp mesajlarını görme ve yanıtlama</td><td>WhatsApp Mesajları ekranına erişim.</td></tr>
+  <tr><td>Bildirim yetkileri</td><td>Tüm randevu bildirimlerini ya da yalnız kendine atananları alma.</td></tr>
+</table>
+<h2 id="personel-diger">Çalışma saatleri, izinler ve ayrılan personel</h2>
+<p>Personel profilinde çalışma günleri ve saatleri, izinler, prim tanımları ve takvim rengi düzenlenir. Online randevuda personel yalnız çalışma saatleri içinde ve izinli olmadığı günlerde seçilebilir. Ayrılan personeli <strong>Pasif Yap</strong> ile kapatın; geçmiş kayıtları korunur.</p>
+
+<h1 id="online">11. Online randevu</h1>
+<h2 id="online-ac">Online randevuyu açma</h2>
+<ol>
+  <li><span class="path">Ayarlar → Online Randevu</span> ekranında en üstteki anahtarı açın ve <strong>Kaydet</strong>'e basın.</li>
+  <li><span class="path">Ayarlar → İşlemler</span> ekranında online sunmak istediğiniz hizmetleri düzenleyip <strong>Online randevuda aktif</strong> seçeneğini açın; hizmetin odasını ve personelini seçin. Listedeki küre simgesi hizmetin online açık olduğunu gösterir.</li>
+  <li><strong>Randevu Linki</strong>'ni <strong>Linki kopyala</strong> ile alıp Instagram profilinize, WhatsApp durumunuza veya web sitenize ekleyin. Paylaşmanız gereken adres budur (ör. <span class="path">randevu.mebs.com.tr/kurum-adiniz</span>).</li>
+</ol>
+<h2 id="online-kurallar">Randevu kuralları</h2>
+<table>
+  <tr><th>Ayar</th><th>Anlamı</th></tr>
+  <tr><td>İleri tarih sınırı</td><td>Bugünden en fazla kaç gün sonrası için randevu alınabilir.</td></tr>
+  <tr><td>Minimum önceden (saat)</td><td>Randevu en az kaç saat önceden alınabilir. Örneğin 2 saat ise saat 17:00'de bugün için 19:00'dan önceki saatler görünmez.</td></tr>
+  <tr><td>Online iptal</td><td>Müşterinin randevusunu en geç kaç saat önce iptal edebileceği.</td></tr>
+  <tr><td>Slot aralığı</td><td>Saat seçeneklerinin aralığı (15, 30, 60 dk).</td></tr>
+  <tr><td>Aynı gün randevuya izin ver</td><td>Kapalıysa bugün için randevu alınamaz.</td></tr>
+  <tr><td>Hizmet fiyatlarını göster / Hesap ekstresi göster</td><td>Müşterinin sayfada fiyatları ve kendi bakiyesini görmesi.</td></tr>
+  <tr><td>Personel seçimine izin ver</td><td>Müşteri personel seçebilir ya da “Farketmez” der.</td></tr>
+  <tr><td>Kapalı gün ekle</td><td>Tatil ve özel kapalı günler.</td></tr>
+</table>
+<h2 id="online-akis">Müşteri nasıl randevu alır?</h2>
+<ol>
+  <li><strong>Giriş:</strong> Müşteri telefon numarasını ve doğum tarihini girer. İlk kez geliyorsa ad soyad bilgilerini tamamlar.</li>
+  <li><strong>Hizmet:</strong> Kategoriden hizmeti, ardından personeli (ya da “Farketmez”) seçer.</li>
+  <li><strong>Tarih:</strong> Gün ve uygun saati seçer. Bugün için saat kalmadıysa sayfa başka gün seçmesini söyler.</li>
+  <li><strong>Onay:</strong> Özeti kontrol edip <strong>Randevuyu oluştur</strong>'a basar. Ekranda kısa bir randevu kodu görünür.</li>
+</ol>
+<p>Online gelen randevu takvimde hemen görünür ve yöneticilere bildirim gider. Müşteri <strong>Randevularınız</strong> bölümünden randevusunu görebilir ve kurallara uygunsa iptal edebilir.</p>
+<div class="warn"><strong>Müşteriye onay mesajı</strong>Müşteriye otomatik WhatsApp onayı yalnız Mebs AI eklentisi etkin ve WhatsApp numaranız bağlıysa gider. Aksi halde müşteri onayı yalnız ekranda görür.</div>
+<h2 id="online-kapat">Online randevuyu kapatma</h2>
+<p>Anahtarı kapatıp <strong>Kaydet</strong>'e basın. Randevu sayfası “Online randevu kapalı” mesajı gösterir; mevcut randevular etkilenmez.</p>
+
+<h1 id="whatsapp">12. WhatsApp, Instagram ve AI asistan</h1>
+<h2 id="sablonlar">WhatsApp şablonları</h2>
+<p><span class="path">Ayarlar → WhatsApp Şablonları</span> ekranında randevu kaydı, hatırlatma ve değişiklik mesajlarını düzenleyin. Önizleme, müşterinin göreceği metni gösterir. WhatsApp numaranız bağlı değilse mesajlar telefonunuzda WhatsApp'ı açarak elle gönderilir.</p>
+<h2 id="baglama">WhatsApp ve Instagram bağlama</h2>
+<p><span class="path">Ayarlar → WhatsApp ve Instagram</span> ekranından işletme numaranızı ve Instagram hesabınızı bağlayın. Otomatik mesaj ve AI yanıtı için <strong>Mebs AI eklentisi</strong> gerekir (<span class="path">Ayarlar → Hesabım ve Paketler</span>).</p>
+<h2 id="ai">AI otomatik yanıt</h2>
+<p><span class="path">Menü → WhatsApp Mesajları</span> ekranındaki <strong>AI otomatik yanıt</strong> açıkken asistan müşterilere yanıt verir ve randevu alır. Siz bir konuşmaya yazdığınızda asistan o konuşmada 12 saat susar. Eklenti etkin değilse anahtar kapalı ve pasif görünür. Asistanın bilmesi gerekenleri (adres, park, iptal kuralı, kampanyalar) <span class="path">Ayarlar → AI Asistan Talimatları</span> ekranına maddeler halinde yazın.</p>
+
+<h1 id="destek">13. Destek asistanı ve yardım</h1>
+<p>Sağ üstteki kulaklık simgesi destek asistanını açar. Hazır sorulardan birini seçin ya da sorunuzu yazın; asistan uygulamanın kullanımını anlatır ve ilgili ekrana gitmenizi sağlar. Yetkiniz varsa “yarın kaç randevu var?” gibi sorulara kurumunuzun verisinden cevap verir.</p>
+<div class="warn"><strong>Kişisel veri paylaşmayın</strong>Destek sohbetine müşteri adı, telefon, kimlik numarası veya sağlık bilgisi yazmayın. Asistan sizin adınıza kayıt, ödeme veya paket değiştirmez.</div>
+<p><span class="path">Menü → Yardım</span> bu kılavuzu yeni sekmede açar.</p>
+
+<h1 id="mobil">14. Mobil uygulama</h1>
+<p>iOS ve Android uygulaması yönetim paneliyle aynı hesabı ve verileri kullanır. Telefonda alt çubuktaki <strong>Takvim</strong>, <strong>Müşteriler</strong> ve <strong>Raporlar</strong> ile gezinin; tablet ve geniş ekranlarda bu bölümler sol rayda yer alır.</p>
+<ul>
+  <li><strong>Bildirimler:</strong> Online randevu ve size atanan randevular için anlık bildirim alırsınız.</li>
+  <li><strong>Telefon rehberi:</strong> Yetkiniz varsa müşteriyi telefon rehberinize ekleyebilirsiniz; arayan müşteri adıyla görünür.</li>
+  <li><strong>Arama ve WhatsApp:</strong> Müşteri kartındaki simgeler telefonun arama ve WhatsApp uygulamasını açar.</li>
+</ul>
+
+<h1 id="sss">Sık sorulan sorular</h1>
+<h3>Online randevu sayfasında saat görünmüyor.</h3>
+<p>Online randevunun açık olduğunu, hizmetin online açık olduğunu, hizmete oda ve personel atandığını, çalışma saatlerini ve “Minimum önceden” kuralını kontrol edin.</p>
+<h3>Randevu yanlış saatte görünüyor.</h3>
+<p>Takvim kurumun saat dilimine (Türkiye) göre çalışır. Sorun sürerse destek asistanına randevunun tarihini ve saatini yazın.</p>
+<h3>Paket “+ Ekle” ile satılamıyor.</h3>
+<p>Önce <span class="path">Ayarlar → Paketler</span>'den paket tanımlayın ya da <strong>Oluştur</strong> ile müşteriye özel paket hazırlayın.</p>
+<h3>Personel performansında işlemler görünmüyor.</h3>
+<p>İşlem kaydederken “İşlemi yapan” alanında doğru personeli seçin. Paketten yapılan seanslar seçilen personelin adına yazılır.</p>
+
+<footer>Mebs Kullanıcı Kılavuzu · Aralık 2026</footer>
+</main>
+</div>
 <script>
-  function showSection(id) {
-    // hide all
-    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
-    document.querySelectorAll('aside a').forEach(a => a.classList.remove('active'));
-
-    // show target (fallback to home)
-    var target = document.getElementById('sec-' + id) || document.getElementById('sec-home');
-    target.classList.add('active');
-
-    // highlight nav
-    var links = document.querySelectorAll('aside a');
-    links.forEach(function(a) {
-      if (a.getAttribute('onclick') && a.getAttribute('onclick').includes("'" + id + "'")) {
-        a.classList.add('active');
-      }
+  // İçindekiler başlıklardan oluşur; arama başlık ve paragrafları süzer.
+  const content = document.getElementById('content');
+  const toc = document.getElementById('toc');
+  content.querySelectorAll('h1[id], h2[id]').forEach((h) => {
+    const a = document.createElement('a');
+    a.href = '#' + h.id;
+    a.textContent = h.textContent;
+    a.className = h.tagName.toLowerCase();
+    toc.appendChild(a);
+  });
+  document.getElementById('menu-toggle').addEventListener('click', () => toc.classList.toggle('open'));
+  toc.addEventListener('click', (e) => { if (e.target.tagName === 'A') toc.classList.remove('open'); });
+  const search = document.getElementById('search');
+  const norm = (s) => s.toLocaleLowerCase('tr-TR');
+  search.addEventListener('input', () => {
+    const q = norm(search.value.trim());
+    let section = [];
+    const blocks = [...content.children];
+    blocks.forEach((el) => el.classList.remove('hidden'));
+    if (!q) return;
+    // Bir h2 bloğu (başlık + içerik) aranan kelimeyi içermiyorsa gizlenir.
+    let current = null, group = [];
+    const flush = () => {
+      if (!group.length) return;
+      const text = norm(group.map((el) => el.textContent).join(' '));
+      if (!text.includes(q)) group.forEach((el) => el.classList.add('hidden'));
+      group = [];
+    };
+    blocks.forEach((el) => {
+      if (el.tagName === 'H1' || el.tagName === 'H2' || el.tagName === 'FOOTER') flush();
+      if (el.tagName !== 'H1' && el.tagName !== 'FOOTER') group.push(el);
     });
-
-    closeMenu();
-    window.scrollTo(0, 0);
-    return false;
-  }
-
-  function toggleMenu() {
-    var sidebar = document.getElementById('sidebar');
-    var overlay = document.getElementById('overlay');
-    sidebar.classList.toggle('open');
-    overlay.classList.toggle('show');
-  }
-
-  function closeMenu() {
-    document.getElementById('sidebar').classList.remove('open');
-    document.getElementById('overlay').classList.remove('show');
-  }
-
-  // show home on load
-  showSection('home');
+    flush();
+  });
 </script>
 </body>
 </html>

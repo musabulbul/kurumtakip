@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/money_format.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:kurum_takip/utils/org_terms.dart';
 import 'package:flutter/material.dart';
@@ -396,7 +397,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
               ),
             ),
             Text(
-              'Toplam Bakiye: ${_formatPrice(totalBalance)} TL',
+              'Toplam Bakiye: ${formatAmount(totalBalance)} TL',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ],
@@ -431,7 +432,7 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
                 ),
               ),
               Text(
-                '${_formatPrice(entry.balance)} TL',
+                '${formatAmount(entry.balance)} TL',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -440,19 +441,19 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Borç: ${_formatPrice(entry.debt)} TL',
+            'Borç: ${formatAmount(entry.debt)} TL',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           Text(
-            'Ödeme: ${_formatPrice(entry.payments)} TL',
+            'Ödeme: ${formatAmount(entry.payments)} TL',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           Text(
-            'Bakiye: ${_formatPrice(entry.balance)} TL',
+            'Bakiye: ${formatAmount(entry.balance)} TL',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -512,9 +513,9 @@ class _DanisanHesaplariPageState extends State<DanisanHesaplariPage> {
           .map(
             (e) => [
               e.name,
-              '${_formatPrice(e.balance)} TL',
-              '${_formatPrice(e.debt)} TL',
-              '${_formatPrice(e.payments)} TL',
+              '${formatAmount(e.balance)} TL',
+              '${formatAmount(e.debt)} TL',
+              '${formatAmount(e.payments)} TL',
               e.sessionLabel.isNotEmpty ? e.sessionLabel : '-',
             ],
           )

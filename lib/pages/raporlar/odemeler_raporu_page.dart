@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/money_format.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -371,7 +372,7 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
               ),
             ),
             Text(
-              'Toplam: ${_formatPrice(totalAmount)} TL',
+              'Toplam: ${formatAmount(totalAmount)} TL',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ],
@@ -406,7 +407,7 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
                 ),
               ),
               Text(
-                '${_formatPrice(entry.amount)} TL',
+                '${formatAmount(entry.amount)} TL',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -494,7 +495,7 @@ class _OdemelerRaporuPageState extends State<OdemelerRaporuPage> {
           .map(
             (e) => [
               e.typeLabel,
-              '${_formatPrice(e.amount)} TL',
+              '${formatAmount(e.amount)} TL',
               e.paidByName,
               e.receivedByName,
               e.note,

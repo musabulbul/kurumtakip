@@ -309,3 +309,43 @@ String? imageMediaType(Uint8List b) {
   }
   return null;
 }
+
+/// Yeni satırları listeye katar. Aynı adlı satır varsa yenisi eklenmez ama
+/// dosyadan/fotoğraftan gelen fiyat ve süre mevcut satıra işlenir ve satır
+/// seçilir (kurumda zaten tanımlı hizmetler hariç). Dönen değer: eklenen ve
+/// güncellenen satır sayısı.
+({int added, int updated}) mergePriceRows(List<PriceRow> target, List<PriceRow> incoming) {
+  final byName = <String, PriceRow>{
+    for (final r in target) r.name.trim().toLowerCase(): r,
+  };
+  var added = 0, updated = 0;
+  for (final r in incoming) {
+    final key = r.name.trim().toLowerCase();
+    if (key.isEmpty) continue;
+    final current = byName[key];
+    if (current == null) {
+      byName[key] = r;
+      target.add(r);
+      added++;
+      continue;
+    }
+    var changed = false;
+    if (r.price != null && r.price != current.price) {
+      current.price = r.price;
+      changed = true;
+    }
+    if (r.durationMinutes != null && r.durationMinutes != current.durationMinutes) {
+      current.durationMinutes = r.durationMinutes;
+      changed = true;
+    }
+    if (current.category.trim().isEmpty && r.category.trim().isNotEmpty) {
+      current.category = r.category;
+    }
+    if (r.price != null && !current.existing) {
+      current.selected = true;
+      changed = true;
+    }
+    if (changed) updated++;
+  }
+  return (added: added, updated: updated);
+}

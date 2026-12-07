@@ -123,6 +123,37 @@ class _HesabimPageState extends State<HesabimPage> {
     }
   }
 
+  /// "2026-12" → "Aralık 2026".
+  String _fmtPeriod(Object? period) {
+    final d = DateTime.tryParse('${period ?? ''}-01');
+    if (d == null) return '${period ?? ''}';
+    const months = [
+      'Ocak',
+      'Şubat',
+      'Mart',
+      'Nisan',
+      'Mayıs',
+      'Haziran',
+      'Temmuz',
+      'Ağustos',
+      'Eylül',
+      'Ekim',
+      'Kasım',
+      'Aralık',
+    ];
+    return '${months[d.month - 1]} ${d.year}';
+  }
+
+  /// Ücretli paket alınmamışsa (kod yok) süre ücretsiz denemedir.
+  String _planActiveLabel(Map<String, dynamic> plan) {
+    final ends = DateTime.tryParse(plan['endsAt']?.toString() ?? '')?.toLocal();
+    if (plan['code'] == null && ends != null) {
+      final days = ends.difference(DateTime.now()).inDays.clamp(0, 9999);
+      return 'Ücretsiz deneme · $days gün kaldı (bitiş ${_fmtDate(plan['endsAt'])})';
+    }
+    return 'Aktif · bitiş ${_fmtDate(plan['endsAt'])}';
+  }
+
   String _fmtDate(Object? iso) {
     final d = DateTime.tryParse(iso?.toString() ?? '');
     return d == null ? '-' : _date.format(d.toLocal());
@@ -227,7 +258,7 @@ class _HesabimPageState extends State<HesabimPage> {
         const SizedBox(height: 8),
         _status(
           planActive,
-          'Aktif · bitiş ${_fmtDate(plan['endsAt'])}',
+          _planActiveLabel(plan),
           plan['endsAt'] == null
               ? 'Paket tanımlı değil'
               : 'Süresi doldu · ${_fmtDate(plan['endsAt'])}',
@@ -262,25 +293,29 @@ class _HesabimPageState extends State<HesabimPage> {
         if (!planActive)
           const Text('Eklenti için aktif bir ana paket gerekir.'),
       ]),
-      _section('Kullanım (${usage['period']})', Icons.data_usage_outlined, [
-        Text(
-          included == 0
-              ? 'WhatsApp servis yanıtı hakkı yok (Mebs AI eklentisi ile gelir).'
-              : 'WhatsApp servis yanıtı: $used / $included · kalan ${(included - used).clamp(0, included)}',
-        ),
-        if (included > 0) ...[
+      _section(
+        'Kullanım (${_fmtPeriod(usage['period'])})',
+        Icons.data_usage_outlined,
+        [
+          Text(
+            included == 0
+                ? 'WhatsApp servis yanıtı hakkı yok (Mebs AI eklentisi ile gelir).'
+                : 'WhatsApp servis yanıtı: $used / $included · kalan ${(included - used).clamp(0, included)}',
+          ),
+          if (included > 0) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: (used / included).clamp(0, 1).toDouble(),
+            ),
+          ],
           const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: (used / included).clamp(0, 1).toDouble(),
-          ),
+          Text('Kredi bakiyesi: ${_money.format(d['credits']['balance'])}'),
+          if (aiActive)
+            const Text(
+              'Metin AI kullanımı makul kullanım kapsamında sınırsızdır. Aylık WhatsApp hakkı sonraki aya devretmez.',
+            ),
         ],
-        const SizedBox(height: 8),
-        Text('Kredi bakiyesi: ${_money.format(d['credits']['balance'])}'),
-        if (aiActive)
-          const Text(
-            'Metin AI kullanımı makul kullanım kapsamında sınırsızdır. Aylık WhatsApp hakkı sonraki aya devretmez.',
-          ),
-      ]),
+      ),
       _section('Fatura bilgileri', Icons.receipt_long_outlined, [
         if (profile == null)
           const Text('Henüz fatura bilgisi girilmedi.')

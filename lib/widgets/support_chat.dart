@@ -1,3 +1,4 @@
+import 'package:kurum_takip/support/support_text_format.dart';
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -529,12 +530,14 @@ class _SupportChatPanelState extends State<SupportChatPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SelectableText(
-                m.text,
-                style: TextStyle(
-                  color: m.fromUser ? scheme.onPrimary : scheme.onSurface,
-                ),
-              ),
+              m.fromUser
+                  ? SelectableText(
+                      m.text,
+                      style: TextStyle(color: scheme.onPrimary),
+                    )
+                  : SelectableText.rich(
+                      supportReplySpan(m.text, TextStyle(color: scheme.onSurface)),
+                    ),
               if (m.source.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),

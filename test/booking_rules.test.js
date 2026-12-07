@@ -100,3 +100,14 @@ test('working hours use institution time zone and respect breaks and closures', 
   assert.equal(fitsWorkingHours(time, { ...hours, closedDates: ['2026-11-16'] }), false);
   assert.equal(fitsWorkingHours({ ...time, sameDay: false }, hours), false);
 });
+
+test('booking times without an offset are read in the institution time zone', async () => {
+  const { parseBookingTime } = await import('../server/booking_rules.js');
+  const zone = 'Europe/Istanbul';
+  assert.equal(parseBookingTime('2026-12-08T12:00:00.000', zone).toISOString(), '2026-12-08T09:00:00.000Z');
+  assert.equal(parseBookingTime('2026-12-08T12:00', zone).toISOString(), '2026-12-08T09:00:00.000Z');
+  assert.equal(parseBookingTime('2026-12-08T09:00:00.000Z', zone).toISOString(), '2026-12-08T09:00:00.000Z');
+  assert.equal(parseBookingTime('2026-12-08T12:00:00+03:00', zone).toISOString(), '2026-12-08T09:00:00.000Z');
+  assert.equal(parseBookingTime('nonsense', zone), null);
+  assert.equal(parseBookingTime('', zone), null);
+});

@@ -30,3 +30,15 @@ String normalizePhone(String? raw) {
 
   return '+$normalized';
 }
+
+/// Ekranda okunur telefon: "+905550000001" → "+90 555 000 00 01".
+/// Türkiye dışı ya da beklenmeyen biçimdeki numaralar olduğu gibi kalır.
+String formatPhoneForDisplay(String? raw) {
+  final value = (raw ?? '').trim();
+  final digits = value.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.length == 12 && digits.startsWith('90')) {
+    final n = digits.substring(2);
+    return '+90 ${n.substring(0, 3)} ${n.substring(3, 6)} ${n.substring(6, 8)} ${n.substring(8)}';
+  }
+  return value;
+}

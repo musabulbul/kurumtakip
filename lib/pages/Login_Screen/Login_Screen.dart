@@ -192,7 +192,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                   const SizedBox(height: 24),
                                   Text(
-                                    'Kurum Takip',
+                                    'Mebs',
                                     textAlign: TextAlign.center,
                                     style: theme.textTheme.titleLarge?.copyWith(
                                       letterSpacing: 0.5,

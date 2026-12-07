@@ -16,6 +16,7 @@ class WhatsAppMesajlariPage extends StatefulWidget {
     super.key,
     required this.orgId,
     required this.canToggleAi,
+    this.aiAvailable = true,
     this.source,
     this.openCustomer,
   });
@@ -24,6 +25,9 @@ class WhatsAppMesajlariPage extends StatefulWidget {
 
   /// Managers turn AI replies on or off for the organization.
   final bool canToggleAi;
+
+  /// Mebs AI eklentisi etkin değilse AI yanıtı çalışmaz; anahtar kapalı ve pasif görünür.
+  final bool aiAvailable;
   final WhatsAppInboxSource? source;
 
   /// Opens the customer's profile (null: no link).
@@ -64,6 +68,18 @@ class _WhatsAppMesajlariPageState extends State<WhatsAppMesajlariPage> {
           StreamBuilder<bool>(
             stream: _aiEnabled,
             builder: (context, snapshot) {
+              if (!widget.aiAvailable) {
+                return const SwitchListTile(
+                  secondary: Icon(Icons.smart_toy_outlined),
+                  title: Text('AI otomatik yanıt'),
+                  subtitle: Text(
+                    'Kullanılamıyor: Mebs AI eklentisi etkin değil. Eklentiyi Ayarlar → Hesabım ve Paketler '
+                    'ekranından alın, WhatsApp numaranızı Ayarlar → WhatsApp ve Instagram ekranından bağlayın.',
+                  ),
+                  value: false,
+                  onChanged: null,
+                );
+              }
               final enabled = snapshot.data ?? true;
               return SwitchListTile(
                 secondary: const Icon(Icons.smart_toy_outlined),

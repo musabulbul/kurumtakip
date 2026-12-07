@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/money_format.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -427,7 +428,7 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
               ),
             ),
             Text(
-              'Toplam: ${_formatPrice(totalAmount)} TL',
+              'Toplam: ${formatAmount(totalAmount)} TL',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ],
@@ -464,7 +465,7 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
                 ),
               ),
               Text(
-                '${_formatPrice(entry.amount)} TL',
+                '${formatAmount(entry.amount)} TL',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -515,12 +516,6 @@ class _IslemlerRaporuPageState extends State<IslemlerRaporuPage> {
     );
   }
 
-  String _formatPrice(double price) {
-    if (price % 1 == 0) {
-      return price.toStringAsFixed(0);
-    }
-    return price.toStringAsFixed(2);
-  }
 }
 
 class _OperationReportEntry {

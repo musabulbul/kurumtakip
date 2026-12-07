@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/money_format.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -161,7 +162,7 @@ class _StokPageState extends State<StokPage> {
 
     try {
       await _productsRef(kurumkodu).add({
-        'ad': toUpperCaseTr(name),
+        'ad': name.trim(),
         'birim': _selectedUnit,
         'fiyat': price,
         'stok': 0.0,
@@ -298,7 +299,7 @@ class _StokPageState extends State<StokPage> {
 
     try {
       await _tuketimUrunlerRef(kurumkodu).add({
-        'ad': toUpperCaseTr(name),
+        'ad': name.trim(),
         'girisUnit': _consSelectedGirisUnit,
         'cikisUnit': _consSelectedCikisUnit,
         'icerikMiktari': icerik,
@@ -557,7 +558,10 @@ class _StokPageState extends State<StokPage> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'İçerik miktarı',
-              suffixText: '$_consSelectedCikisUnit / $_consSelectedGirisUnit',
+              helperText:
+                  '1 ${displayUnit(_consSelectedGirisUnit)} içinde kaç ${displayUnit(_consSelectedCikisUnit)} var? (ör. 1 şişe = 500 ml)',
+              suffixText:
+                  '${displayUnit(_consSelectedCikisUnit)} / ${displayUnit(_consSelectedGirisUnit)}',
               border: const OutlineInputBorder(),
             ),
           ),
@@ -869,9 +873,9 @@ class _StokPageState extends State<StokPage> {
                 final product = sortedProducts[index - 1];
                 final stok = product.stock ?? 0;
                 final stockLabel =
-                    '${stok.toStringAsFixed(2)} ${product.girisUnit}';
+                    '${formatQuantity(stok)} ${displayUnit(product.girisUnit)}';
                 final stockCikisLabel =
-                    '≈ ${(stok * product.icerikMiktari).toStringAsFixed(1)} ${product.cikisUnit}';
+                    '≈ ${formatQuantity(stok * product.icerikMiktari)} ${displayUnit(product.cikisUnit)}';
                 final isManager = isManagerUser(_user.data);
                 return ListTile(
                   title: Text(
@@ -879,7 +883,7 @@ class _StokPageState extends State<StokPage> {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text(
-                    '${product.girisUnit} → ${product.cikisUnit} (${product.icerikMiktari.toStringAsFixed(0)} ${product.cikisUnit}/${product.girisUnit})',
+                    '${displayUnit(product.girisUnit)} → ${displayUnit(product.cikisUnit)} (1 ${displayUnit(product.girisUnit)} = ${formatQuantity(product.icerikMiktari)} ${displayUnit(product.cikisUnit)})',
                   ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1125,7 +1129,7 @@ class _StokPageState extends State<StokPage> {
             final qtyText = qtyController.text.trim();
             final qtyParsed = _parseDecimal(qtyText);
             final calcLabel = (qtyParsed != null && qtyParsed > 0)
-                ? '= ${(qtyParsed / product.icerikMiktari).toStringAsFixed(4)} ${product.girisUnit} düşülecek'
+                ? '= ${formatQuantity(qtyParsed / product.icerikMiktari)} ${displayUnit(product.girisUnit)} düşülecek'
                 : null;
 
             return AlertDialog(
@@ -1140,7 +1144,7 @@ class _StokPageState extends State<StokPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Giriş birimi: ${product.girisUnit} • İçerik: ${product.icerikMiktari.toStringAsFixed(0)} ${product.cikisUnit}/${product.girisUnit}',
+                    'Giriş birimi: ${displayUnit(product.girisUnit)} • 1 ${displayUnit(product.girisUnit)} = ${formatQuantity(product.icerikMiktari)} ${displayUnit(product.cikisUnit)}',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -1343,13 +1347,13 @@ class _StokPageState extends State<StokPage> {
                       final girisUnit = (data['girisUnit'] ?? product.girisUnit)
                           .toString();
                       movementText =
-                          'Tüketim • ${cikisMiktar.toStringAsFixed(2)} $cikisUnit (= ${girisDusum.toStringAsFixed(4)} $girisUnit)';
+                          'Tüketim • ${formatQuantity(cikisMiktar)} ${displayUnit(cikisUnit)} (= ${formatQuantity(girisDusum)} ${displayUnit(girisUnit)})';
                     } else if (type == 'giris') {
                       final girisMiktar = _readDouble(data['girisMiktar']) ?? 0;
                       final girisUnit = (data['girisUnit'] ?? product.girisUnit)
                           .toString();
                       movementText =
-                          'Stok girişi • ${girisMiktar.toStringAsFixed(2)} $girisUnit';
+                          'Stok girişi • ${formatQuantity(girisMiktar)} ${displayUnit(girisUnit)}';
                     } else {
                       movementText = _movementLabel(type);
                     }
@@ -1853,10 +1857,10 @@ class _StokPageState extends State<StokPage> {
                 }
                 final product = sortedProducts[index - 1];
                 final priceLabel = product.price != null
-                    ? '${product.price!.toStringAsFixed(2)} TL'
+                    ? formatTl(product.price!)
                     : '-';
                 final stockLabel = product.stock != null
-                    ? '${product.stock!.toStringAsFixed(2)} ${product.unit}'
+                    ? '${formatQuantity(product.stock!)} ${displayUnit(product.unit)}'
                     : '-';
                 final isManager = isManagerUser(_user.data);
                 return ListTile(
@@ -2414,7 +2418,7 @@ class _StokPageState extends State<StokPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '$label • ${qty.toStringAsFixed(2)} ${product.unit}',
+                            '$label • ${formatQuantity(qty)} ${displayUnit(product.unit)}',
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(height: 4),

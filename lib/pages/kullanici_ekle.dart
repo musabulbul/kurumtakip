@@ -1,3 +1,4 @@
+import 'package:kurum_takip/utils/text_utils.dart';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -59,7 +60,7 @@ class _KullaniciEkleState extends State<KullaniciEkle> {
                       if (v.trim().length < 2) return 'En az 2 karakter olmalı.';
                       return null;
                     },
-                    onSaved: (v) => adi = v!.trim().toUpperCase(),
+                    onSaved: (v) => adi = toTitleCaseTr(v!),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
@@ -74,7 +75,7 @@ class _KullaniciEkleState extends State<KullaniciEkle> {
                       if (v.trim().length < 2) return 'En az 2 karakter olmalı.';
                       return null;
                     },
-                    onSaved: (v) => soyadi = v!.trim().toUpperCase(),
+                    onSaved: (v) => soyadi = toTitleCaseTr(v!),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
@@ -193,7 +194,7 @@ class _KullaniciEkleState extends State<KullaniciEkle> {
         'rol': rol,
         'siniflar': <String>[],
         'yetkiler': <String>[],
-        'kisaad': '${adi[0]}.${soyadi.toUpperCase()}',
+        'kisaad': '${toUpperCaseTr(adi[0])}.${toUpperCaseTr(soyadi)}',
         'kurumkodu': kurumkodu,
         'olusturulmazamani': Timestamp.now(),
         'olusturan': '${user.data['adi']} ${user.data['soyadi']}',
